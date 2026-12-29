@@ -618,6 +618,11 @@ File parse(const Extent& data, ReadMode mode)
         }
         std::vector<LayerPart> blocks;
         f.blocks = parseBlocks(section, h.big, f.aside, &blocks, mode);
+        // Un TIFF à calques range l'incrustation des masques dans un bloc
+        if (const auto at = std::ranges::find(f.blocks, "LMsk", &Block::key); at != f.blocks.end()) {
+            if (f.globalMask.empty() && at->data) f.globalMask = *at->data;
+            f.blocks.erase(at);
+        }
         // En 16 et 32 bits, Photoshop met les calques dans un bloc global et laisse la section vide.
         const std::string_view own = h.depth == 16 ? "Lr16" : h.depth == 32 ? "Lr32" : "Layr";
         Extent layers = info;
@@ -697,6 +702,9 @@ void imageSourceData(Output& out, const File& f)
     out.put(w.out);
     writeLayerBlock(out, key, f);
     w.out.clear();
+    // Sans l'incrustation des masques, Photoshop ne lit que l'image fusionnée ; à défaut, la sienne (PhotoCraft #9095)
+    static const Bytes usual{0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 50, 128, 0};
+    writeBlock(w, {"8BIM", "LMsk", share(f.globalMask.empty() ? usual : f.globalMask)}, h.big, false);
     for (const auto& b : f.blocks) writeBlock(w, b, h.big, false);
     out.put(w.out);
 }

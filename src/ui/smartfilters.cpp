@@ -203,7 +203,7 @@ bool MainWindow::prepareTextFilter(const QString& id)
     if (box.clickedButton() == raster) return s->rasterizePart(Session::RasterizePart::Text);
     if (!smart || box.clickedButton() != smart) return false;
     convertToSmartObject();
-    return s->smartFilterTarget();
+    return s->takesSmartFilter();
 }
 
 bool MainWindow::refusesEmptyLayer(const QString& command)
@@ -607,14 +607,14 @@ void MainWindow::reopenLastPlugin()
     const auto recorded = recordedPlugin(lastFilterValues_);
     if (!s || !recorded) return;
     // La boîte d'un calque s'ouvre d'elle-même sur les derniers réglages ; celle d'un filtre dynamique les reçoit
-    if (s->smartFilterTarget()) runSmartPlugin(fromStd(recorded->id), -1, recorded->params);
+    if (s->takesSmartFilter()) runSmartPlugin(fromStd(recorded->id), -1, recorded->params);
     else runPlugin(fromStd(recorded->id));
 }
 
 void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values)
 {
     Session* s = idleSession();
-    if (s && s->smartFilterTarget() && smartFilterAllowed(id)) {
+    if (s && s->takesSmartFilter() && smartFilterAllowed(id)) {
         runSmartFilter(id, -1, values);
         return;
     }
@@ -652,7 +652,7 @@ void MainWindow::keepFilterStep(const QString& id, const std::vector<std::string
 bool MainWindow::repeatSmartFilter()
 {
     Session* s = idleSession();
-    if (!s || !s->smartFilterTarget() || !lastFilter_) return false;
+    if (!s || !s->takesSmartFilter() || !lastFilter_) return false;
     if (lastFilter_->name != lastFilterName_ || !smartFilterAllowed(lastFilterCommand_)) return false;
     if (lastFilterCommand_ == QLatin1String("filter.distort.displace") && !lastFilter_->fn.displacement) {
         QMessageBox::warning(this, tr("Imagine"), QObject::tr("La carte de déplacement dépasse la limite de 16 777 216 pixels des filtres dynamiques."));

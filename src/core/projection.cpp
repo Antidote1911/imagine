@@ -535,7 +535,9 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
     if (free && isVariant(method) && axisScales(forward, edge) == std::optional(std::pair{1.0, 1.0})) method = Resample::Bicubic;
     // Une transformation qui garde les axes (échelle et déplacement), en Bicubique plus lisse, plus net ou automatique,
     // se dessine comme dans l'application de référence : les passes de Taille de l'image dans la boîte arrondie.
-    if (free && isVariant(method) && !options.canvas && !options.source) {
+    // Un objet dynamique y passe aussi, avec les bords de son contenu (PhotoCraft #28339).
+    const bool ownEdge = options.source && options.canvas == options.source && edge == *options.source;
+    if (free && isVariant(method) && (ownEdge || (!options.canvas && !options.source))) {
         const auto scales = axisScales(forward, edge);
         const auto n = normalized(forward);
         if (scales && n && n->m[0] > 0 && n->m[4] > 0) {

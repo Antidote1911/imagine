@@ -5,6 +5,7 @@
 #include "jpegreader.h"
 #include "preferences.h"
 #include "session.h"
+#include "textrender.h"
 
 #include "core/xmp.h"
 #include "core/fileformat.h"
@@ -103,6 +104,13 @@ void findVariableFamilies(img::Document& doc)
     fix(doc.textStyles.basic.chars.value.family);
 }
 
+// ag-psd, GIMP et d'autres écrivent un texte sans pixels, que Photoshop dessine à l'ouverture (PhotoCraft #1406)
+void renderBareTexts(img::Document& doc)
+{
+    for (int i = 0; i < doc.layerCount(); ++i)
+        if (img::Layer& l = doc.layer(i); l.text && !l.text->text.empty() && l.pixels.tiles().empty()) renderTextLayer(l);
+}
+
 } // namespace
 
 void setReadBudget(uint64_t bytes) { fixedBudget = bytes; }
@@ -156,7 +164,10 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
         return false;
     }
     doc = std::move(opened);
-    if (qGuiApp) findVariableFamilies(doc);
+    if (qGuiApp) {
+        findVariableFamilies(doc);
+        renderBareTexts(doc);
+    }
     doc.xmp = img::psdXmp(doc);
     doc.info = img::readFileInfo(doc.xmp);
     if (const auto exif = img::psdExif(doc); !exif.empty()) doc.exif = std::make_shared<const std::vector<uint8_t>>(exif.begin(), exif.end());

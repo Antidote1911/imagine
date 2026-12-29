@@ -157,6 +157,10 @@ void putBlock(std::vector<Block>& blocks, std::string_view key, Bytes data);
 // L'objet dynamique du calque l (ses pixels, déjà lus, reçoivent le masque filtrant) ; rien : il reste des pixels
 std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l, SmartSource& source);
 bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw);
+// La méthode avec laquelle un objet dynamique est dessiné, que Photoshop n'enregistre pas : un bloc privé, celui de PhotoCraft
+// (#28339). sm nul : le calque n'est pas un objet dynamique, le bloc est retiré
+inline constexpr const char* kMethodKey = "pcIm";
+void writeMethod(const SmartObject* sm, std::vector<Block>& raw);
 void finishSmart(Export& out); // contenus incorporés
 // Les pixels d'un objet dont les filtres passent par un masque : le fichier garde le résultat sans le masque
 const TileBuffer* smartPixels(const Export& out, const Layer& l, int& x, int& y);

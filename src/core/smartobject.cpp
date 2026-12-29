@@ -343,38 +343,56 @@ void shiftDocument(Document& doc, int dx, int dy)
     doc.restore(std::move(layers), doc.activeOrNone(), {}, false);
 }
 
-// Un calque du contenu porté par une transformation du placement (Convertir en calques)
-void transformWhole(Layer& l, const Homography& h, const Rect& canvas)
+// Un calque du contenu porté par une transformation du placement (Convertir en calques), avec la méthode qui
+// dessinait l'objet. Une variante du bicubique le dessine sur des pixels entiers : ses pixels et les masques des calques et des
+// groupes y vont aussi, sans rien au-delà (PhotoCraft #28339)
+void transformWhole(Layer& l, const Homography& exact, const Rect& canvas, Resample method)
 {
-    if (l.group) return;
+    const bool raster = !l.smart && !l.text && !l.shape && !l.fill && !l.adjustment && !l.filterLayer;
+    const Homography h = raster ? snappedPlacement(canvas, exact, method).value_or(exact) : exact;
     if (l.smart) {
+        const Resample own = placementMethod(l.smart->sampling(), l.pixels.color().get());
+        mapFilterMask(l, [&](LayerMask& m) { projectMask(m, h, own); });
         transformSmartObject(l, h);
-        if (l.mask) l.mask->each([&](LayerMask& m) { projectMask(m, h, Resample::Bicubic); });
+        if (l.mask) l.mask->each([&](LayerMask& m) { projectMask(m, h, own); });
         if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
         return;
     }
     if (isAffine(h)) {
         const Affine m = affineOf(h);
+        const bool boxed = raster && snappedPlacement(canvas, exact, method);
+        // Sur des pixels entiers, ce qui dépasse de la zone de travail et un masque ne vont pas au-delà de leur propre boîte
+        const auto within = [&](const Layer& part) {
+            const Rect b = contentBounds(part);
+            const auto low = [](double v) { return static_cast<int>(std::floor(v + 1e-6)); };
+            const auto high = [](double v) { return static_cast<int>(std::ceil(v - 1e-6)); };
+            ProjectionOptions o;
+            o.canvas = canvas;
+            const int x = low(m.a * b.x + m.tx), y = low(m.d * b.y + m.ty);
+            if (!b.empty()) o.clip = Rect{x, y, high(m.a * b.right() + m.tx) - x, high(m.d * b.bottom() + m.ty) - y};
+            return projectPixels(part, h, method, o);
+        };
         if (l.hasPixels()) {
-            const Layer moved = transformedLayer(l, m, Resample::Bicubic, canvas);
+            const Rect b = contentBounds(l);
+            const Layer moved = boxed && b.united(canvas) != canvas ? within(l) : transformedLayer(l, m, method, canvas);
             l.pixels = moved.pixels;
             l.x = moved.x;
             l.y = moved.y;
         }
-        if (l.mask) l.mask->each([&](LayerMask& one) { transformMask(one, m, Resample::Bicubic, canvas); });
+        if (l.mask) l.mask->each([&](LayerMask& one) { boxed ? setMaskFromLayer(one, within(maskAsLayer(one))) : transformMask(one, m, method, canvas); });
         if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
         transformText(l, m);
         if (l.artboard) l.artboard->rect = mappedBounds(l.artboard->rect, m);
         return;
     }
     if (l.hasPixels()) {
-        const Layer moved = projectedLayer(l, h, Resample::Bicubic);
+        const Layer moved = projectedLayer(l, h, method);
         l.pixels = moved.pixels;
         l.x = moved.x;
         l.y = moved.y;
     }
     l.text.reset(); // la perspective ne se garde pas dans un texte : ses pixels restent
-    if (l.mask) l.mask->each([&](LayerMask& m) { projectMask(m, h, Resample::Bicubic); });
+    if (l.mask) l.mask->each([&](LayerMask& m) { projectMask(m, h, method); });
     if (l.vmask) mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
 }
 
@@ -453,11 +471,34 @@ std::vector<std::shared_ptr<const void>> forgetSmartContents(const std::vector<c
     return out;
 }
 
+Resample placementMethod(Resample method, const DocumentColor* host)
+{
+    static const DocumentColor plain;
+    const PixelFormat f = (host ? *host : plain).format;
+    const bool measured = f.mode == ColorMode::Rgb && (f.sample == SampleType::U8 || f.sample == SampleType::U16);
+    return measured ? method : withoutVariants(method);
+}
+
+std::optional<Homography> snappedPlacement(const Rect& source, const Homography& h, Resample method)
+{
+    const auto near = [](double v, double to) { return std::abs(v - to) < 1e-9; };
+    const double sx = h.m[0], sy = h.m[4];
+    if (method == withoutVariants(method) || source.empty() || !isAffine(h) || !near(h.m[1], 0) || !near(h.m[3], 0)) return std::nullopt;
+    if (!(sx > 0) || !(sy > 0) || (near(sx, 1) && near(sy, 1))) return std::nullopt;
+    const auto whole = [](double v) { return std::floor(v + 0.5 + 1e-6); };
+    const double x0 = whole(sx * source.x + h.m[2]), y0 = whole(sy * source.y + h.m[5]);
+    const double kx = (whole(sx * source.right() + h.m[2]) - x0) / source.w, ky = (whole(sy * source.bottom() + h.m[5]) - y0) / source.h;
+    if (!std::isfinite(kx) || !std::isfinite(ky) || !(kx > 0) || !(ky > 0)) return std::nullopt;
+    return Homography{{kx, 0, x0 - kx * source.x, 0, ky, y0 - ky * source.y, 0, 0, 1}};
+}
+
 // Le contenu de l'objet, placé, avant ses filtres
 static Layer placedContents(const SmartObject& sm, const std::shared_ptr<const DocumentColor>& host, bool placing, std::optional<Rect> clip)
 {
     Layer cur = smartContentsImage(sm, host);
-    const Resample method = sm.sampling();
+    Resample method = placementMethod(sm.sampling(), host.get());
+    // Une déformation ne connaît qu'un filtre lisse
+    if (std::ranges::any_of(sm.steps, [](const auto& step) { return std::holds_alternative<Warp>(step); })) method = withoutVariants(method);
     // Tant que l'image est celle du contenu, ses bords sont ceux de sa zone de travail : opaque jusque-là, elle le reste
     ProjectionOptions canvas;
     if (sm.contents) canvas.source = canvas.canvas = sm.contents->bounds();
@@ -477,6 +518,7 @@ static Layer placedContents(const SmartObject& sm, const std::shared_ptr<const D
             } else {
                 // Seule la dernière projection sans filtre peut être limitée à la zone d’aperçu.
                 if (&step == &sm.steps.back() && sm.filters.empty()) canvas.clip = clip;
+                if (canvas.source) matrix = snappedPlacement(*canvas.source, matrix, method).value_or(matrix);
                 cur = projectPixels(cur, matrix, method, canvas);
                 canvas = {};
             }
@@ -561,12 +603,60 @@ std::vector<std::string> skippedSmartFilters(const Layer& l)
     return names;
 }
 
+namespace {
+// Le contenu de l'objet tel que method le dessine, et si c'est dans une boîte de pixels entiers ; vide s'il est déformé
+std::optional<std::pair<Homography, bool>> drawnPlacement(const SmartObject& sm, Resample method)
+{
+    if (!sm.contents) return std::nullopt;
+    Homography total;
+    for (const auto& step : sm.steps) {
+        const auto* h = std::get_if<Homography>(&step);
+        if (!h) return std::nullopt;
+        total = *h * total;
+    }
+    total = snapped(total);
+    if (const auto box = snappedPlacement(sm.contents->bounds(), total, method)) return std::pair{*box, true};
+    return std::pair{total, false};
+}
+
+// Où vont les masques d'un objet dessiné avec from, qui l'est ensuite avec to : des pixels de l'un à ceux de l'autre ; vide si
+// aucun n'est dans une boîte de pixels entiers. fit : du contenu de to à celui de from, quand il a changé de taille
+std::optional<Homography> boxMove(const SmartObject& from, const SmartObject& to, const DocumentColor* host, const Homography& fit = {})
+{
+    const auto was = drawnPlacement(from, placementMethod(from.sampling(), host)), now = drawnPlacement(to, placementMethod(to.sampling(), host));
+    if (!was || !now || (!was->second && !now->second)) return std::nullopt;
+    const auto back = (was->first * fit).inverted();
+    if (!back) return std::nullopt;
+    const Homography h = snapped(now->first * *back);
+    return std::ranges::all_of(h.m, [](double v) { return std::isfinite(v); }) ? std::optional(h) : std::nullopt;
+}
+
+// Les masques liés et le masque filtrant de l'objet, avant qu'il soit redessiné
+void moveSmartMasks(Layer& l, const Homography& h, Resample method)
+{
+    if (h.m == Homography{}.m) return;
+    const auto move = [&](LayerMask& m) { isAffine(h) ? transformMask(m, affineOf(h), method) : projectMask(m, h, method); };
+    mapFilterMask(l, move);
+    if (l.mask) l.mask->eachLinked(move);
+    if (l.vmask && l.vmask->linked) {
+        if (isAffine(h)) transformVectorMask(l, affineOf(h));
+        else mapVectorMask(*l.vmask, [&h](double x, double y) { return h.apply(x, y); });
+    }
+}
+} // namespace
+
 bool setSmartInterpolation(Layer& l, Resample method)
 {
     if (method != Resample::Nearest && method != Resample::Bilinear && method != Resample::Bicubic) return false;
     if (!canSetSmartInterpolation(l) || l.smart->method == method) return false;
     auto sm = std::make_shared<SmartObject>(*l.smart);
     sm->method = method;
+    const DocumentColor* host = l.pixels.color().get();
+    const SmartObject was = folded(l);
+    SmartObject now = was;
+    now.method = method;
+    if (const auto to = boxMove(was, now, host)) moveSmartMasks(l, *to, placementMethod(method, host));
+    sm->filterMask = l.smart->filterMask;
     l.smart = std::move(sm);
     renderSmartObject(l);
     return true;
@@ -911,9 +1001,9 @@ bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> cli
     } else {
         for (SmartFilter& f : sm.filters) placeWarpFilter(f, h);
     }
-    if (preference) sm.drawn = withoutVariants(*preference);
+    if (preference) sm.drawn = drawnWith(*preference);
     const bool kept = keptFilter(sm);
-    const Resample method = sm.sampling();
+    const Resample method = placementMethod(sm.sampling(), l.pixels.color().get());
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     if (!kept) {
         renderSmart(l, false, clip);
@@ -928,13 +1018,28 @@ bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> cli
     return true;
 }
 
+bool transformSmartLayer(Layer& l, const Homography& h, std::optional<Resample> preference)
+{
+    if (!l.smart) return false;
+    const DocumentColor* host = l.pixels.color().get();
+    const SmartObject was = folded(l);
+    SmartObject now = was;
+    appendStep(now.steps, h);
+    if (preference) now.drawn = drawnWith(*preference);
+    const Resample method = placementMethod(now.sampling(), host);
+    // Un objet qui garde ses pixels les déplace selon h, et ses masques avec eux
+    const Homography masks = snapped(keptFilter(was) ? h : boxMove(was, now, host).value_or(h));
+    moveSmartMasks(l, masks, method);
+    return transformSmartObject(l, h, {}, preference);
+}
+
 bool warpSmartObject(Layer& l, const Warp& w)
 {
     if (!l.smart) return false;
     SmartObject sm = folded(l);
     sm.steps.emplace_back(w);
     const bool kept = keptFilter(sm);
-    const Resample method = sm.sampling();
+    const Resample method = withoutVariants(sm.sampling());
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     if (kept) keepPixels(l, warpedLayerMesh(l, w, method));
     else renderSmartObject(l);
@@ -1237,7 +1342,7 @@ bool replaceStoredWarp(Layer& l, const Warp& w, bool overSource)
     std::optional<Layer> kept;
     if (keptFilter(sm)) {
         kept = unwarpedPixels(l, std::get<Warp>(sm.steps[last->first]), t, !overSource);
-        if (overSource || !w.isIdentity()) keepPixels(*kept, warpedLayerMesh(*kept, w, sm.sampling()));
+        if (overSource || !w.isIdentity()) keepPixels(*kept, warpedLayerMesh(*kept, w, withoutVariants(sm.sampling())));
     }
     sm.steps.resize(last->first);
     if (overSource) {
@@ -1329,12 +1434,22 @@ bool resetSmartTransform(Layer& l)
         }
     }
     const auto was = warped ? std::nullopt : smartPose(l);
+    const SmartObject before = sm;
     const Homography straight = homographyOf(Affine::translation(std::round(cx - cw / 2), std::round(cy - ch / 2)));
     if (const auto back = was ? was->inverted() : std::nullopt) // les épingles et les plans restent sur l'image
         if (const Homography change = snapped(straight * *back); change.m != Homography().m)
             for (SmartFilter& f : sm.filters) placeWarpFilter(f, change);
     sm.steps.clear();
     sm.steps.emplace_back(straight);
+    // Les masques liés et le masque filtrant reviennent avec le placement ; ce que faisait une déformation ne leur est pas repris
+    Homography placed;
+    for (const auto& step : before.steps)
+        if (const auto* h = std::get_if<Homography>(&step)) placed = *h * placed;
+    if (const auto back = placed.inverted()) {
+        const DocumentColor* host = l.pixels.color().get();
+        moveSmartMasks(l, boxMove(before, sm, host).value_or(snapped(straight * *back)), placementMethod(sm.sampling(), host));
+        sm.filterMask = folded(l).filterMask;
+    }
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
     // Le rendu repart du contenu : l'origine n'a plus de sens, elle suit le nouveau rendu
     l.x = l.smart->originX;
@@ -1692,7 +1807,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
         if (!std::isfinite(dx) || !std::isfinite(dy)) return -1;
         for (Layer& l : layers) shiftLayer(l, static_cast<int>(dx), static_cast<int>(dy));
     } else {
-        for (Layer& l : layers) transformWhole(l, total, sm.contents->bounds());
+        for (Layer& l : layers) transformWhole(l, total, sm.contents->bounds(), placementMethod(sm.sampling(), &doc.color));
     }
     // Au format du document, si le contenu en a un autre
     if (!(sm.contents->color == doc.color)) {
@@ -1789,6 +1904,8 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
         if (!l.smart || l.smart->contentsId != contentsId) continue;
         doc.tagged(l);
         SmartObject sm = folded(l);
+        const SmartObject was = sm;
+        Homography into; // du nouveau contenu à l'ancien
         if (!keepPlacement && sm.contents && c->width() > 0 && c->height() > 0 && (sm.contents->width() != c->width() || sm.contents->height() != c->height())) {
             // Le nouveau contenu remplit exactement le cadre de l'ancien (PhotoCraft, fit_map) : une mise à l'échelle
             // avant tout le placement, déformations comprises
@@ -1796,10 +1913,16 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
             auto* first = sm.steps.empty() ? nullptr : std::get_if<Homography>(&sm.steps.front());
             if (first) *first = snapped(*first * fit);
             else sm.steps.insert(sm.steps.begin(), fit);
+            into = fit;
         }
         sm.raw.reset();
         sm.contents = c;
-        if (preference) sm.drawn = withoutVariants(*preference);
+        if (preference) sm.drawn = drawnWith(*preference);
+        if (!keepPlacement) {
+            const DocumentColor* host = l.pixels.color().get();
+            if (const auto to = boxMove(was, sm, host, into)) moveSmartMasks(l, *to, placementMethod(sm.sampling(), host));
+            sm.filterMask = folded(l).filterMask;
+        }
         l.smart = std::make_shared<const SmartObject>(std::move(sm));
         l.x = l.smart->originX;
         l.y = l.smart->originY;

@@ -52,6 +52,8 @@ Resample freeTransformMaskMethod(const Document& doc, Resample method);
 // La méthode sans ses variantes : Au plus proche, Bilinéaire, et Bicubique pour toutes les autres (PhotoCraft
 // Interp::without_variants). C'est ce que garde un objet dynamique, et ce que suit la rotation de l'image.
 Resample withoutVariants(Resample method);
+// La préférence Interpolation de l'image, telle qu'un objet dynamique s'en souvient : ses variantes du bicubique comprises
+Resample drawnWith(Resample preference);
 // La même chose pour une sélection, dans un document de width × height.
 Mask transformedMask(const Mask& mask, const Affine& m, Resample method, int width, int height);
 // Image › Rotation de l'image › Paramétrée : tout le document tourne de degrees (sens horaire) autour de son

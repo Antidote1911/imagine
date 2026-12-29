@@ -686,7 +686,7 @@ void MainWindow::updateActions()
                            "image.adjustments.selectiveColor", "image.adjustments.gradientMap",
                            "image.adjustments.shadowsHighlights", "image.adjustments.colorLookup",
                            "image.adjustments.replaceColor", "image.adjustments.matchColor"})
-        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
+        commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjust() || (s->takesSmartFilter() && smartFilterAllowed(QLatin1String(id)))));
     {
         // Trois points quand la commande ouvre sa boîte : avec une sélection, hors objet dynamique (PhotoCraft #30382)
         QAction* equalize = commands_[QStringLiteral("image.adjustments.equalize")];
@@ -699,7 +699,7 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("image.autoColor")]->setEnabled(s && s->canAutoAdjust(img::AutoLevels::Color));
     for (const char* id : {"image.adjustments.hueSaturation", "image.adjustments.colorLookup", "image.adjustments.channelMixer", "image.adjustments.brightnessContrast"})
         commands_[QLatin1String(id)]->setEnabled(s && (s->canAdjustHidden(QLatin1String(id) == QLatin1String("image.adjustments.brightnessContrast")) ||
-                                                       (s->smartFilterTarget() && smartFilterAllowed(QLatin1String(id)))));
+                                                       (s->takesSmartFilter() && smartFilterAllowed(QLatin1String(id)))));
     {
         // Refus de PhotoCraft selon le mode (une couche alpha se règle dans tous)
         using enum img::ColorMode;
@@ -763,7 +763,7 @@ void MainWindow::updateActions()
         if (f.sample == img::SampleType::F32) commands_[QStringLiteral("file.export.saveForWebLegacy")]->setEnabled(false);
     }
     // Filtres : sur des pixels modifiables, comme les réglages
-    const bool smartTarget = s && s->smartFilterTarget(); // objet dynamique : les filtres deviennent des filtres dynamiques
+    const bool smartTarget = s && s->takesSmartFilter(); // objet dynamique : les filtres deviennent des filtres dynamiques
     for (const char* id : {"filter.blur.average", "filter.blur.blur", "filter.blur.blurMore", "filter.blur.boxBlur", "filter.stylize.oilPaint", "filter.stylize.extrude", "filter.noise.reduceNoise", "filter.render.lensFlare", "filter.blur.shapeBlur", "filter.render.lightingEffects", "filter.blur.lensBlur", "filter.distort.displace", "filter.blurGallery.fieldBlur", "filter.blurGallery.irisBlur", "filter.blurGallery.tiltShift", "filter.blurGallery.pathBlur", "filter.blurGallery.spinBlur",
                            "filter.blur.gaussianBlur", "filter.blur.surfaceBlur", "filter.noise.addNoise", "filter.noise.despeckle",
                            "filter.noise.dustAndScratches", "filter.noise.median", "filter.sharpen.sharpen",

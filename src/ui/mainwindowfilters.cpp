@@ -463,7 +463,7 @@ void MainWindow::fillPluginMenu()
             tip += (tip.isEmpty() ? QString() : QStringLiteral("\n")) + QString::fromStdString(p->manifest().author);
         a->setToolTip(tip);
         a->setProperty("layerCopy", p->manifest().layerCopy);
-        a->setEnabled(s && (s->canAdjust(p->manifest().layerCopy) || (!p->manifest().layerCopy && s->smartFilterTarget())));
+        a->setEnabled(s && (s->canAdjust(p->manifest().layerCopy) || (!p->manifest().layerCopy && s->takesSmartFilter())));
         const QString id = QString::fromStdString(p->id());
         connect(a, &QAction::triggered, this, [this, id] { runPlugin(id); });
         if (menu == pluginMenu_) menu->insertAction(before, a);
@@ -645,7 +645,7 @@ void MainWindow::runPlugin(const QString& id)
         return;
     }
     Session* s = idleSession();
-    if (s && s->smartFilterTarget() && !plugin->manifest().layerCopy) {
+    if (s && s->takesSmartFilter() && !plugin->manifest().layerCopy) {
         runSmartPlugin(id);
         return;
     }
@@ -728,7 +728,7 @@ void MainWindow::repeatFilter()
 {
     if (!lastFilter_) return;
     if (actionsPanel_ && lastFilter_->name == lastFilterName_ && !lastFilterStep_.command.empty()) actionsPanel_->replaceCommand(lastFilterStep_);
-    if (Session* s = idleSession(); s && s->smartFilterTarget()) {
+    if (Session* s = idleSession(); s && s->takesSmartFilter()) {
         repeatSmartFilter();
         return;
     }

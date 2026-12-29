@@ -11655,6 +11655,10 @@ or drop a file in the window.</translation>
         <translation>This layer uses a font that is not installed.</translation>
     </message>
     <message>
+        <source>Sans effet : ce réglage (%1) est gardé tel qu&apos;il a été lu.</source>
+        <translation>Not rendered: this adjustment (%1) is kept as imported.</translation>
+    </message>
+    <message>
         <source>Filtres dynamiques</source>
         <translation>Smart Filters</translation>
     </message>
@@ -25182,6 +25186,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Définir le contour progressif du masque</source>
         <translation>Set the feather of the mask</translation>
+    </message>
+    <message>
+        <source>Bicubique plus lisse</source>
+        <translation>Bicubic Smoother</translation>
+    </message>
+    <message>
+        <source>Bicubique plus net</source>
+        <translation>Bicubic Sharper</translation>
+    </message>
+    <message>
+        <source>Bicubique automatique</source>
+        <translation>Bicubic Automatic</translation>
     </message>
 </context>
 <context>

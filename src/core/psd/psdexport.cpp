@@ -444,11 +444,13 @@ std::vector<Block> Writing::content(const Layer& l)
         note(l, translate("core", "maquette enregistrée en pixels, car le format PSD ne conserve pas sa projection modifiable").c_str());
     } else if (l.smart) {
         if (!writeSmart(out_, l, raw)) {
-            dropBlocks(raw, [](std::string_view k) { return k == "SoLd" || k == "SoLE" || k == "PlLd"; });
+            dropBlocks(raw, [](std::string_view k) { return k == "SoLd" || k == "SoLE" || k == "PlLd" || k == kMethodKey; });
             note(l, translate("core", "objet dynamique enregistré comme des pixels").c_str());
+        } else {
+            writeMethod(l.smart.get(), raw);
         }
     } else if (!untouched) {
-        dropBlocks(raw, [&](std::string_view k) { return holds(kContentKeys, k) || isAdjustment(k) || (k == "vstk" && l.vmask); });
+        dropBlocks(raw, [&](std::string_view k) { return holds(kContentKeys, k) || k == kMethodKey || isAdjustment(k) || (k == "vstk" && l.vmask); });
     }
 
     // Couches exclues : celles que nous montrons ; les autres gardent leur valeur.

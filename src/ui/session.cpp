@@ -8345,16 +8345,16 @@ bool Session::straighten(QPointF start, QPointF end, bool crop, img::Resample me
     const QRect old = toQRect(layer->bounds());
     if (plain) {
         unlockBackground(*layer);
-        if (!img::transformSmartObject(*layer, img::homographyOf(m), {}, drawnMethod())) {
+        if (!img::transformSmartLayer(*layer, img::homographyOf(m), drawnMethod())) {
             const img::Layer moved = img::transformedLayer(*layer, m, img::freeTransformMethod(layer->pixels, method));
             layer->pixels = moved.pixels;
             layer->x = moved.x;
             layer->y = moved.y;
+            if (layer->mask) layer->mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, img::freeTransformMaskMethod(doc_, method)); });
+            img::transformVectorMask(*layer, m);
+            img::transformText(*layer, m);
+            redrawText(*layer, m);
         }
-        if (layer->mask) layer->mask->eachLinked([&](img::LayerMask& one) { img::transformMask(one, m, img::freeTransformMaskMethod(doc_, method)); });
-        img::transformVectorMask(*layer, m);
-        img::transformText(*layer, m);
-        redrawText(*layer, m);
         emit pixelsChanged(old.united(toQRect(layer->bounds())));
         emit layersChanged();
         dropRuler();
@@ -9157,19 +9157,20 @@ void Session::bendLayer(img::Layer& l, const Bend& bend, bool keepsText)
     if (l.shape && l.vmask && l.fill) {
         if (l.mask) l.mask->eachLinked(bend.mask);
         bend.shape(l); // la forme suit, le fond reste un fond
+        l.fillRendering.reset();
         return;
     }
     if (l.group || l.adjustment || l.filterLayer || l.fill) {
         if (l.mask) l.mask->eachCarried(!l.group, bend.mask);
         bend.vector(l);
+        if (l.mask || l.vmask) l.fillRendering.reset(); // le cadre du dégradé a changé (PhotoCraft #6808)
         return;
     }
-    if (!bend.smart(l)) { // un objet dynamique est refait depuis son contenu, sans perte
-        const img::Layer moved = bend.pixels(l);
-        l.pixels = moved.pixels;
-        l.x = moved.x;
-        l.y = moved.y;
-    }
+    if (bend.smart(l)) return; // un objet dynamique est refait depuis son contenu, sans perte
+    const img::Layer moved = bend.pixels(l);
+    l.pixels = moved.pixels;
+    l.x = moved.x;
+    l.y = moved.y;
     if (l.mask) l.mask->eachLinked(bend.mask);
     bend.vector(l);
     if (l.text && bend.text) bend.text(l, keepsText);
@@ -9323,6 +9324,7 @@ img::Document Session::transformPreview(const img::Document& doc, const Floating
             if (warp) img::bendPath(layer.vmask->path, map);
             else img::mapVectorMask(*layer.vmask, map);
         }
+        if (layer.mask || layer.vmask) layer.fillRendering.reset();
     };
     if (f.members.empty()) {
         move(f.layer, f.original, f.source, f.selection.empty() ? nullptr : &doc.layer(f.layer), f.bare);
@@ -9338,7 +9340,7 @@ img::Document Session::transformPreview(const img::Document& doc, const Floating
 
 std::optional<img::Resample> Session::drawnMethod() const
 {
-    return imageInterpolation ? std::optional(img::withoutVariants(imageInterpolation())) : std::nullopt;
+    return imageInterpolation ? std::optional(img::drawnWith(imageInterpolation())) : std::nullopt;
 }
 
 bool Session::indexedPixels() const { return doc_.color.format.mode == img::ColorMode::Indexed; }
@@ -9393,7 +9395,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                 .mask = [m = *m, maskMethod](img::LayerMask& one) { img::transformMask(one, m, maskMethod); },
                 .vector = [m = *m](img::Layer& l) { img::transformVectorMask(l, m); },
                 .shape = [m = *m](img::Layer& l) { img::transformVectorMask(l, m); },
-                .smart = [m = *m, objectMethod](img::Layer& l) { return img::transformSmartObject(l, img::homographyOf(m), {}, objectMethod); },
+                .smart = [m = *m, objectMethod](img::Layer& l) { return img::transformSmartLayer(l, img::homographyOf(m), objectMethod); },
                 .text = [m = *m](img::Layer& l, bool keeps) { img::transformText(l, m), redrawText(l, m, keeps); },
                 .selection = [m = *m](const img::Mask& k, int w, int h) { return img::transformedMask(k, m, img::Resample::Bilinear, w, h); }};
     if (!f.members.empty()) {
@@ -9478,7 +9480,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
               .mask = [h, maskMethod](img::LayerMask& one) { img::projectMask(one, h, maskMethod); },
               .vector = [path](img::Layer& l) { if (l.vmask && l.vmask->linked) path(l); },
               .shape = path,
-              .smart = [h, objectMethod](img::Layer& l) { return img::transformSmartObject(l, h, {}, objectMethod); },
+              .smart = [h, objectMethod](img::Layer& l) { return img::transformSmartLayer(l, h, objectMethod); },
               .text = {},
               .selection = [h](const img::Mask& k, int w, int high) { return img::projectedMask(k, h, img::Resample::Bilinear, w, high); }};
     if (!f.members.empty()) return endTransformMany(std::move(f), name, std::move(bend));
@@ -9698,7 +9700,12 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
               .mask = [w, method](img::LayerMask& one) { img::warpLayerMask(one, w, method); },
               .vector = [path](img::Layer& l) { if (l.vmask && l.vmask->linked) path(l); },
               .shape = path,
-              .smart = [w](img::Layer& l) { return img::warpSmartObject(l, w); },
+              .smart = [w, method, path](img::Layer& l) {
+                  if (!img::warpSmartObject(l, w)) return false;
+                  if (l.mask) l.mask->eachLinked([&](img::LayerMask& one) { img::warpLayerMask(one, w, method); });
+                  if (l.vmask && l.vmask->linked) path(l);
+                  return true;
+              },
               .text = {},
               .selection = [w](const img::Mask& k, int width, int height) { return img::warpedMask(k, w, img::Resample::Bilinear, width, height); }};
     if (!f.members.empty()) return endTransformMany(std::move(f), name, std::move(bend));
@@ -13981,6 +13988,8 @@ bool Session::smartFilterTarget() const
     const img::Layer* l = doc_.activeLayer();
     return l && l->smart && alphaTarget() < 0 && !editingMask() && !(l->allLocks() & img::LockAll);
 }
+
+bool Session::takesSmartFilter() const { return smartFilterTarget() && !doc_.activeLayer()->pixelsLocked(); }
 
 void Session::beginSmartFilter(const QString& command, int replace, const QString& name)
 {

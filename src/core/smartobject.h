@@ -107,7 +107,7 @@ struct SmartObject {
     // le placement d'autant sans rien recalculer
     int originX = 0, originY = 0;
     std::optional<Resample> method; // choix explicite (Propriétés) : il l'emporte sur la préférence Interpolation de l'image
-    // La préférence avec laquelle l'objet a été dessiné à neuf (transformé, contenu enregistré) pour la dernière fois. Les autres
+    // La préférence (drawnWith) avec laquelle l'objet a été dessiné à neuf (transformé, contenu enregistré) pour la dernière fois. Les autres
     // rendus la reprennent : la changer ensuite ne touche pas aux pixels (PhotoCraft #28338).
     std::optional<Resample> drawn;
     Resample sampling() const { return method ? *method : drawn.value_or(Resample::Bicubic); }
@@ -182,6 +182,16 @@ std::optional<Homography> smartPose(const Layer& l);
 // Du placement de from à celui de to, quand ce n'est qu'un déplacement en pixels entiers ; vide si l'échelle, la rotation ou une
 // déformation diffèrent
 std::optional<std::array<int, 2>> smartShift(const Layer& from, const Layer& to);
+// La méthode avec laquelle un objet dynamique se dessine dans un document de ce format (nul : RVB 8 bits) : les variantes du
+// bicubique n'y sont connues qu'en RVB à 8 et 16 bits, ailleurs elles valent le Bicubique (PhotoCraft #28339)
+Resample placementMethod(Resample method, const DocumentColor* host);
+// Le placement avec lequel une variante du bicubique dessine un objet seulement agrandi, réduit et déplacé par h : les bords de
+// source arrondis aux pixels entiers, l'image remplissant exactement cette boîte. Vide pour les autres méthodes, une rotation, une
+// symétrie, un simple déplacement ou une boîte plus mince qu'un pixel
+std::optional<Homography> snappedPlacement(const Rect& source, const Homography& h, Resample method);
+// Transformation manuelle de tout un objet dynamique : son placement, puis ses masques (de fusion et vectoriel liés, masque
+// filtrant), avec la méthode qui le dessine et jusque sur la boîte de pixels entiers où il se dessine. Faux si ce n'en est pas un
+bool transformSmartLayer(Layer& l, const Homography& h, std::optional<Resample> preference);
 // L'homographie d'une application affine donnée par l'image de trois points
 Homography homographyOf(const Affine& m);
 

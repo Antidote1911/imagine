@@ -942,7 +942,7 @@ void MainWindow::createMenus()
                 runFilterCommand(commandId, commandRuns_.value(commandId));
             } else if (editLast) runFilterCommand(commandId, commandRuns_.value(commandId), lastFilterValues_);
             else if (filterCommand) runFilterCommand(id, run); // sur un objet dynamique : un filtre dynamique
-            else if (Session* s = idleSession(); s && id.startsWith(QLatin1String("image.adjustments.")) && s->smartFilterTarget() && smartFilterAllowed(id))
+            else if (Session* s = idleSession(); s && id.startsWith(QLatin1String("image.adjustments.")) && s->takesSmartFilter() && smartFilterAllowed(id))
                 runSmartFilter(id, -1, {}); // un réglage aussi (PhotoCraft)
             else run();
             lastDuration_ = timer.nsecsElapsed() / 1e9; // pour « Durée » de la barre d'état

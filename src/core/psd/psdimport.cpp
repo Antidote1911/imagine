@@ -33,7 +33,7 @@ constexpr std::string_view kRegenerated[] = {"luni", "lyid", "lsct", "lsdk", "iO
 constexpr std::string_view kLayerInfo[] = {"luni", "lyid", "lnsr", "lsct", "lsdk", "lspf", "lclr", "iOpa", "clbl", "infx", "knko", "tsly", "lmgm",
                                            "vmgm", "brst", "shmd", "fxrp", "lfx2", "lfxs", "lmfx", "lrFX", "lyvr", "sn2P", "cust", "CgEd", "vmsk",
                                            "vsms", "vogk", "vowv", "vstk", "vscg", "frgb", "artb", "artd", "abdd", "FMsk", "PxSc", "PxSD", "cinf", "ffxi",
-                                           "shpa", "anFX", "SoCo", "GdFl", "PtFl", "TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd"};
+                                           "shpa", "anFX", "SoCo", "GdFl", "PtFl", "TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd", kMethodKey};
 
 template <class List> bool holds(const List& list, std::string_view key) { return std::find(std::begin(list), std::end(list), key) != std::end(list); }
 
@@ -338,6 +338,7 @@ void Reading::freeze(Layer& l, SmartSource source)
     d->frozen = true;
     d->source = source;
     d->smart = l.smart;
+    d->live = l.smart || l.text;
     d->revision = l.pixels.revision();
     d->x = l.x;
     d->y = l.y;
@@ -908,6 +909,18 @@ bool mergedHasAlpha(const File& f)
     if (f.hasLayers) return f.mergedAlpha || marked || (f.header.depth > 8 && all && named);
     // Sans calque : une image RVBA ordinaire ne nomme pas ses couches.
     return marked || !all || named;
+}
+
+std::string keptAdjustment(const Layer& l)
+{
+    if (l.group || l.text || l.smart || l.fill || l.adjustment || !originalPixels(l) || !l.pixels.tiles().empty()) return {};
+    constexpr std::string_view kContent[] = {"TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd", "SoCo", "GdFl", "PtFl", "vscg"};
+    std::string key;
+    for (const Block& b : l.psd->blocks) {
+        if (holds(kContent, b.key)) return {};
+        if (key.empty() && !holds(kLayerInfo, b.key)) key = b.key;
+    }
+    return key;
 }
 
 } // namespace img::psd

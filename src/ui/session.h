@@ -1464,6 +1464,7 @@ public:
     // réglages (relevés dans sa boîte) arrivent par setSmartFilterValues avant la validation ; replace : indice du
     // filtre remplacé (modifier un filtre dynamique), −1 pour en ajouter un.
     bool smartFilterTarget() const;
+    bool takesSmartFilter() const; // un filtre de plus : pas sous un verrou des pixels, qui laisse modifier ceux en place (PhotoCraft #5655)
     std::optional<img::Plane> filterInput();
     std::optional<img::Displacement> editedDisplacement() const;
     // Les réglages du filtre dynamique que la commande en cours modifie, son déplacement compris ; vide : elle en ajoute un
@@ -2447,7 +2448,7 @@ private:
         std::function<void(img::LayerMask&)> mask;                     // un masque lié entier
         std::function<void(img::Layer&)> vector;                       // le masque vectoriel lié
         std::function<void(img::Layer&)> shape;                        // le tracé d'un calque de forme
-        std::function<bool(img::Layer&)> smart;                        // un objet dynamique ; faux : ce n'en est pas un
+        std::function<bool(img::Layer&)> smart;                        // un objet dynamique et ses masques liés ; faux : ce n'en est pas un
         std::function<void(img::Layer&, bool)> text;                   // le texte lui-même, qui garde ou non ses pixels ; vide : il reste
         std::function<img::Mask(const img::Mask&, int, int)> selection;
     };
