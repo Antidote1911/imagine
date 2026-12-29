@@ -144,6 +144,9 @@ struct Preferences {
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
     QString language;
     bool showHomeRecentFiles = true;
+    bool dynamicColorSliders = true; // pistes du panneau Couleur (PhotoCraft #2531)
+    bool systemTitleBar = false; // cadre et boutons du système ; au prochain lancement (PhotoCraft #1271)
+    bool showFileNameInTitle = true; // PhotoCraft #5037
     bool showMenuColors = true; // couleurs données par Édition › Menus (PhotoCraft #25065)
     bool channelsInColor = false; // « Afficher les couches en couleur »
     bool outlineLayerDrags = false; // un calque glissé ne montre que son contour (PhotoCraft #484)

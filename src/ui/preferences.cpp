@@ -388,6 +388,9 @@ Preferences Preferences::load()
     p.autoUpdateDocuments = s.value(QStringLiteral("prefs/autoUpdateDocuments"), p.autoUpdateDocuments).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
+    p.dynamicColorSliders = s.value(QStringLiteral("prefs/dynamicColorSliders"), p.dynamicColorSliders).toBool();
+    p.systemTitleBar = s.value(QStringLiteral("prefs/systemTitleBar"), p.systemTitleBar).toBool();
+    p.showFileNameInTitle = s.value(QStringLiteral("prefs/showFileNameInTitle"), p.showFileNameInTitle).toBool();
     p.showMenuColors = s.value(QStringLiteral("prefs/showMenuColors"), p.showMenuColors).toBool();
     p.channelsInColor = s.value(QStringLiteral("prefs/channelsInColor"), p.channelsInColor).toBool();
     p.outlineLayerDrags = s.value(QStringLiteral("prefs/outlineLayerDrags"), p.outlineLayerDrags).toBool();
@@ -560,6 +563,9 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/autoUpdateDocuments"), autoUpdateDocuments);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
+    s.setValue(QStringLiteral("prefs/dynamicColorSliders"), dynamicColorSliders);
+    s.setValue(QStringLiteral("prefs/systemTitleBar"), systemTitleBar);
+    s.setValue(QStringLiteral("prefs/showFileNameInTitle"), showFileNameInTitle);
     s.setValue(QStringLiteral("prefs/showMenuColors"), showMenuColors);
     s.setValue(QStringLiteral("prefs/channelsInColor"), channelsInColor);
     s.setValue(QStringLiteral("prefs/outlineLayerDrags"), outlineLayerDrags);
@@ -1013,6 +1019,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tinted->setObjectName(QStringLiteral("prefsChannelsInColor"));
     tinted->setToolTip(QCoreApplication::translate("Preferences", "Une couche montrée seule prend sa couleur, sur l'image et dans le panneau Couches ; décochée, elle est en gris."));
     interfaceOptions->addWidget(tinted);
+    auto* dynamicSliders = check(QCoreApplication::translate("Preferences", "Curseurs de couleur dynamiques"), prefs.dynamicColorSliders);
+    dynamicSliders->setObjectName(QStringLiteral("prefsDynamicColorSliders"));
+    dynamicSliders->setToolTip(QCoreApplication::translate("Preferences", "Les curseurs du panneau Couleur montrent la couleur que donnerait chaque position."));
+    interfaceOptions->addWidget(dynamicSliders);
     auto* simplified = check(QCoreApplication::translate("Preferences", "Afficher les menus contextuels et déroulants simplifiés"), prefs.simplifiedLayerMenus);
     simplified->setObjectName(QStringLiteral("prefsSimplifiedLayerMenus"));
     simplified->setToolTip(QCoreApplication::translate("Preferences", "Raccourcit les menus du panneau Calques pour un calque de pixels ; décochée, ils montrent toutes les commandes."));
@@ -1025,6 +1035,14 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     menuColors->setObjectName(QStringLiteral("prefsShowMenuColors"));
     menuColors->setToolTip(QCoreApplication::translate("Preferences", "Montre les couleurs données aux commandes par Édition › Menus."));
     interfaceOptions->addWidget(menuColors);
+    auto* systemTitle = check(QCoreApplication::translate("Preferences", "Utiliser la barre de titre du système"), prefs.systemTitleBar);
+    systemTitle->setObjectName(QStringLiteral("prefsSystemTitleBar"));
+    systemTitle->setToolTip(QCoreApplication::translate("Preferences", "Remplace la barre de titre d'Imagine par celle du système. Prend effet au prochain lancement."));
+    interfaceOptions->addWidget(systemTitle);
+    auto* fileTitle = check(QCoreApplication::translate("Preferences", "Afficher le nom du fichier dans la barre de titre"), prefs.showFileNameInTitle);
+    fileTitle->setObjectName(QStringLiteral("prefsFileNameInTitle"));
+    fileTitle->setToolTip(QCoreApplication::translate("Preferences", "Décochée, la barre de titre ne montre que le nom de l'application ; les onglets donnent déjà celui du fichier."));
+    interfaceOptions->addWidget(fileTitle);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look), group(QCoreApplication::translate("Preferences", "Présentation"), presentation), group(QCoreApplication::translate("Preferences", "Options"), interfaceOptions)}));
 
     // Espace de travail : les options de Photoshop, dans l'ordre de PhotoCraft
@@ -2436,6 +2454,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.autoUpdateDocuments = autoUpdate->isChecked();
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
+    prefs.dynamicColorSliders = dynamicSliders->isChecked();
+    prefs.systemTitleBar = systemTitle->isChecked();
+    prefs.showFileNameInTitle = fileTitle->isChecked();
     prefs.showMenuColors = menuColors->isChecked();
     prefs.channelsInColor = tinted->isChecked();
     prefs.outlineLayerDrags = outlined->isChecked();

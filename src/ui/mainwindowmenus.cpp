@@ -13,6 +13,7 @@
 #include "canvaswidget.h"
 #include "channelspanel.h"
 #include "colormenu.h"
+#include "colorpanel.h"
 #include "core/filtergallery.h"
 #include "core/history.h"
 #include "diagnostics.h"
@@ -1642,6 +1643,8 @@ void MainWindow::applyPreferences()
         heldTool_.reset();
         dropOtherToolPreset();
     }
+    if (std::exchange(ColorPanel::dynamicSliders, prefs_.dynamicColorSliders) != prefs_.dynamicColorSliders && colorPanel_) colorPanel_->update();
+    updateWindowTitle();
     tools_.wheelZooms = prefs_.wheelZooms;
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);

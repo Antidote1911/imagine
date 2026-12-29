@@ -953,7 +953,9 @@ QString MainWindow::viewTitle(CanvasWidget* canvas) const
 void MainWindow::updateWindowTitle()
 {
     Session* s = currentSession();
-    setWindowTitle(s ? viewTitle(currentCanvas()) + (s->isModified() ? QStringLiteral("  \u2022") : QString()) : QStringLiteral("Imagine"));
+    // Sans le nom du fichier, que l'onglet donne déjà : l'application, © et le point restent (PhotoCraft #5037)
+    const auto plain = [&] { return (s->doc().info.copyrightStatus == 1 ? QStringLiteral("© ") : QString()) + QStringLiteral("Imagine"); };
+    setWindowTitle(s ? (prefs_.showFileNameInTitle ? viewTitle(currentCanvas()) : plain()) + (s->isModified() ? QStringLiteral("  \u2022") : QString()) : QStringLiteral("Imagine"));
 }
 
 // L'auteur et la couleur de la note choisie dans la barre de l'outil Annotation

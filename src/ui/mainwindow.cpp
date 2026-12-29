@@ -252,9 +252,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     setWindowTitle(QStringLiteral("Imagine"));
     resize(1500, 920);
     // Sans cadre du système : la barre de titre d'Imagine porte les menus, le titre et les boutons (PhotoCraft)
-    setWindowFlag(Qt::FramelessWindowHint);
+    // ou, au choix des préférences, le cadre du système (PhotoCraft #1271)
+    systemTitleBar_ = QSettings().value(QStringLiteral("prefs/systemTitleBar")).toBool();
+    setWindowFlag(Qt::FramelessWindowHint, !systemTitleBar_);
     menuBar_ = new ColorMenuBar;
-    titleBar_ = new TitleBar(this, menuBar_);
+    titleBar_ = new TitleBar(this, menuBar_, systemTitleBar_);
     setMenuWidget(titleBar_);
     setAcceptDrops(true);
 
@@ -2567,7 +2569,7 @@ void MainWindow::showEvent(QShowEvent* e)
 {
     QMainWindow::showEvent(e);
     if (!edgesInstalled_ && windowHandle()) {
-        windowHandle()->installEventFilter(new FrameEdges(this));
+        if (!systemTitleBar_) windowHandle()->installEventFilter(new FrameEdges(this));
         edgesInstalled_ = true;
         QTimer::singleShot(0, this, [this] {
             fitIconColumn(); // tailles du séparateur connues après la mise en page

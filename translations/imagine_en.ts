@@ -22071,6 +22071,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>Preferences</name>
     <message>
+        <source>Curseurs de couleur dynamiques</source>
+        <translation>Dynamic Color Sliders</translation>
+    </message>
+    <message>
+        <source>Les curseurs du panneau Couleur montrent la couleur que donnerait chaque position.</source>
+        <translation>The Color panel&apos;s sliders show the color each position would give.</translation>
+    </message>
+    <message>
+        <source>Utiliser la barre de titre du système</source>
+        <translation>Use System Title Bar</translation>
+    </message>
+    <message>
+        <source>Remplace la barre de titre d&apos;Imagine par celle du système. Prend effet au prochain lancement.</source>
+        <translation>Replaces Imagine&apos;s title bar with the system&apos;s. Takes effect at the next launch.</translation>
+    </message>
+    <message>
+        <source>Afficher le nom du fichier dans la barre de titre</source>
+        <translation>Show File Name in Title Bar</translation>
+    </message>
+    <message>
+        <source>Décochée, la barre de titre ne montre que le nom de l&apos;application ; les onglets donnent déjà celui du fichier.</source>
+        <translation>When off, the title bar shows only the application&apos;s name; the tabs already show the file&apos;s.</translation>
+    </message>
+    <message>
         <source>Ouvrir les EXR sans espace colorimétrique en ACEScg</source>
         <translation>Open color-less EXR as ACEScg</translation>
     </message>

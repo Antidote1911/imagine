@@ -1178,6 +1178,7 @@ private:
     class QMenu* adjustmentLayerMenu(); // menu du bouton « Créer un calque de remplissage ou de réglage »
     OptionsBar* optionsBar_ = nullptr;
     ColorPanel* colorPanel_ = nullptr;
+    bool systemTitleBar_ = false; // lu au lancement
     LayersPanel* layersPanel_ = nullptr;
     class CharacterPanel* characterPanel_ = nullptr;
     class ParagraphPanel* paragraphPanel_ = nullptr;
