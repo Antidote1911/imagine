@@ -43,8 +43,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Nouveautés de PhotoCraft du 29 décembre 2026 (`test_422_nouveautes.cpp`, `core_test`) : courbes de Densité − sans Protéger
       les tons en RVB 8 bits, à deux niveaux des mesures (#12679) ; flammes multiples qui suivent les virages (#30290) ; Maj +
       clic du Pinceau sur un calque neuf (#32202) ; calque de texte vidé (#33088) ; taille nulle ignorée par l'Échelle basée sur
-      le contenu (#30923) ; Soustraire du Pinceau de réglage (#31618) ; menu du panneau Glyphes (#30300).
-- [ ] Nouveautés à comparer : couleurs du Pinceau de réglage après un préréglage d'outil ou Réinitialiser (#31172).
+      le contenu (#30923) ; Soustraire du Pinceau de réglage (#31618, #31172) ; menu du panneau Glyphes (#30300).
 - [x] Texte et transformation (`test_420_objetsa.cpp`) : clic dans la forme active (#13340, #13231) ; clics droits des sélections
       (#11689, #19567, #12358) ; Bitmap recadré droit (#14509, #17678), sans cadre d'image, ni en Couleurs indexées (#13886) ;
       touches pendant le Recadrage de perspective (#11807) ; Échap pendant un cadre (#13866) ; centre d'une très petite boîte

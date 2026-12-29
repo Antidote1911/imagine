@@ -1503,6 +1503,7 @@ void MainWindow::chooseToolPreset(int index)
     // Un outil prédéfini livré ne nomme que ce qui diffère : le reste de l'outil reprend ses réglages de départ (PhotoCraft #31884)
     if (ToolPresetLibrary::isBundled(p)) resetTool(tools_, p.tool);
     const QString missing = applyToolOptions(tools_, p.tool, p.options);
+    const bool subtract = tools_.adjustmentBrush.subtract; // changer d'outil le relit des couleurs
     if (newText) canvas->holdTextPreset();
     tools_.toolPreset = p.name;
     tools_.toolPresetId = p.id;
@@ -1511,6 +1512,7 @@ void MainWindow::chooseToolPreset(int index)
         colorsChanged();
     }
     setTool(p.tool);
+    if (const Session* s = currentSession(); s && adjustmentBrushMode(tools_, subtract, s->doc().activeLayer(), s->doc().color.format)) colorsChanged();
     if (ToolState::typeTool(p.tool)) syncTextOptions();
     optionsBar_->refresh();
     brushChanged();

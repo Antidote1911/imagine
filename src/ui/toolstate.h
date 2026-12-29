@@ -121,6 +121,8 @@ struct ToolState;
 bool followAdjustmentLayer(ToolState& tools, const img::Layer* active, const img::PixelFormat& format);
 // Un trait peint-il dans le masque du calque actif ? Sinon, il crée son propre calque
 bool adjustmentBrushInto(const ToolState& tools, const img::Layer* active, const img::PixelFormat& format);
+// Un préréglage d'outil ou Réinitialiser change le mode : sur le masque du réglage actif, ses couleurs le suivent (PhotoCraft #31172)
+bool adjustmentBrushMode(ToolState& tools, bool subtract, const img::Layer* active, const img::PixelFormat& format);
 // La couleur de premier plan a changé (X, D, nuancier…) pendant le Pinceau de réglage
 void adjustmentBrushColor(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);

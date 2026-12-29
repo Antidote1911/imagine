@@ -2810,6 +2810,7 @@ void OptionsBar::resetTools(bool all)
     if (all) resetAllTools(*tools_);
     else resetTool(*tools_, tools_->tool);
     if (all) emit allToolsReset();
+    if (documentTarget_ && adjustmentBrushMode(*tools_, tools_->adjustmentBrush.subtract, documentTarget_->doc().activeLayer(), documentTarget_->doc().color.format)) emit colorsChanged();
     refresh();
     emit changed();
 }

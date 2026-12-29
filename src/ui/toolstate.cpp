@@ -238,6 +238,17 @@ bool adjustmentBrushInto(const ToolState& tools, const img::Layer* active, const
            adjustmentBrushPaints(adjustmentBrushEntries()[static_cast<size_t>(used)], active) && !active->mask->dynamic;
 }
 
+bool adjustmentBrushMode(ToolState& tools, bool subtract, const img::Layer* active, const img::PixelFormat& format)
+{
+    if (tools.tool != Tool::AdjustmentBrush || tools.colorPair != ToolState::ColorPair::Mask || !adjustmentBrushInto(tools, active, format)) return false;
+    auto& ab = tools.adjustmentBrush;
+    ab.subtract = subtract;
+    ab.ownColor = false;
+    ab.seen = tools.foreground = subtract ? Qt::black : Qt::white;
+    tools.background = subtract ? Qt::white : Qt::black;
+    return true;
+}
+
 void ToolState::takeStampPattern(const std::string& key)
 {
     const img::Pattern* found = nullptr;

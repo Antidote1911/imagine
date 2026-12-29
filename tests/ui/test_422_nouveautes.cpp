@@ -103,6 +103,13 @@ private slots:
         QCOMPARE(s->doc().layerCount(), 2);
         subtract->click();
         QVERIFY(subtract->isChecked() && w.tools().adjustmentBrush.subtract);
+        // Réinitialiser l'outil : Ajouter, et ses couleurs sur ce masque (#31172)
+        bar->resetTools(false);
+        QVERIFY(add->isChecked() && !w.tools().adjustmentBrush.subtract);
+        QVERIFY(w.tools().foreground == QColor(Qt::white) && w.tools().background == QColor(Qt::black));
+        w.tools().adjustmentBrush.brush = {.size = 10, .hardness = 1};
+        subtract->click();
+        QCOMPARE(w.tools().foreground, QColor(Qt::black));
         s->setActiveLayer(0);
         QTRY_VERIFY(add->isChecked() && !w.tools().adjustmentBrush.subtract);
         s->setUnsaved(false);
