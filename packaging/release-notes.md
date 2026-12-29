@@ -15,7 +15,7 @@ Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/
 
 ## What's new
 
-- **Raw photos are never overwritten** — Save replaced a raw photo whose name ended in `.tif` or `.png`, for example `photo.tif`. Imagine now recognizes raw photos by their content and asks for another file. Actions, batches and the command line stop with a message.
+- **Raw photos are never overwritten** — Save replaced a raw photo whose name ended in `.tif` or `.png`, for example `photo.tif`. Imagine now recognizes raw photos by their content and asks for another file. Actions, batches, including lens correction, and the command line leave the raw photo alone and say so.
 - **Security: remote control** — A program that controls Imagine could make it run a batch on any folder through a hand-written action step. Such steps are now refused. Normal use of actions is not affected.
 - **Raw photos** — Raw Defaults can start from Camera Look, close to the colors and tones of the camera's own JPEG. In a series, G switches to a grid. Filter by rating, label, date, camera or lens, and keep presets for Save Images.
 - **Type** — Search fonts by typing a few letters of the family and style. The Paragraph panel has bulleted and numbered list buttons. Edit › Transform › Warp works on editable type.
@@ -56,7 +56,7 @@ Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.48
 
 ### Nouveautés
 
-- **Les photos RAW ne sont plus jamais écrasées** — Enregistrer remplaçait une photo RAW dont le nom finissait par `.tif` ou `.png`, par exemple `photo.tif`. Imagine reconnaît maintenant une photo RAW à son contenu et demande un autre fichier. Les actions, les lots et la ligne de commande s'arrêtent avec un message.
+- **Les photos RAW ne sont plus jamais écrasées** — Enregistrer remplaçait une photo RAW dont le nom finissait par `.tif` ou `.png`, par exemple `photo.tif`. Imagine reconnaît maintenant une photo RAW à son contenu et demande un autre fichier. Les actions, les lots, y compris la correction de l'objectif, et la ligne de commande laissent la photo RAW intacte et le disent.
 - **Sécurité : pilotage externe** — Un programme qui pilote Imagine pouvait lui faire lancer un traitement par lots sur n'importe quel dossier, par une étape d'action écrite à la main. Ces étapes sont maintenant refusées. L'usage normal des actions n'est pas concerné.
 - **Photos RAW** — Les paramètres RAW par défaut peuvent partir du Rendu de l'appareil photo, proche des couleurs et des tons du JPEG de l'appareil. Dans une série, G passe en grille. Filtrez par note, étiquette, date, appareil ou objectif, et gardez des préréglages pour Enregistrer les images.
 - **Texte** — Cherchez une police en tapant quelques lettres de la famille et du style. Le panneau Paragraphe a des boutons de liste à puces et numérotée. Édition › Transformation › Déformation marche sur un texte modifiable.

@@ -44,9 +44,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 - [x] Une photo RAW n'est plus remplacée, quel que soit son suffixe (`test_430_relecture.cpp`) : Enregistrer, fermeture, actions, lots,
       droplets, `imagine-cli` et contenu d'un objet lié.
-- [ ] Photos RAW : une étape Enregistrer sous ouvre toujours sa boîte pendant une action ; un RAW forcé par Ouvrir sous, sans signature
-      connue, n'est plus protégé après une récupération automatique ; un lot de correction d'objectif vers un dossier qui contient déjà
-      un RAW du même nom n'a pas été vérifié.
+- [x] Photos RAW, suite : une étape Enregistrer sous échoue avec un message au lieu d'ouvrir sa boîte ; un RAW ouvert par Ouvrir sous
+      reste protégé après une récupération automatique ; la correction de l'objectif par lots laisse un RAW du même nom.
+- [x] Changer de document pendant un geste : le glisser sur les yeux des calques ou des couches et sur les marques des compositions
+      s'arrête ; une opacité ou un fond tapés restent dans leur document.
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
       métrage) sont fermées aussi quand elles arrivent sous la commande générique `actions.photoshopStep` (`remotePolicy`). Tout
       nouveau genre d'étape à chemin s'ajoute à `stepRefusal`.
