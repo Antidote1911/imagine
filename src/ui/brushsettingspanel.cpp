@@ -407,7 +407,6 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
     auto* warning = new QLabel;
     warning->setObjectName(objectName + QStringLiteral("Override"));
     warning->setPixmap(icons::get(QStringLiteral("triangle-alert")).pixmap(16, 16));
-    warning->setAccessibleName(tr("Piloté par le bouton de pression de la barre d'options"));
     warning->hide();
     row->addWidget(warning);
     row->addWidget(new QLabel(tr("Contrôle :")));
@@ -488,7 +487,14 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
         // Pris par le bouton de pression : Pression de la plume montrée, le réglage enregistré reste
         const bool removeSize = tools_->tool == Tool::Remove && &d == &tools_->remove.brush.shapeDynamics.size;
         const bool over = (removeSize && tools_->remove.brush.pressureSize) || (overridden && overridden());
-        warning->setVisible(over);
+        // La taille suit la pression, mais aucun stylet n'a servi et la Pose ne la remplace pas (PhotoCraft #27466)
+        const img::BrushPose& pose = tools_->activeBrush().pose;
+        const bool penless = !over && objectName == QLatin1String("sizeControl") && d.control == img::BrushControl::PenPressure && !tools_->penSeen &&
+                             !(pose.enabled && pose.overridePressure);
+        const QString why = penless ? tr("La pression de la plume demande un stylet ; aucun n'a encore servi") : tr("Piloté par le bouton de pression de la barre d'options");
+        warning->setAccessibleName(why);
+        warning->setToolTip(penless ? why : QString());
+        warning->setVisible(over || penless);
         box->setEnabled(!over && !removeSize);
         const img::BrushControl shown = over ? img::BrushControl::PenPressure : d.control;
         // Un pilotage enregistré que la liste ne propose pas y reste montré

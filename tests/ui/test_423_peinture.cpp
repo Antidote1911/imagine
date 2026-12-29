@@ -106,6 +106,50 @@ private slots:
         s->undo();
         QCOMPARE(alpha(75, 30), 0);
     }
+
+    // Taille pilotée par la pression, sans stylet : un avertissement sur sa ligne seulement ; ni quand la Pose remplace la
+    // pression, ni une fois un stylet vu (PhotoCraft #27466)
+    void penPressureWarnsWithoutAPen()
+    {
+        MainWindow w;
+        QVERIFY(open(w));
+        w.setTool(Tool::Brush);
+        w.tools().penSeen = false;
+        img::BrushSettings& b = w.tools().brush;
+        b.pressureSize = b.pressureOpacity = false;
+        b.shapeDynamics.enabled = true;
+        b.pose = {};
+        b.shapeDynamics.size.control = b.shapeDynamics.roundness.control = img::BrushControl::Off;
+        auto* panel = w.findChild<BrushSettingsPanel*>();
+        QVERIFY(panel);
+        panel->refresh();
+        const auto mark = [&](const char* name) { return panel->findChild<QLabel*>(QLatin1String(name)); };
+        const auto shown = [&](const char* name) { return !mark(name)->isHidden(); };
+        auto* size = panel->findChild<QComboBox*>(QStringLiteral("sizeControl"));
+        QVERIFY(!shown("sizeControlOverride"));
+        const auto pressure = static_cast<int>(img::BrushControl::PenPressure);
+        size->setCurrentIndex(size->findData(pressure));
+        auto* round = panel->findChild<QComboBox*>(QStringLiteral("roundnessControl"));
+        round->setCurrentIndex(round->findData(pressure));
+        QVERIFY(shown("sizeControlOverride") && !shown("roundnessControlOverride"));
+        const QString why = QStringLiteral("La pression de la plume demande un stylet ; aucun n'a encore servi");
+        QCOMPARE(mark("sizeControlOverride")->accessibleName(), why);
+        QCOMPARE(mark("sizeControlOverride")->toolTip(), why);
+        QVERIFY(size->isEnabled());
+        b.pose.enabled = b.pose.overridePressure = true;
+        panel->refresh();
+        QVERIFY(!shown("sizeControlOverride"));
+        b.pose = {};
+        panel->refresh();
+        QVERIFY(shown("sizeControlOverride"));
+        b.pressureSize = true; // le bouton de la barre garde son propre avertissement
+        panel->refresh();
+        QVERIFY(shown("sizeControlOverride") && mark("sizeControlOverride")->accessibleName() != why);
+        b.pressureSize = false;
+        w.tools().penSeen = true;
+        panel->refresh();
+        QVERIFY(!shown("sizeControlOverride"));
+    }
 };
 
 static const UiTestsIn<UiTest423Peinture> registered;

@@ -2404,6 +2404,10 @@
         <translation>Controlled by the pressure button in the options bar</translation>
     </message>
     <message>
+        <source>La pression de la plume demande un stylet ; aucun n&apos;a encore servi</source>
+        <translation>Pen Pressure needs a pen; none has been used yet</translation>
+    </message>
+    <message>
         <source>Contrôle :</source>
         <translation>Control:</translation>
     </message>
