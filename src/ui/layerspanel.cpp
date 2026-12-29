@@ -14,6 +14,7 @@
 
 #include "blendcombo.h"
 #include "colordialogs.h"
+#include "escapewatch.h"
 #include "icons.h"
 #include "paintcursors.h"
 #include "imagedialogs.h"
@@ -57,6 +58,7 @@
 #include <QToolTip>
 
 #include <algorithm>
+#include <ranges>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -1289,11 +1291,20 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 }
             }
             eyeRow_ = -1;
+            eyesDropped_ = false;
             if (const QModelIndex row = indexAt(event->position().toPoint()); row.isValid() && event->button() == Qt::LeftButton && panel->session_ &&
                 event->position().x() < visualRect(row).left() + kEyeWidth && (!(event->modifiers() & Qt::AltModifier) || LayerDelegate::isEffect(row))) {
                 eyeRow_ = row.row();
                 eyeOn_ = !row.data(kVisibleRole).toBool();
+                eyesPassed_ = {{eyeRow_, !eyeOn_}};
                 panel->session_->beginEyeSweep();
+                // Échap rend à chaque œil passé son état d'avant, dans le même état d'historique (PhotoCraft LayerToggle, Cancel)
+                eyeEscape_ = std::make_unique<EscapeWatch>([this] {
+                    eyesDropped_ = true;
+                    for (const auto& [passed, was] : eyesPassed_ | std::views::reverse)
+                        if (QListWidgetItem* eye = item(passed); eye && eye->data(kVisibleRole).toBool() != was) eye->setData(kVisibleRole, was);
+                    endEyes();
+                });
             }
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
             // Le glisser peut partir de n’importe lequel des calques sélectionnés.
@@ -1362,11 +1373,15 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             const int to = at.isValid() ? at.row() : pos.y() < 0 ? 0 : count() - 1;
             while (eyeRow_ != to && eyeRow_ < count() && panel->session_) {
                 eyeRow_ += to > eyeRow_ ? 1 : -1;
-                if (QListWidgetItem* row = item(eyeRow_); row && row->data(kVisibleRole).toBool() != eyeOn_) row->setData(kVisibleRole, eyeOn_);
+                if (QListWidgetItem* row = item(eyeRow_); row && row->data(kVisibleRole).toBool() != eyeOn_) {
+                    eyesPassed_.emplace_back(eyeRow_, !eyeOn_);
+                    row->setData(kVisibleRole, eyeOn_);
+                }
             }
         }
         void endEyes()
         {
+            eyeEscape_.reset();
             if (std::exchange(eyeRow_, -1) < 0 || !panel->session_) return;
             // L'œil d'un filtre dynamique attend la fin de l'événement : il compte encore
             QTimer::singleShot(0, panel->session_, [s = panel->session_.data()] { s->endEyeSweep(); });
@@ -1377,6 +1392,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 if (event->buttons() & Qt::LeftButton) return sweepEyes(event->position().toPoint());
                 endEyes();
             }
+            if (eyesDropped_ && event->buttons() & Qt::LeftButton) return; // jusqu'au relâchement, plus rien
             if (fxPress_.uid && event->buttons() & Qt::LeftButton) {
                 if ((event->position().toPoint() - maskOrigin_).manhattanLength() < QApplication::startDragDistance()) return;
                 const FxPress fx = std::exchange(fxPress_, {});
@@ -1534,7 +1550,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             QListWidget::dropEvent(event);
         }
         int eyeRow_ = -1; // dernière ligne passée par un glisser sur les yeux
-        bool eyeOn_ = false;
+        bool eyeOn_ = false, eyesDropped_ = false;
+        std::vector<std::pair<int, bool>> eyesPassed_; // les lignes changées et leur état d'avant
+        std::unique_ptr<EscapeWatch> eyeEscape_;
         struct FxPress {
             uint64_t uid = 0;
             int code = 0;
