@@ -1768,6 +1768,10 @@ void MainWindow::createDocks()
     connect(characterPanel_, &CharacterPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
     connect(paragraphPanel_, &ParagraphPanel::changed, this, [this] { applyTextOptions(); });
     paragraphPanel_->editingText = [this] { return currentCanvas() && currentCanvas()->isEditingText(); };
+    paragraphPanel_->refusal = [this] {
+        const CanvasWidget* c = currentCanvas();
+        return c && !c->isEditingText() && textsLocked(c->session()->selectedTextLayers()) ? tr("Impossible de modifier le texte : le calque est verrouillé.") : QString();
+    };
     connect(paragraphPanel_, &ParagraphPanel::previewRequested, this, [this](const img::ParaPatch& change) {
         if (CanvasWidget* c = currentCanvas()) c->previewParagraphs(change);
     });

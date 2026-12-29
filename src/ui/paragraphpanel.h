@@ -33,7 +33,8 @@ public:
     QToolButton* listButton(int k) const { return list_[k]; } // à puces, numérotée ; seul le panneau Paragraphe les a
     QDoubleSpinBox* field(int k) const; // retraits gauche, droite, première ligne ; espace avant, après
 
-    std::function<bool()> editingText; // une saisie de texte est ouverte : la boîte Césure a son aperçu
+    std::function<bool()> editingText; // une saisie de texte est ouverte : les boîtes Justification et Césure ont leur aperçu
+    std::function<QString()> refusal;  // pourquoi le texte visé ne peut pas changer (vide : il le peut)
 
 signals:
     void changed();

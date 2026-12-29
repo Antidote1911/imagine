@@ -481,6 +481,83 @@ private slots:
             s->setUnsaved(false);
         }
     }
+
+    // Boîte Justification : la valeur optimale suit un minimum ou un maximum qui la dépasse et revient avec lui, l'aperçu
+    // pendant la saisie, un texte verrouillé garde la boîte ouverte (PhotoCraft #29164)
+    void justificationDialog434()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 72);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int i = addText(s, content("Un mot\nDeux", 40));
+        const QString name = QStringLiteral("justificationDialog");
+        const auto field = [](QDialog* d, const char* n) { return d->findChild<QDoubleSpinBox*>(QLatin1String(n)); };
+        QList<double> ideal;
+        bool grey = false;
+        QVERIFY(inParagraphDialog(w, "paragraphJustification", name, [&](QDialog* d) {
+            grey = !d->findChild<QCheckBox*>(QStringLiteral("justificationPreview"))->isEnabled();
+            for (const double least : {120., 80.}) field(d, "wordSpacingLeast")->setValue(least), ideal << field(d, "wordSpacingIdeal")->value();
+            for (const double most : {90., 133.}) field(d, "wordSpacingMost")->setValue(most), ideal << field(d, "wordSpacingIdeal")->value();
+            // Glisser le libellé, puis Échap
+            QLabel* label = nullptr;
+            for (QLabel* l : d->findChildren<QLabel*>())
+                if (l->text() == QStringLiteral("Espacement des mots :")) label = l;
+            if (!label) return;
+            const auto mouse = [&](QEvent::Type type, double x) {
+                const QPointF p(x, 5);
+                QMouseEvent e(type, p, label->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, Qt::LeftButton, {});
+                QApplication::sendEvent(label, &e);
+            };
+            mouse(QEvent::MouseButtonPress, 5);
+            mouse(QEvent::MouseMove, 10);
+            mouse(QEvent::MouseMove, 55);
+            ideal << field(d, "wordSpacingIdeal")->value();
+            QTest::keyClick(d, Qt::Key_Escape);
+            ideal << field(d, "wordSpacingLeast")->value() << field(d, "wordSpacingIdeal")->value();
+        }));
+        QVERIFY(grey);
+        QCOMPARE(ideal.mid(0, 4), (QList<double>{120, 100, 90, 100}));
+        QCOMPARE(ideal.size(), 7);
+        QVERIFY(ideal[4] > 100);
+        QCOMPARE(ideal.mid(5), (QList<double>{80, 100}));
+        // Verrouillé : la raison, puis la boîte reste avec ses valeurs
+        s->doc().layer(i).locks = img::LockAll;
+        const int states = s->history().count();
+        QString why;
+        bool stays = false;
+        QVERIFY(inParagraphDialog(w, "paragraphJustification", name, [&](QDialog* d) {
+            field(d, "autoLeading")->setValue(200);
+            QTimer::singleShot(0, d, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) why = box->text(), box->accept();
+            });
+            d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            stays = d->isVisible() && field(d, "autoLeading")->value() == 200;
+        }));
+        QVERIFY(stays && why.contains(QStringLiteral("verrouillé")));
+        QCOMPARE(s->history().count(), states);
+        s->doc().layer(i).locks = 0;
+        // En saisie : l'aperçu sur la vue, le texte tel quel jusqu'à OK, au seul paragraphe du point d'insertion
+        QVERIFY(c->editTextLayer(i));
+        c->setTextCaret(2);
+        bool before = false, during = false, after = false;
+        const auto view = [&] { return c->grab().toImage(); };
+        QVERIFY(inParagraphDialog(w, "paragraphJustification", name, [&](QDialog* d) {
+            const QImage plain = view();
+            field(d, "wordSpacingMost")->setValue(500);
+            field(d, "wordSpacingIdeal")->setValue(500);
+            before = c->editedContent()->spacing.word.ideal == 1;
+            during = QTest::qWaitFor([&] { return view() != plain; }, 5000);
+            d->findChild<QCheckBox*>(QStringLiteral("justificationPreview"))->setChecked(false);
+            after = QTest::qWaitFor([&] { return view() == plain; }, 5000);
+            d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        }));
+        QVERIFY(before && during && after);
+        QCOMPARE(c->editedContent()->paraAt(0).spacing.word.ideal, 5.f);
+        QCOMPARE(c->editedContent()->paraAt(1).spacing.word.ideal, 1.f);
+        c->cancelText();
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434ObjetsA> registered;
