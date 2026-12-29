@@ -376,6 +376,9 @@ void mergeForFloat(Document& doc, const std::string& merged)
 }
 
 ColorMode targetMode(ColorMode m) { return m == ColorMode::Grayscale || m == ColorMode::Cmyk || m == ColorMode::Lab ? m : ColorMode::Rgb; }
+// L'entrée notée d'un pixel vide : jamais l'entrée transparente, qui est celle d'un pixel que la table seule cache
+uint8_t noEntry(int transparent) { return transparent == 0 ? 1 : 0; }
+
 } // namespace
 
 // ---------------------------------------------------------------- aplatissement
@@ -746,6 +749,7 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
     if (rgb) doc.color.setProfile(rgb);
     if (transparent >= 0 && o.palette == PaletteKind::Exact) doc.layer(0).locks = kIndexLocks;
     doc.color.table = std::make_shared<const ColorTable>(ColorTable{std::move(pal), transparent});
+    if (transparent >= 0) std::ranges::replace(entries, static_cast<uint8_t>(transparent), noEntry(transparent)); // ces pixels étaient vides avant la table
     doc.color.indices = std::make_shared<const Mask>(Mask::fromBytes(doc.width(), doc.height(), entries.data(), doc.width()));
     return true;
 }
@@ -841,7 +845,11 @@ void recordPaintedIndices(DocumentColor& color, Rect document, const Plane& laye
 {
     if (!color.table || document.empty()) return;
     const bool known = color.indices && color.indices->extent() == document;
-    auto map = std::make_shared<Mask>(known ? *color.indices : Mask(document.w, document.h));
+    const auto blank = [&] {
+        const std::vector<uint8_t> none(static_cast<size_t>(document.w) * static_cast<size_t>(document.h), noEntry(color.table->transparent));
+        return Mask::fromBytes(document.w, document.h, none.data(), document.w);
+    };
+    auto map = std::make_shared<Mask>(known ? *color.indices : color.table->transparent == 0 ? blank() : Mask(document.w, document.h));
     r = r.intersected(document); // ailleurs, une entrée qui n'a pas la couleur du pixel ne compte pas (knownEntry)
     if (r.empty()) return;
     std::unordered_map<uint32_t, uint8_t> nearest;
@@ -899,12 +907,18 @@ bool setColorTable(Document& doc, const ColorTable& wanted)
             if (known) known->readRow(y, 0, doc.width(), entries.data());
             for (size_t x = 0; x < w; ++x) {
                 uint8_t* p = &row[x * 4];
-                const int a = p[3];
                 const size_t at = static_cast<size_t>(y) * w + x;
-                if (!a) continue; // un pixel transparent le reste
+                // Un pixel caché par l'ancienne entrée transparente revient avec elle ; un pixel vide le reste (PhotoCraft #3080)
+                const bool hidden = !p[3] && known && !recorded && old.transparent >= 0 && entries[x] == old.transparent;
+                if (!p[3] && !hidden) {
+                    written[at] = noEntry(table.transparent);
+                    continue;
+                }
+                const int a = hidden ? 255 : p[3];
                 const Rgb8 c = straightRgb({p[0], p[1], p[2], p[3]});
                 size_t entry;
-                if (known && !recorded && shownEntry(old, entries[x]) == c) entry = entries[x];
+                if (hidden) entry = static_cast<size_t>(old.transparent);
+                else if (known && !recorded && shownEntry(old, entries[x]) == c) entry = entries[x];
                 else {
                     const auto [it, fresh] = nearest.try_emplace(rgbKey(c), uint8_t{0});
                     if (fresh) it->second = nearestEntry(old, c);

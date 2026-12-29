@@ -55437,6 +55437,31 @@ static void testColorModes()
         t = *two.color.table;
         t.transparent = -1;
         CHECK(setColorTable(two, t) && two.layer(0).pixels.pixel(0, 0).a == 0 && two.layer(0).pixels.pixel(5, 5).a == 255);
+        // Une entrée rendue transparente cache ses pixels ; sans elle, ils reviennent, et un pixel vide le reste (PhotoCraft #3080)
+        for (const bool holed : {false, true}) {
+            Document h(3, 1);
+            h.addLayer("h");
+            h.layer(0).pixels.fillRect({0, 0, 1, 1}, {255, 0, 0, 255});
+            h.layer(0).pixels.fillRect({1, 0, 1, 1}, {0, 0, 255, 255});
+            if (!holed) h.layer(0).pixels.fillRect({2, 0, 1, 1}, {0, 255, 0, 255});
+            IndexedOptions exact;
+            exact.palette = PaletteKind::Exact, exact.forced = ForcedColors::None, exact.dither = DitherKind::None;
+            CHECK(convertToIndexed(h, exact, "Index", "Fond"));
+            ColorTable own = *h.color.table;
+            const auto alpha = [&](int x) { return int(h.layer(0).pixels.pixel(x, 0).a); };
+            CHECK(alpha(2) == (holed ? 0 : 255));
+            for (int hidden = 0; hidden < 2; ++hidden) { // la première entrée aussi
+                const auto red = std::ranges::find(own.colors, Rgb8{255, 0, 0}) - own.colors.begin();
+                own.transparent = static_cast<int>(hidden ? red : 0);
+                const bool same = own == *h.color.table;
+                CHECK(same || setColorTable(h, own));
+                if (hidden) CHECK(alpha(0) == 0);
+                own.transparent = -1;
+                CHECK(setColorTable(h, own));
+                CHECK((alpha(0) == 255 && alpha(1) == 255 && alpha(2) == (holed ? 0 : 255)));
+                CHECK((h.layer(0).pixels.pixel(0, 0) == Rgba8{255, 0, 0, 255} && h.layer(0).pixels.pixel(1, 0) == Rgba8{0, 0, 255, 255}));
+            }
+        }
     }
     {
         // Sans cache ni transparence, un pixel à moitié opaque ou plus garde sa couleur, les autres sont blancs (PhotoCraft
