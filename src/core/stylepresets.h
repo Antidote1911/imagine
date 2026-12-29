@@ -22,6 +22,7 @@ struct StylePreset {
 struct StyleGroup {
     std::string name;
     std::vector<StylePreset> items;
+    int builtin = -1; // rang du groupe livré, −1 pour un groupe de l'utilisateur
 };
 
 std::vector<StyleGroup> builtinStyles();

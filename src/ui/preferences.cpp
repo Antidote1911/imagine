@@ -2604,7 +2604,7 @@ bool resetSavedSettings()
         QStringLiteral("workspace/custom"), QStringLiteral("workspace/saved"), QStringLiteral("workspace/deletedBuiltin"), QStringLiteral("window/layoutVersion"),
         QStringLiteral("brushes/library"), QStringLiteral("brushes/custom"), QStringLiteral("brushes/builtinSet"),
         QStringLiteral("toolPresets/list"), QStringLiteral("toolPresets/sets"), QStringLiteral("shapes/library"), QStringLiteral("shapes/custom"),
-        QStringLiteral("styles/custom"), QStringLiteral("styles/groups"), QStringLiteral("gradientLibrary"), QStringLiteral("gradientEmptyFolders"), QStringLiteral("gradientSameNames"),
+        QStringLiteral("styles/custom"), QStringLiteral("styles/groups"), QStringLiteral("styles/order"), QStringLiteral("gradientLibrary"), QStringLiteral("gradientEmptyFolders"), QStringLiteral("gradientSameNames"),
         QStringLiteral("swatchLibrary"), QStringLiteral("new/presets"), QStringLiteral("actions/sets"), QStringLiteral("crop/presets"),
         QStringLiteral("adjust/hdrPresets"), QStringLiteral("curves/presets"), QStringLiteral("levels/presets"), QStringLiteral("exposure/presets"),
         QStringLiteral("hueSaturation/presets"), QStringLiteral("blackWhite/presets"), QStringLiteral("selectiveColor/presets"),

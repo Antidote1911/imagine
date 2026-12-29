@@ -3,6 +3,7 @@
 #include "deletekey.h"
 #include "icons.h"
 #include "patternpicker.h"
+#include "presetpanel.h"
 
 #include "core/psd/asl.h"
 #include "presetguard.h"
@@ -23,6 +24,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMimeData>
 #include <QSignalBlocker>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -39,6 +41,33 @@
 namespace {
 
 QString mineName() { return QObject::tr("Mes styles"); }
+
+constexpr const char* kFolderMime = "application/x-imagine-style-folder";
+
+// Les dossiers s'y glissent d'une place à l'autre ; un style ne se glisse pas
+class StyleTree : public QTreeWidget {
+protected:
+    QStringList mimeTypes() const override { return {QLatin1String(kFolderMime)}; }
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override
+    {
+        auto* item = items.isEmpty() ? nullptr : items.front();
+        return !item || item->parent() || item->data(0, Qt::UserRole).isValid() ? nullptr : presetFolderMime(kFolderMime, indexOfTopLevelItem(item));
+    }
+    bool dropMimeData(QTreeWidgetItem* parent, int index, const QMimeData* data, Qt::DropAction) override
+    {
+        const int at = StyleLibrary::instance().moveGroup(presetFolderFrom(kFolderMime, data), presetFolderPlace(this, parent, index));
+        if (at < 0) return false;
+        setCurrentItem(topLevelItem(at));
+        return true;
+    }
+};
+
+std::vector<img::StyleGroup> builtins()
+{
+    auto groups = img::builtinStyles();
+    for (size_t g = 0; g < groups.size(); ++g) groups[g].builtin = static_cast<int>(g);
+    return groups;
+}
 
 } // namespace
 
@@ -83,18 +112,33 @@ std::vector<img::StyleGroup> readUserStyles(const QSettings& settings, bool* los
 
 void StyleLibrary::reload()
 {
-    groups_ = img::builtinStyles();
-    builtin_ = groups_.size();
+    auto factory = builtins();
+    groups_.clear();
     const QSettings settings;
     bool lost = false;
-    for (img::StyleGroup& g : readUserStyles(settings, &lost)) insertGroup(std::move(g));
+    auto own = readUserStyles(settings, &lost);
+    // L'ordre choisi : le rang de chaque groupe livré, −1 pour le groupe suivant de l'utilisateur. Sans lui, les groupes livrés
+    // d'abord ; un groupe livré qui y manque vient après
+    size_t next = 0;
+    for (const QVariant& v : settings.value(QStringLiteral("styles/order")).toList()) {
+        const int rank = v.toInt();
+        if (rank < 0) {
+            if (next < own.size() && !own[next].name.empty()) groups_.push_back(std::move(own[next++]));
+        } else if (rank < static_cast<int>(factory.size()) && factory[static_cast<size_t>(rank)].builtin >= 0) {
+            groups_.push_back(std::move(factory[static_cast<size_t>(rank)]));
+            factory[static_cast<size_t>(rank)].builtin = -1;
+        }
+    }
+    for (img::StyleGroup& g : factory)
+        if (g.builtin >= 0) groups_.push_back(std::move(g));
+    for (; next < own.size(); ++next) insertGroup(std::move(own[next]));
     if (lost)
         presetguard::keep(settings.contains(QStringLiteral("styles/groups")) ? QStringLiteral("styles/groups") : QStringLiteral("styles/custom"),
                           QCoreApplication::translate("PresetGuard", "Styles"));
     emit changed();
 }
 
-size_t StyleLibrary::namedGroups() const { return groups_.size() - (groups_.size() > builtin_ && groups_.back().name.empty()); }
+size_t StyleLibrary::namedGroups() const { return groups_.size() - (!groups_.empty() && groups_.back().builtin < 0 && groups_.back().name.empty()); }
 
 size_t StyleLibrary::insertGroup(img::StyleGroup group)
 {
@@ -123,7 +167,20 @@ int StyleLibrary::migrateFrom(QSettings& other)
 
 bool StyleLibrary::isUser(int group) const
 {
-    return group >= static_cast<int>(builtin_) && group < static_cast<int>(groups_.size());
+    return group >= 0 && group < static_cast<int>(groups_.size()) && groups_[static_cast<size_t>(group)].builtin < 0;
+}
+
+int StyleLibrary::moveGroup(int group, int before)
+{
+    const int count = static_cast<int>(namedGroups());
+    before = std::min(before, count); // les styles hors des groupes restent à la fin
+    const int at = before > group ? before - 1 : before;
+    if (group < 0 || group >= count || before < 0 || at == group) return -1;
+    auto folder = std::move(groups_[static_cast<size_t>(group)]);
+    groups_.erase(groups_.begin() + group);
+    groups_.insert(groups_.begin() + at, std::move(folder));
+    changedLibrary();
+    return at;
 }
 
 void StyleLibrary::changedLibrary()
@@ -240,7 +297,7 @@ QString StyleLibrary::exportFile(const QString& path, const std::vector<img::Sty
 
 void StyleLibrary::resetForTests()
 {
-    groups_.resize(builtin_);
+    groups_ = builtins();
     changedLibrary();
 }
 
@@ -248,7 +305,18 @@ void StyleLibrary::save() const
 {
     if (!presetguard::mayWrite(QStringLiteral("styles/groups")) || !presetguard::mayWrite(QStringLiteral("styles/custom"))) return;
     QVariantList list;
-    for (size_t g = builtin_; g < groups_.size(); ++g) {
+    QVariantList order;
+    bool moved = false, own = false;
+    int last = -1;
+    for (size_t g = 0; g < groups_.size(); ++g) {
+        const int rank = groups_[g].builtin;
+        if (rank >= 0 || !groups_[g].name.empty()) order << rank;
+        if (rank >= 0) {
+            moved = moved || own || rank < last;
+            last = rank;
+            continue;
+        }
+        own = true;
         QStringList lines;
         for (const img::StylePreset& p : groups_[g].items) {
             const std::vector<uint8_t> bytes = img::encodeStylePreset(p);
@@ -259,6 +327,8 @@ void StyleLibrary::save() const
     QSettings settings;
     settings.setValue(QStringLiteral("styles/groups"), list);
     settings.remove(QStringLiteral("styles/custom"));
+    if (moved) settings.setValue(QStringLiteral("styles/order"), order);
+    else settings.remove(QStringLiteral("styles/order"));
 }
 
 QString StyleLibrary::nextName() const
@@ -368,7 +438,10 @@ StylePicker::StylePicker(QWidget* parent, bool panel) : QWidget(parent)
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(2);
-    tree_ = new QTreeWidget;
+    tree_ = new StyleTree;
+    tree_->setDragEnabled(true);
+    tree_->setDragDropMode(QAbstractItemView::DragDrop);
+    tree_->setDefaultDropAction(Qt::CopyAction);
     tree_->setHeaderHidden(true);
     tree_->setIconSize(QSize(32, 32));
     tree_->setIndentation(14);
@@ -654,7 +727,7 @@ void StylePicker::rebuild()
         auto* group = g < named ? new QTreeWidgetItem(tree_, {QString::fromStdString(groups[g].name)}) : nullptr;
         if (group) groupFilter_->addItem(group->text(0));
         if (group && !name.isEmpty() && group->text(0) == name) groupFilter_->setCurrentIndex(int(g) + 1);
-        if (group) group->setFlags(StyleLibrary::instance().isUser(int(g)) ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::ItemIsEnabled);
+        if (group) group->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled);
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::StylePreset& s = groups[g].items[i];
             const QStringList label{QString::fromStdString(s.name)};

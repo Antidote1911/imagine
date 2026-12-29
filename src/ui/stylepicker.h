@@ -31,7 +31,8 @@ public:
     size_t namedGroups() const; // le nombre de groupes, sans celui-là
     bool remove(int group, int index); // seulement les styles de l'utilisateur
     bool rename(int group, int index, const QString& name); // index -1 pour le groupe lui-même
-    bool isUser(int group) const;      // groupe de l'utilisateur (après les groupes prédéfinis)
+    bool isUser(int group) const;      // groupe de l'utilisateur
+    int moveGroup(int group, int before); // son nouveau rang, −1 si rien ne bouge ; l'ordre est gardé (PhotoCraft #3658)
     QString nextName() const; // « Style 1 », « Style 2 »…
     int newGroup();           // Nouveau groupe… : « Groupe », « Groupe 1 »… à la fin ; rend sa place
     // Charger… (style.presets.importAsl) : un groupe au nom du fichier, qui remplace un groupe de l'utilisateur du même
@@ -53,7 +54,6 @@ private:
     void changedLibrary();
     size_t insertGroup(img::StyleGroup group); // après les autres groupes, avant les styles hors d'eux ; rend sa place
     std::vector<img::StyleGroup> groups_;
-    size_t builtin_ = 0; // groupes prédéfinis, en tête
 };
 
 QIcon styleIcon(const img::StylePreset& preset, int size);

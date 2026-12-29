@@ -122,6 +122,51 @@ private slots:
         QCOMPARE(asked, QStringLiteral("Supprimer le groupe « %1 » et ses motifs ?").arg(before.front()));
         QCOMPARE(errors.count(), 0);
     }
+
+    // Panneau Styles : les dossiers se glissent d'une place à l'autre, ceux d'Imagine compris, et l'ordre est retenu
+    // (PhotoCraft #3658)
+    void styleFolderOrder450()
+    {
+        auto& lib = StyleLibrary::instance();
+        lib.resetForTests();
+        const auto restore = qScopeGuard([&] { lib.resetForTests(); });
+        const auto saved = [] { return QSettings().contains(QStringLiteral("styles/order")); };
+        QVERIFY(!saved());
+        StylePicker picker;
+        auto* list = picker.findChild<QTreeWidget*>();
+        QVERIFY(list);
+        const auto drop = [&](int from, int onto, int row) {
+            const std::unique_ptr<QMimeData> data(list->model()->mimeData({list->model()->index(from, 0)}));
+            const QModelIndex parent = onto < 0 ? QModelIndex() : list->model()->index(onto, 0);
+            return data && list->model()->dropMimeData(data.get(), Qt::CopyAction, row, 0, parent);
+        };
+        lib.newGroup();
+        const QStringList before = titles(*list);
+        QVERIFY(before.size() >= 3);
+        QVERIFY(!saved()); // l'ordre de départ ne s'écrit pas
+        const int own = int(before.size()) - 1;
+        QVERIFY(lib.isUser(own) && !lib.isUser(0));
+        QVERIFY(drop(own, 0, -1)); // sur le premier : devant lui
+        QStringList after = before;
+        after.move(own, 0);
+        QCOMPARE(titles(*list), after);
+        QVERIFY(saved() && lib.isUser(0) && !lib.isUser(1));
+        QVERIFY(drop(2, 1, -1)); // deux dossiers livrés
+        after.move(2, 1);
+        QCOMPARE(titles(*list), after);
+        lib.reload();
+        QCOMPARE(titles(*list), after);
+        QVERIFY(lib.isUser(0) && !lib.isUser(1) && !lib.isUser(2));
+        QVERIFY(!drop(0, 0, -1)); // sur lui-même
+        // Revenus à leur place, le réglage s'en va
+        QVERIFY(drop(2, 1, -1));
+        QVERIFY(drop(0, -1, int(before.size())));
+        QCOMPARE(titles(*list), before);
+        QVERIFY(!saved());
+        // Un style ne se glisse pas
+        const std::unique_ptr<QMimeData> style(list->model()->mimeData({list->model()->index(0, 0, list->model()->index(0, 0))}));
+        QVERIFY(!style);
+    }
 };
 
 static const UiTestsIn<UiTest450ObjetsA> registered;
