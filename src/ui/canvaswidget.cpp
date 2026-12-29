@@ -3152,7 +3152,11 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         return precise ? paintcursors::cross(ratio) : paintcursors::objectSelection(ratio);
     case Tool::Eyedropper: // en Précis, la cible de prélèvement, que Verr. maj n'enlève pas (PhotoCraft #28262)
         if (precise || extras_.prefs.otherCursors == 1) return paintcursors::sampleTarget(ratio);
-        return std::nullopt;
+        // Maj : le clic pose un échantillon, au centre de la croix ; avec Alt sur l'un d'eux, il l'enlève (PhotoCraft #11748,
+        // #17570, #22807)
+        if (!(held & Qt::ShiftModifier) || ctrl) return std::nullopt;
+        if (alt && drag_ == Drag::None && samplerAt(lastPos_) >= 0) return paintcursors::arrowWithIcon(QStringLiteral("scissors"), ratio);
+        return QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11);
     case Tool::Slice: // la pointe de la lame, même avec Maj ou Alt ; la croix avec Ctrl et pendant un glisser, la flèche quand les
         // tranches sont verrouillées ; la croix aussi quand le calque actif, ou un groupe qui le tient, a Tout verrouiller
         // (PhotoCraft #26608)
@@ -3162,6 +3166,7 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         return paintcursors::iconAt(QStringLiteral("slice-knife"), {3, 21}, ratio);
     case Tool::ColorSampler: case Tool::RedEye:
         if (precise) return paintcursors::cross(ratio);
+        if (tool == Tool::ColorSampler && alt && !ctrl && drag_ == Drag::None && samplerAt(lastPos_) >= 0) return paintcursors::arrowWithIcon(QStringLiteral("scissors"), ratio);
         return std::nullopt;
     default: return std::nullopt;
     }
@@ -3171,6 +3176,7 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
 bool CanvasWidget::otherCursorFollows() const
 {
     switch (tools_->tool) {
+    case Tool::Eyedropper: case Tool::ColorSampler: // les ciseaux sur un échantillon
     case Tool::Patch: case Tool::ContentAwareMove: case Tool::FreeformPen: case Tool::PathSelection: case Tool::DeleteAnchorPoint:
     case Tool::AddAnchorPoint: case Tool::Pen: case Tool::CurvaturePen: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::PaintBucket: // Maj hors de l'image
