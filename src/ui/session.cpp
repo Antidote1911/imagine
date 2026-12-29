@@ -2791,16 +2791,7 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     std::optional<img::Document> undone;
     if (shifts) undone = doc_;
     // Les styles de texte que nomment les copies viennent avec elles ; ceux de ce document gardent leur définition
-    img::TextStyles styles;
-    for (const img::Layer& l : copies) {
-        if (!l.text) continue;
-        const auto bring = [&](bool paragraph, const std::string& style) {
-            if (const img::TextStyle* s = style.empty() ? nullptr : img::findTextStyle(from.textStyles, paragraph, style); s && !img::findTextStyle(styles, paragraph, style))
-                (paragraph ? styles.paragraph : styles.character).push_back(*s);
-        };
-        for (const img::CharRun& r : l.text->charRuns()) bring(false, r.style.charStyle);
-        for (const img::ParaStyle& p : l.text->paraStyles()) bring(true, p.paraStyle);
-    }
+    const img::TextStyles styles = img::usedTextStyles(from.textStyles, copies);
     const bool numbered = std::ranges::any_of(copies, [next = nextLayerName().toStdString()](const img::Layer& l) { return l.name == next; });
     int into = board >= 0 && !onBoard ? board : -1;
     // Collés avec un plan de travail actif, en haut de ce plan, sauf verrouillé ; ceux que leur place met dehors en sortent plus bas

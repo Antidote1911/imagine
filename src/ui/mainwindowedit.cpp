@@ -1065,6 +1065,7 @@ void MainWindow::duplicateToNewDocument(Session* s, const QString& name, const Q
     if (doc.selectedLayers().size() == 1 && !kept.back().background && !name.isEmpty()) kept.back().name = name.toStdString();
     const int top = static_cast<int>(kept.size()) - 1;
     doc.comps = {};
+    doc.textStyles = img::usedTextStyles(doc.textStyles, kept); // (PhotoCraft #10500)
     doc.restore(std::move(kept), top);
     auto* session = new Session(std::move(doc), tr("Dupliquer le calque"));
     session->setUntitledName(documentName.isEmpty() ? tr("Sans titre %1").arg(++untitledCounter_) : documentName); // (PhotoCraft #14608)

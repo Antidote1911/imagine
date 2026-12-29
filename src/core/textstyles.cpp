@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <iterator>
+#include <set>
 
 namespace img {
 
@@ -221,6 +222,20 @@ void addMissingTextStyles(TextStyles& to, const TextStyles& from)
     TextStyles added = missingTextStyles(to, from);
     std::ranges::move(added.character, std::back_inserter(to.character));
     std::ranges::move(added.paragraph, std::back_inserter(to.paragraph));
+}
+
+TextStyles usedTextStyles(const TextStyles& styles, std::span<const Layer> layers)
+{
+    std::set<std::string> character, paragraph;
+    for (const Layer& l : layers) {
+        if (!l.text) continue;
+        for (const CharRun& r : l.text->charRuns()) character.insert(r.style.charStyle);
+        for (const ParaStyle& p : l.text->paraStyles()) paragraph.insert(p.paraStyle);
+    }
+    TextStyles out = styles;
+    std::erase_if(out.character, [&](const TextStyle& s) { return !character.contains(s.name); });
+    std::erase_if(out.paragraph, [&](const TextStyle& s) { return !paragraph.contains(s.name); });
+    return out;
 }
 
 bool textStyleOverridden(const TextStyles& styles, const TextContent& t, bool paragraph)

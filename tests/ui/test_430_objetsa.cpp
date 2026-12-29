@@ -180,6 +180,50 @@ private slots:
         d->session()->setUnsaved(false);
         s->setUnsaved(false);
     }
+
+    // Dupliquer vers un nouveau document n'emporte que les styles de texte dont se servent les calques, et le style de base (PhotoCraft #10500)
+    void newDocumentTakesUsedStyles430()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        for (const char* name : {"Libre", "Titre", "Corps"}) {
+            img::TextStyle style;
+            style.name = name;
+            style.chars.fields = img::CharPatch::Tracking;
+            style.chars.value.tracking = 50;
+            s->doc().textStyles.character.push_back(style);
+            s->doc().textStyles.paragraph.push_back(style);
+        }
+        s->doc().textStyles.basic.chars.fields = img::CharPatch::Tracking;
+        s->doc().textStyles.basic.chars.value.tracking = 10;
+        img::TextContent t = content("Bonjour");
+        t.charStyle = "Titre";
+        t.paraStyle = "Corps";
+        const int one = addText(s, t);
+        addText(s, content("Autre", 40, 200));
+        s->setActiveLayer(one);
+        QTimer::singleShot(0, &w, [] {
+            QWidget* d = QApplication::activeModalWidget();
+            auto* to = d ? d->findChild<QComboBox*>(QStringLiteral("duplicateLayerDocument")) : nullptr;
+            if (to) to->setCurrentIndex(to->count() - 1), static_cast<QDialog*>(d)->accept();
+        });
+        cmd(w, "layer.duplicate")->trigger();
+        Session* d = w.currentCanvas()->session();
+        QVERIFY(d != s && d->doc().layerCount() == 1);
+        const auto names = [](const std::vector<img::TextStyle>& list) {
+            QStringList out;
+            for (const auto& x : list) out << QString::fromStdString(x.name);
+            return out;
+        };
+        QCOMPARE(names(d->doc().textStyles.character), QStringList{QStringLiteral("Titre")});
+        QCOMPARE(names(d->doc().textStyles.paragraph), QStringList{QStringLiteral("Corps")});
+        QVERIFY(d->doc().textStyles.basic == s->doc().textStyles.basic);
+        QCOMPARE(names(s->doc().textStyles.character).size(), 3); // la source garde les siens
+        d->setUnsaved(false);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest430ObjetsA> registered;
