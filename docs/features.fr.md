@@ -2660,6 +2660,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pendant une transformation, le panneau **Calques** reste utilisable : un clic sur un autre calque ou sur un bouton du
   bas applique d'abord la transformation, et l'œil des autres calques se règle sous la boîte.
 - Une action qui transforme un grand document ne fige plus la fenêtre ; Annuler arrête l'action.
+- Si une autre application change le fichier pendant l'enregistrement, Imagine demande avant de le remplacer.
+  **Annuler** garde la version de l'autre application.
+- Quand vous choisissez **Enregistrer** en fermant un document, une boîte montre l'avancement ; **Annuler** garde le
+  document ouvert et l'ancien fichier. La barre d'état montre le pourcentage enregistré.
+- Un fichier ouvert depuis le bureau arrive dans la fenêtre d'Imagine déjà ouverte. `--new-instance` ouvre une autre
+  fenêtre.
+- **Rendu vidéo** écrit aussi un GIF ou un WebP animé, une couche alpha pour une suite PNG, et une partie des images
+  seulement.
+- **Traitement par lots** suit les règles de **Couleurs…** à l'ouverture, et pose leurs questions sauf si **Supprimer
+  les avertissements de profil colorimétrique** est coché.
+- Les hautes lumières saturées d'une photo RAW sont reconstruites d'après les couleurs voisines.
+- La symétrie de peinture d'après un tracé courbe ou un calque est gardée dans le fichier `.imagine`.
+- **Camera Raw** et **Point de fuite** s'ouvrent à la taille et à la place où vous les avez laissés.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

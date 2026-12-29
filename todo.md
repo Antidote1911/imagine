@@ -50,12 +50,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Liens sur un vrai partage de réseau muet : à essayer.
 - [x] Peinture, série 444 (`test_451_peinture.cpp`) : corrections des DNG (#18717), curseurs des échantillons (#11748, #17570,
       #22807), gomme sur une partie des couches (#20010, #17705), calque neutre en CMJN 8 bits (#17368), Flou optimisé (#7921).
-- [ ] Reconstruction des hautes lumières écrêtées d'un RAW (#16532).
+- [x] Hautes lumières écrêtées d'un RAW reconstruites (#16532), série 446 (`test_456_peinture.cpp`).
 - [ ] Corrections d'un DNG : à essayer avec le fichier d'un vrai appareil.
 - [x] `.imagine` avec son historique écrit à part ; une commande Fichier s'arrête si un script d'enregistrement a fermé son
       document, série 443 (`test_446_objetsb.cpp`, `testWritingStoredHistoryWhileEditing`).
-- [ ] Fichier écrit par une autre application pendant notre écriture : remplacé sans question. Vérifier encore juste avant le
-      remplacement.
+- [x] Fichier changé par une autre application pendant notre écriture : la question est posée avant de le remplacer, série 446
+      (`test_455_objetsb.cpp`).
 - [x] Transformer pendant la lecture ou l'enregistrement d'une action se calcule à part, série 445 (`test_454_calques.cpp`).
 - [x] Filtres dynamiques : étapes intermédiaires gardées, jusqu'à 768 Mo (#21753), série 445.
 - [x] Calques, série 443 : effets d'un groupe d'après ceux de ses calques (#3274), SVG à l'image manquante refusé (#16550), noms
@@ -65,7 +65,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Maj+Inser (#531), droplets par raccourci `.lnk` et lisibles du seul propriétaire (#13718, #8870).
 - [ ] Droplet `.lnk` jamais ouvert sur un vrai Windows.
 - [x] Liens relus hors du fil principal, après un enregistrement et par la surveillance, série 444 (`test_453_fichiers.cpp`).
-- [ ] Encore sur le fil principal : interpolation des objets dynamiques, objets PSD gardés en cache.
+- [x] Interpolation, mode d'empilement et réinitialisation d'un objet dynamique, objets PSD gardés en cache et contenu modifié
+      dessinés à part (`test_457_fichiers.cpp`) ; remplissages d'après le contenu aussi (#22244), série 446.
 - [x] Liste des polices : l'exemple ne touche plus la dernière ligne (« Bitstream Vera Sans », Très grande), série 443. Vu par la
       vérification sur une autre machine ; l'essai parcourt toutes les polices installées.
 - [x] Appliquer une image sur un calque verrouillé (#14476), info-bulles de Préférences › Outils (#19008), série 443.
@@ -101,8 +102,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       un essai qui veut voir l'écriture à part doit le remettre à 0.
 - [ ] Enregistrement encore sur place : actions, lots, ligne de commande, pilotage, réponse à la question de fermeture, PDF,
       OpenRaster, et Tout enregistrer (liens, scripts et questions se suivent d'un document à l'autre).
-- [ ] Enregistrement à part : ni pourcentage, ni préférence pour le désactiver ; fermer l'onglet ou quitter attend la fin
-      (PhotoCraft garde l'onglet utilisable). Écart voulu : le document peut être retouché pendant l'écriture.
+- [x] Enregistrement à part : pourcentage, boîte à la fermeture, PDF et OpenRaster écrits à part, série 446.
+- [ ] Enregistrement à part : pas de préférence pour le désactiver ; PDF, WebP, AVIF et JPEG XL sans pourcentage. Écart voulu : le
+      document peut être retouché pendant l'écriture.
 - [x] Calques, série 440 (`test_437_calques.cpp`) : objets dynamiques dessinés avec les variantes du bicubique, masques compris,
       méthode gardée dans le PSD (#28339) ; texte ou objet de PSD pixellisé enregistré en pixels (#4034) ; dégradé redessiné quand
       son masque est transformé (#6808) ; Gomme en Bitmap (#17703) ; réglage inconnu signalé (#6541) ; pas de nouveau filtre sous
@@ -185,7 +187,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Historique plein : Dernier filtre, module externe en erreur et étape Placer comparent l'identifiant de l'état et non son
       rang, série 435.
 - [ ] Barre de titre du système : à voir sous un vrai bureau (X11, Wayland, Windows).
-- [ ] Rendu vidéo en GIF, WebP ou avec alpha (#3061) : non porté.
+- [x] Rendu vidéo en GIF ou WebP animé, couche alpha et plage d'images (#3061, #14163), série 446.
 - [x] Anciens numéros PhotoCraft du domaine fichiers et boîtes : les 250 derniers ont un verdict, série 444. Écarts assumés :
       texte
       HTML d'une tranche écrit tel quel (#2269), préréglage qui est un lien symbolique suivi (#11145), `ui.inspect` (#1003).
@@ -424,8 +426,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#7143) ; Échap quitte le plein écran depuis le Recadrage (#7315) ; calque pris dans l'image montré dans le panneau Calques
       (7c4ea9af34, 669adaa925) ; Alt + clic droit selon « Développer le groupe de calques au clic » (843480624e) ; infobulles de
       la page Document (dd790daef5).
-- [ ] Pas portés : Alt + clic pris par le bureau (#1658, #1659), une seule instance (#3708). Le nom dans l'onglet quand
-      l'Arrière-plan est actif (#17711) reste à mesurer dans Photoshop : PhotoCraft le dit non mesuré.
+- [x] Un second lancement donne ses fichiers à la fenêtre ouverte (#3708, #1540), série 446.
+- [ ] Pas porté : Alt + clic pris par le bureau (#1658, #1659). Le nom dans l'onglet quand l'Arrière-plan est actif (#17711) reste
+      à mesurer dans Photoshop : PhotoCraft le dit non mesuré.
 - [x] Peinture (`test_424_peinture.cpp`) : encres choisies peintes telles quelles par le Pinceau, le Crayon, le Pot de peinture,
       Contour et le dégradé classique de deux couleurs (#4344, #4351, #13060, #28532) ; Tampon et Correcteur d'un bord à l'autre
       en Aperçu du motif (#8883, #4997) ; Fond du tracé avec les valeurs CMJN ou Lab exactes (#29204, #29250) ; `.act` sans
