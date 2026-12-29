@@ -24,11 +24,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 
 namespace {
 constexpr double kMinZoom = 0.001, kMaxZoom = 128; // ceux de la vue
 constexpr int kSliderMax = 1000;
-constexpr int kThumbSide = 256;
+constexpr int kThumbSide = 512; // net dans un panneau large ou sur un écran fin, comme PhotoCraft
 // « Par défaut » et « Rouge » ont la même teinte, mais restent deux choix distincts.
 const QColor kColors[] = {{255, 84, 84}, {255, 84, 84}, {255, 160, 60}, {255, 214, 64},
                           {92, 214, 110}, {84, 160, 255}, {176, 124, 255}, {200, 200, 200}};
@@ -39,6 +41,12 @@ QIcon colorIcon(const QColor& color)
     QPixmap swatch(16, 16);
     swatch.fill(color);
     return QIcon(swatch);
+}
+
+QPointF centerOf(const CanvasWidget& canvas)
+{
+    const QPolygonF view = canvas.visibleDocArea();
+    return (view[0] + view[2]) / 2;
 }
 } // namespace
 
@@ -69,6 +77,8 @@ NavigatorPanel::NavigatorPanel(QWidget* parent) : QWidget(parent)
     proxy_->setMinimumHeight(150);
     proxy_->installEventFilter(this);
     proxy_->setMouseTracking(true);
+    proxy_->setFocusPolicy(Qt::TabFocus); // après un clic, les touches restent au canevas
+    proxy_->setAccessibleName(QCoreApplication::translate("MainWindow", "Navigation"));
     proxy_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(proxy_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         QMenu menu(proxy_);
@@ -211,7 +221,7 @@ void NavigatorPanel::setCanvas(CanvasWidget* canvas)
         connect(canvas->session(), &Session::layersChanged, this, [this, invalidate] { // un autre calque actif
             if (canvas_->session()->activeLayerOnly()) invalidate();
         });
-        connect(canvas->session(), &Session::sizeChanged, this, &NavigatorPanel::cancelDrag);
+        connect(canvas->session(), &Session::sizeChanged, this, [this] { cancelDrag(); });
         connect(canvas->session(), &Session::sizeChanged, this, invalidate);
         connect(canvas, &CanvasWidget::transformChanged, this, [this] {
             // Un mouvement continu ne doit pas repousser indéfiniment l'affichage.
@@ -276,6 +286,15 @@ void NavigatorPanel::clickThumbnail(QPointF pos)
     canvas_->centerOn((pos - t.topLeft()) / s);
 }
 
+void NavigatorPanel::pan()
+{
+    if (!onFrame_) return clickThumbnail(current_);
+    const QSizeF doc(canvas_->session()->doc().width(), canvas_->session()->doc().height());
+    if (current_ == start_) return canvas_->centerOn(from_);
+    const QPointF to = from_ + (current_ - start_) * doc.width() / thumbnailRect().width();
+    canvas_->centerOn({std::clamp(to.x(), 0., doc.width()), std::clamp(to.y(), 0., doc.height())});
+}
+
 std::optional<QRectF> NavigatorPanel::zoomBox() const
 {
     const QRectF t = thumbnailRect();
@@ -288,24 +307,41 @@ std::optional<QRectF> NavigatorPanel::zoomBox() const
     return clipped;
 }
 
-void NavigatorPanel::cancelDrag()
+void NavigatorPanel::cancelDrag(bool restore)
 {
     if (drag_ == Drag::None) return;
-    if (drag_ == Drag::Zoom) {
-        qApp->removeEventFilter(this);
-        proxy_->installEventFilter(this);
-    }
-    drag_ = Drag::None;
+    qApp->removeEventFilter(this);
+    proxy_->installEventFilter(this);
+    if (std::exchange(drag_, Drag::None) == Drag::Pan && restore && canvas_) canvas_->centerOn(from_);
     proxy_->unsetCursor();
     proxy_->update();
 }
 
+// Au clavier : un dixième de la vue, la moitié avec Maj ; Début centre le document (PhotoCraft)
+bool NavigatorPanel::key(int key, bool shift)
+{
+    const QPolygonF view = canvas_->visibleDocArea();
+    const double share = shift ? 0.5 : 0.1;
+    const QPointF across = (view[1] - view[0]) * share, down = (view[3] - view[0]) * share;
+    switch (key) {
+    case Qt::Key_Left: canvas_->centerOn(centerOf(*canvas_) - across); return true;
+    case Qt::Key_Right: canvas_->centerOn(centerOf(*canvas_) + across); return true;
+    case Qt::Key_Up: canvas_->centerOn(centerOf(*canvas_) - down); return true;
+    case Qt::Key_Down: canvas_->centerOn(centerOf(*canvas_) + down); return true;
+    case Qt::Key_Home: canvas_->centerOn(QPointF(canvas_->session()->doc().width(), canvas_->session()->doc().height()) / 2); return true;
+    case Qt::Key_Plus:
+    case Qt::Key_Equal: canvas_->zoomStep(true, QRectF(canvas_->viewRect()).center()); return true;
+    case Qt::Key_Minus: canvas_->zoomStep(false, QRectF(canvas_->viewRect()).center()); return true;
+    default: return false;
+    }
+}
+
 bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
 {
-    if (drag_ == Drag::Zoom && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
+    if (drag_ != Drag::None && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
         && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
         event->accept();
-        if (event->type() == QEvent::KeyPress) cancelDrag();
+        if (event->type() == QEvent::KeyPress) cancelDrag(true);
         return true;
     }
     if (watched != proxy_) return QWidget::eventFilter(watched, event);
@@ -346,6 +382,33 @@ bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
                 p.drawRect(*box);
             }
         }
+        if (proxy_->hasFocus()) {
+            p.setClipping(false);
+            p.setPen(palette().color(QPalette::Highlight));
+            p.drawRect(proxy_->rect().adjusted(0, 0, -1, -1));
+        }
+        return true;
+    }
+    case QEvent::FocusIn:
+    case QEvent::FocusOut:
+        proxy_->update();
+        return false;
+    // La molette zoome autour du centre de la vue, avec ou sans Ctrl (PhotoCraft #2724)
+    case QEvent::Wheel: {
+        const auto* e = static_cast<QWheelEvent*>(event);
+        const int steps = e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x();
+        if (canvas_ && steps && drag_ == Drag::None)
+            canvas_->zoomTo(canvas_->zoom() * std::pow(1.2, steps / 120.0), QRectF(canvas_->viewRect()).center());
+        event->accept();
+        return true;
+    }
+    case QEvent::ShortcutOverride:
+    case QEvent::KeyPress: {
+        const auto* e = static_cast<QKeyEvent*>(event);
+        static constexpr int kKeys[] = {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down, Qt::Key_Home, Qt::Key_Plus, Qt::Key_Equal, Qt::Key_Minus};
+        if (!canvas_ || (e->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier)) || std::ranges::find(kKeys, e->key()) == std::end(kKeys)) return false;
+        event->accept();
+        if (event->type() == QEvent::KeyPress && drag_ == Drag::None) key(e->key(), e->modifiers() & Qt::ShiftModifier);
         return true;
     }
     case QEvent::MouseButtonPress: {
@@ -354,13 +417,17 @@ bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
         // Le choix du geste se fait à l'appui, même si Ctrl est relâchée avant la souris.
         start_ = current_ = e->position();
         drag_ = e->modifiers().testFlag(Qt::ControlModifier) ? Drag::Zoom : Drag::Pan;
+        from_ = centerOf(*canvas_);
+        // Pendant le geste seulement, intercepter Échap avant le volet et l'outil qui garde le clavier.
+        proxy_->removeEventFilter(this);
+        qApp->installEventFilter(this);
         if (drag_ == Drag::Pan) {
             proxy_->setCursor(Qt::ClosedHandCursor);
-            clickThumbnail(start_);
+            // Un appui sur le cadre le prend où il est ; ailleurs, la vue vient sous le pointeur (PhotoCraft)
+            const QRectF t = thumbnailRect();
+            onFrame_ = canvas_->visibleDocArea().containsPoint((start_ - t.topLeft()) * canvas_->session()->doc().width() / t.width(), Qt::OddEvenFill);
+            if (!onFrame_) clickThumbnail(start_);
         } else {
-            // Pendant le tracé seulement, intercepter Échap avant le volet et l'outil qui garde le clavier.
-            proxy_->removeEventFilter(this);
-            qApp->installEventFilter(this);
             proxy_->setCursor(Qt::CrossCursor);
         }
         return true;
@@ -376,7 +443,7 @@ bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
         }
         current_ = e->position();
         if (drag_ == Drag::Zoom) proxy_->update();
-        else clickThumbnail(current_);
+        else pan();
         return true;
     }
     case QEvent::MouseButtonRelease: {
@@ -391,7 +458,7 @@ bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
                 if (doc.width() < 2 || doc.height() < 2) doc = QRectF(doc.center(), QSizeF(0, 0));
                 canvas_->zoomToRect(doc);
             }
-        } else clickThumbnail(current_);
+        } else pan();
         cancelDrag();
         return true;
     }

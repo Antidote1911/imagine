@@ -6167,6 +6167,7 @@ private slots:
         const QRectF box(doc(b), doc(a));
         QCOMPARE(c->zoom(), std::min(c->width() / box.width(), c->height() / box.height()));
         QVERIFY(QLineF(center(), box.center()).length() < 1e-6);
+        c->zoomTo(8, QRectF(c->viewRect()).center()); // un cadre assez petit pour cliquer à côté
         const double zoom = c->zoom();
         QTest::mouseClick(proxy, Qt::LeftButton, {}, a);
         QCOMPARE(c->zoom(), zoom);

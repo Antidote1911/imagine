@@ -38,7 +38,9 @@ private:
     void syncZoom();
     void editOptions();
     std::optional<QRectF> zoomBox() const;
-    void cancelDrag();
+    void cancelDrag(bool restore = false); // restore : la vue revient où l'appui l'a trouvée
+    void pan();                            // la vue suit le pointeur du geste en cours
+    bool key(int key, bool shift);         // flèches, Début, + et - ; faux : une autre touche
 
     QPointer<CanvasWidget> canvas_;
     QWidget* proxy_;
@@ -52,5 +54,6 @@ private:
     QColor frameColor_;
     enum class Drag { None, Pan, Zoom };
     Drag drag_ = Drag::None;
-    QPointF start_, current_;
+    QPointF start_, current_, from_; // from_ : le centre de la vue à l'appui, dans le document
+    bool onFrame_ = false;           // appui sur le cadre : la vue suit la distance parcourue
 };

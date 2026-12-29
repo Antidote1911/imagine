@@ -1,0 +1,129 @@
+#include "common.h"
+#include "icons.h"
+
+// Règles reprises de PhotoCraft : panneaux Navigation, Historique, Histogramme et Couches, couleur dans le mode Masque, image
+// centrée au pixel entier quand elle peut dépasser les bords
+class UiTest423ObjetsB : public UiTests {
+    Q_OBJECT
+
+    static bool shown(MainWindow& w)
+    {
+        w.resize(1200, 900);
+        w.show();
+        return QTest::qWaitForWindowExposed(&w);
+    }
+
+    static QPointF centre(CanvasWidget* c)
+    {
+        const QPolygonF a = c->visibleDocArea();
+        return (a[0] + a[2]) / 2;
+    }
+
+    // Un panneau fermé n'est pas un enfant de la fenêtre
+    template <class T> static T* panel(MainWindow& w, const char* name)
+    {
+        T* p = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* found = qobject_cast<T*>(x)) p = found;
+        if (p && !p->isVisible()) w.command(QStringLiteral("window.panel.") + QLatin1String(name))->trigger();
+        if (p && !p->isVisible())
+            if (auto* dock = qobject_cast<ads::CDockWidget*>(p->parentWidget())) dock->toggleView(true);
+        return p && QTest::qWaitFor([p] { return p->isVisible(); }) ? p : nullptr;
+    }
+
+private slots:
+    // La molette sur l'aperçu zoome autour du centre de la vue ; rien pendant un geste (PhotoCraft #2724)
+    void navigatorWheelZooms()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        auto* nav = panel<NavigatorPanel>(w, "navigator");
+        QVERIFY(nav);
+        auto* proxy = nav->findChild<QWidget*>(QStringLiteral("navigatorPreview"));
+        c->zoomTo(8, QRectF(c->viewRect()).center());
+        c->centerOn({150, 120});
+        const auto wheel = [&](int angle, Qt::KeyboardModifiers mods) {
+            const QPointF p = QRectF(proxy->rect()).center();
+            QWheelEvent e(p, proxy->mapToGlobal(p), {}, {0, angle}, Qt::NoButton, mods, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(proxy, &e);
+        };
+        const QPointF at = centre(c);
+        wheel(120, {});
+        QVERIFY(std::abs(c->zoom() - 9.6) < 1e-6);
+        QVERIFY(QLineF(centre(c), at).length() < 1e-6);
+        wheel(-120, Qt::ControlModifier);
+        QVERIFY(std::abs(c->zoom() - 8) < 1e-6);
+        QTest::mousePress(proxy, Qt::LeftButton, {}, nav->thumbnailRect().center().toPoint());
+        wheel(120, {});
+        QVERIFY(std::abs(c->zoom() - 8) < 1e-6);
+        QTest::mouseRelease(proxy, Qt::LeftButton, {}, nav->thumbnailRect().center().toPoint());
+        c->session()->setUnsaved(false);
+    }
+
+    // Un appui sur le cadre le déplace de la distance parcourue ; ailleurs, la vue vient sous le pointeur. Échap la remet en place
+    void navigatorDragsTheFrame()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        auto* nav = panel<NavigatorPanel>(w, "navigator");
+        QVERIFY(nav);
+        auto* proxy = nav->findChild<QWidget*>(QStringLiteral("navigatorPreview"));
+        c->zoomTo(8, QRectF(c->viewRect()).center());
+        c->centerOn({200, 150});
+        const QRectF t = nav->thumbnailRect();
+        const double scale = 400 / t.width();
+        const QPointF from = centre(c);
+        const QPoint in = t.center().toPoint() + QPoint(3, 2);
+        QTest::mouseClick(proxy, Qt::LeftButton, {}, in);
+        QCOMPARE(centre(c), from);
+        QTest::mousePress(proxy, Qt::LeftButton, {}, in);
+        QTest::mouseMove(proxy, in + QPoint(10, 5));
+        QVERIFY(QLineF(centre(c), from + QPointF(10, 5) * scale).length() < 1e-6);
+        QTest::keyClick(proxy, Qt::Key_Escape);
+        QVERIFY(QLineF(centre(c), from).length() < 1e-6);
+        QTest::mouseRelease(proxy, Qt::LeftButton, {}, in + QPoint(10, 5));
+        QVERIFY(QLineF(centre(c), from).length() < 1e-6);
+        QVERIFY(nav->isVisible());
+        const QPoint out = t.topLeft().toPoint() + QPoint(12, 12);
+        QTest::mousePress(proxy, Qt::LeftButton, {}, out);
+        QVERIFY(QLineF(centre(c), (out - t.topLeft()) * scale).length() < 1e-6);
+        QTest::mouseMove(proxy, out + QPoint(4, 0));
+        QTest::mouseRelease(proxy, Qt::LeftButton, {}, out + QPoint(4, 0));
+        QVERIFY(QLineF(centre(c), (out + QPoint(4, 0) - t.topLeft()) * scale).length() < 1e-6);
+        c->session()->setUnsaved(false);
+    }
+
+    // L'aperçu au clavier : flèches d'un dixième de la vue, de la moitié avec Maj, Début au centre, + et −
+    void navigatorKeys()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        auto* nav = panel<NavigatorPanel>(w, "navigator");
+        QVERIFY(nav);
+        auto* proxy = nav->findChild<QWidget*>(QStringLiteral("navigatorPreview"));
+        QCOMPARE(proxy->focusPolicy(), Qt::TabFocus);
+        c->zoomTo(8, QRectF(c->viewRect()).center());
+        c->centerOn({200, 150});
+        proxy->setFocus();
+        QPointF at = centre(c);
+        const QPolygonF v = c->visibleDocArea();
+        const double wide = v[1].x() - v[0].x(), high = v[3].y() - v[0].y();
+        QTest::keyClick(proxy, Qt::Key_Right);
+        QVERIFY(QLineF(centre(c), at + QPointF(wide / 10, 0)).length() < 1e-6);
+        QTest::keyClick(proxy, Qt::Key_Up, Qt::ShiftModifier);
+        QVERIFY(QLineF(centre(c), at + QPointF(wide / 10, -high / 2)).length() < 1e-6);
+        QTest::keyClick(proxy, Qt::Key_Home);
+        QVERIFY(QLineF(centre(c), {200, 150}).length() < 1e-6);
+        const double zoom = c->zoom();
+        QTest::keyClick(proxy, Qt::Key_Plus);
+        QCOMPARE(c->zoom(), CanvasWidget::nextZoomStop(zoom, true));
+        QTest::keyClick(proxy, Qt::Key_Minus);
+        QCOMPARE(c->zoom(), zoom);
+        c->session()->setUnsaved(false);
+    }
+};
+static const UiTestsIn<UiTest423ObjetsB> registered;
+#include "test_423_objetsb.moc"
