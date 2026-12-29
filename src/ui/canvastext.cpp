@@ -1521,7 +1521,7 @@ void CanvasWidget::applyTextOptions(const QString& label)
 // interligne en points, pour un document d'une autre résolution
 static void recordTextOptions(img::atn::TextOptions o, double resolution)
 {
-    if (!recorder::on()) return;
+    if (!recorder::on() || o.empty()) return; // rien de choisi : une étape vide ne se jouerait pas
     if (o.list && o.chars.empty() && !o.paras.fields && !o.antialias) return recorder::add({.kind = recorder::Kind::TextList, .v = {double(*o.list)}});
     scaleTextOptions(o, resolution > 0 ? 72 / resolution : 1);
     recorder::add(img::atn::textOptionsOp(o), recorder::Merge::Replace); // une valeur glissée ne laisse que la dernière
