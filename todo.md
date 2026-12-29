@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Nouveautés de PhotoCraft (7af3df0aa5) : Fragmentation moyenne les quatre copies en diagonale ; flèches de l'outil Tranche
+      (#26605), essai `sliceToolArrows` ; Tous les calques proposé pour un objet dynamique, essai `rasterizeAllNeedsSomething` ;
+      teinte gardée près du noir dans le vecteurscope ; image de remplacement refusée sur un remplissage ou une forme (#34895).
+- [ ] Nouveautés de PhotoCraft à comparer : courbes d'un profil gardées en copiant vers un gris 32 bits (#34810), taille d'aperçu
+      d'après les filtres dynamiques visibles (#34674), Tous les calques et les styles de calque.
 - [x] Affichage (`test_419_objetsb.cpp`) : barre des tâches hors des règles et des barres de défilement (#16231), place épinglée
       gardée (#19762) ; pointeur de la Tranche (#26608), division refusée au-delà de 10 000 morceaux (#1020) ; zoom tapé, avec
       rapports et alerte ; Règle (#12033, #11989) ; noms d'historique du comptage (#11763) ; menu des onglets flottants (#20773) ;

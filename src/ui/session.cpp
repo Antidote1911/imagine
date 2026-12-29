@@ -12006,6 +12006,9 @@ img::ApplyResult Session::applyDataSetNow(int index, const img::ImageLoader& loa
     case img::ApplyResult::BadFile:
         error = path.empty() ? QString() : tr("Impossible de lire l'image de remplacement « %1 ».").arg(QString::fromStdString(path));
         break;
+    case img::ApplyResult::NoPixels:
+        error = tr("Le remplacement de pixels n'est pas pris en charge pour le calque de remplissage ou de forme « %1 ».").arg(QString::fromStdString(path));
+        break;
     }
     return r;
 }

@@ -499,9 +499,14 @@ ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& se
     std::map<std::string, std::shared_ptr<const Document>> images;
     for (const DataValue& v : set.values) {
         const VariableDef* def = vars.def(v.variable);
-        if (!def || def->kind != VarKind::Pixels || v.kind != VarKind::Pixels || images.count(v.text)) continue;
+        if (!def || def->kind != VarKind::Pixels || v.kind != VarKind::Pixels) continue;
         const int i = layerOf(def->layer);
         if (i < 0) continue;
+        if (doc.layer(i).fill || doc.layer(i).shape) {
+            path = doc.layer(i).name;
+            return ApplyResult::NoPixels;
+        }
+        if (images.count(v.text)) continue;
         LoadedImage got = load ? load(v.text) : LoadedImage{nullptr, true, {}};
         if (!got.doc) {
             path = v.text;

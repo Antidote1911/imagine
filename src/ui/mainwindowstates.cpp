@@ -1128,7 +1128,7 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("layer.rasterize.vectorMask")]->setEnabled(active && active->vmask);
         bool anyText = false;
         if (s)
-            for (const img::Layer& l : s->doc().layers()) anyText = anyText || l.text || l.vmask;
+            for (const img::Layer& l : s->doc().layers()) anyText = anyText || l.text || l.vmask || l.smart;
         commands_[QStringLiteral("layer.rasterize.allLayers")]->setEnabled(anyFill || anyText);
         // Même commande, libellé selon le calque actif, comme dans Photoshop
         const bool clipped = active && active->clipped;

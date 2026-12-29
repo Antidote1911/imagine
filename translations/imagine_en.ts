@@ -31069,6 +31069,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Could not read the replacement image “%1”.</translation>
     </message>
     <message>
+        <source>Le remplacement de pixels n&apos;est pas pris en charge pour le calque de remplissage ou de forme « %1 ».</source>
+        <translation>Pixel Replacement is not supported for the fill or shape layer “%1”.</translation>
+    </message>
+    <message>
         <source>Appliquer l&apos;ensemble de données</source>
         <translation>Apply Data Set</translation>
     </message>

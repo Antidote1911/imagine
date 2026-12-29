@@ -1476,7 +1476,8 @@ void fragment(FloatImage& px, int w, int h)
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             float* o = &res[(static_cast<size_t>(y) * w + x) * 4];
-            for (const auto [dx, dy] : {std::pair{-4, 0}, std::pair{4, 0}, std::pair{0, -4}, std::pair{0, 4}}) {
+            // Les quatre copies en diagonale, comme la référence de PhotoCraft (6d1e6e360b)
+            for (const auto [dx, dy] : {std::pair{-4, -4}, std::pair{4, -4}, std::pair{-4, 4}, std::pair{4, 4}}) {
                 const float* p = &px[(static_cast<size_t>(std::clamp(y + dy, 0, h - 1)) * w + std::clamp(x + dx, 0, w - 1)) * 4];
                 for (int c = 0; c < 4; ++c) o[c] += p[c] * 0.25f;
             }

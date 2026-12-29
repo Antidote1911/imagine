@@ -1126,6 +1126,7 @@ static void testCameraRaw()
     CHECK(counts.bins[1][255] == 1 && counts.bins[1][0] == 0);
     CHECK(counts.bins[2][128] == 1 && counts.bins[2][255] == 1);
     CHECK(crVectorBin(1, 0, 0) == 63 && crVectorBin(1, 1, 1) == 0 && crVectorBin(0, 1, 0) == 42 * 64 + 63);
+    CHECK(crVectorBin(0, 1e-8f, 0) == 42 * 64 + 63 && crVectorBin(1e-8f, 1e-8f, 1e-8f) == 0); // presque noire
 
     // Tests de PhotoCraft (craft-libs crates/develop/src/camera_raw : mod.rs, spatial.rs, local_tone.rs, whites_blacks.rs)
     using Px = std::vector<float>;
@@ -17214,6 +17215,12 @@ static void testFilters()
     img::facet(fa, 8, 8);
     img::fragment(fa, 8, 8);
     CHECK(std::abs(fa[(3 * 8 + 3) * 4 + 1] - 0.5f) < 1e-5f);
+    // Fragmentation : un point donne quatre copies en diagonale, à 4 pixels (PhotoCraft 6d1e6e360b)
+    FloatImage dot = flat(16, 16, 0, 0, 0);
+    dot[(8 * 16 + 8) * 4] = 1;
+    img::fragment(dot, 16, 16);
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) CHECK(std::abs(dot[static_cast<size_t>(y * 16 + x) * 4] - (std::abs(x - 8) == 4 && std::abs(y - 8) == 4 ? 0.25f : 0.0f)) < 1e-6f);
     // Diffusion : les pixels viennent du voisinage (un aplat reste un aplat) ; Courbes de niveau
     FloatImage df = flat(8, 8, 0.3f, 0.3f, 0.3f);
     img::diffuse(df, 8, 8, 0, 0, img::DiffuseMode::Normal, 5);
@@ -32041,6 +32048,12 @@ static void testVariables()
         CHECK(d.layer(tx).text->text == "Ancien" && d.layer(px).visible);
         miss.values[2].text = "abime.png";
         CHECK(applyDataSet(d, v, miss, load, changed, bad) == ApplyResult::BadFile);
+        // Un calque de remplissage ne prend pas d'image, même déjà lue : rien n'est appliqué (PhotoCraft #34895)
+        Document filled = doc;
+        filled.layer(px).fill = std::make_shared<const FillContent>();
+        filled.layer(px).name = "Fond uni";
+        CHECK(applyDataSet(filled, v, set, load, changed, bad) == ApplyResult::NoPixels && bad == "Fond uni");
+        CHECK(filled.layer(tx).text->text == "Ancien" && filled.layer(px).visible);
         d.layer(tx).locks = LockAll;
         CHECK(applyDataSet(d, v, set, load, changed, bad) == ApplyResult::LockedText);
         CHECK(d.layer(px).visible && d.layer(tx).text->text == "Ancien");

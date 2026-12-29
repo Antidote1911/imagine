@@ -7,6 +7,8 @@
 #include <QKeyEvent>
 #include <QPainter>
 
+#include <algorithm>
+
 namespace {
 
 // Couleurs de Photoshop : traits des tranches de la couleur des préférences, numéro sur fond bleu (tranches
@@ -171,6 +173,13 @@ bool CanvasWidget::sliceKey(QKeyEvent* e)
         session_->selectSlices({});
         return true;
     }
+    // Outil Tranche : une flèche tenue ne déplace qu'une fois, et seulement des tranches utilisateur (PhotoCraft #26605)
+    const bool cutting = tools_->tool == Tool::Slice;
+    if (cutting && ((e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) || std::ranges::any_of(session_->selectedSlices(), [this](uint32_t id) {
+            const img::Slice* s = session_->slice(id);
+            return s && s->origin == img::Slice::Origin::Layer;
+        })))
+        return false;
     const int step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
     QPoint delta;
     switch (e->key()) {
@@ -180,7 +189,7 @@ bool CanvasWidget::sliceKey(QKeyEvent* e)
     case Qt::Key_Down: delta = {0, step}; break;
     default: return false;
     }
-    session_->moveSlicesBy(delta, tr("Déplacer la tranche"));
+    if (!cutting || !e->isAutoRepeat()) session_->moveSlicesBy(delta, tr("Déplacer la tranche"));
     return true;
 }
 

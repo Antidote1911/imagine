@@ -43,7 +43,7 @@ void CrHistogram::count(const std::vector<float>& pixels)
 int crVectorBin(float r, float g, float b)
 {
     const float hi = std::max({r, g, b}), delta = hi - std::min({r, g, b});
-    if (delta <= std::numeric_limits<float>::epsilon() || hi <= 0 || !std::isfinite(delta)) return 0;
+    if (delta <= 0 || hi <= 0 || !std::isfinite(delta)) return 0; // presque noire, une couleur garde sa teinte (PhotoCraft)
     float h = (hi == r ? (g - b) / delta : hi == g ? 2 + (b - r) / delta : 4 + (r - g) / delta) / 6;
     h -= std::floor(h);
     return std::min(127, int(h * 128)) * 64 + int(std::round(std::clamp(delta / hi, 0.f, 1.f) * 63));

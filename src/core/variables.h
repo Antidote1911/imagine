@@ -118,9 +118,10 @@ struct LoadedImage {
 };
 using ImageLoader = std::function<LoadedImage(const std::string& path)>;
 
-enum class ApplyResult : uint8_t { Applied, LockedText, MissingFile, BadFile };
+enum class ApplyResult : uint8_t { Applied, LockedText, MissingFile, BadFile, NoPixels };
 // Applique l'ensemble set au document (visibilité, texte, pixels). Rien n'est changé si un texte d'un calque verrouillé
-// (Tout verrouiller) serait remplacé, ou si une image manque ou ne se lit pas (path : le fichier en cause).
+// (Tout verrouiller) serait remplacé, si une image manque ou ne se lit pas (path : le fichier en cause), ou si une image
+// viserait un calque de remplissage ou une forme (path : le nom du calque, PhotoCraft #34895).
 // textChanged : les calques de texte à redessiner (indices)
 ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& set, const ImageLoader& load, std::vector<int>& textChanged,
                          std::string& path);
