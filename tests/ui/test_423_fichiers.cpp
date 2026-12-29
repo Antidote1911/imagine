@@ -72,9 +72,9 @@ class UiTest423Fichiers : public UiTests {
             if (c->count()) c->setCurrentIndex((c->currentIndex() + 1) % c->count());
         for (auto* c : dlg->findChildren<QCheckBox*>())
             if (c->objectName() != QLatin1String("preview")) c->setChecked(!c->isChecked());
-        std::vector<QRadioButton*> groups; // le premier bouton éteint de chaque groupe
+        std::vector<QRadioButton*> groups; // le premier bouton éteint de chaque groupe ; la finesse de l'aperçu du Flou de l'objectif n'est pas un réglage
         for (auto* g : dlg->findChildren<QRadioButton*>())
-            if (!g->isChecked() && std::none_of(groups.begin(), groups.end(), [g](QRadioButton* o) { return o->parentWidget() == g->parentWidget() && o->group() == g->group(); })) groups.push_back(g);
+            if (!g->isChecked() && !g->objectName().startsWith(QLatin1String("lens")) && std::none_of(groups.begin(), groups.end(), [g](QRadioButton* o) { return o->parentWidget() == g->parentWidget() && o->group() == g->group(); })) groups.push_back(g);
         for (auto* g : groups) g->click();
         for (const char* place : {"flarePosition", "radialPosition"})
             if (auto* at = dlg->findChild<QLineEdit*>(QLatin1String(place))) at->setText(QStringLiteral("[0.25,0.75]"));
@@ -183,7 +183,7 @@ private slots:
         });
         open(w, id, [&](QDialog* dlg) {
             if (id != QLatin1String("filter.other.custom")) QVERIFY(read(dlg) != factory); // rouverte avec le dernier passage
-            change(dlg);
+            if (read(dlg) == factory) change(dlg);
             QVERIFY(read(dlg) != factory);
             reset(dlg);
             QCOMPARE(read(dlg), factory);
