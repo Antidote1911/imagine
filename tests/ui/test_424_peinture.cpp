@@ -197,6 +197,90 @@ private slots:
         QCOMPARE(inksAt(s, 195, 60), kBack);
     }
 
+    // Fond du tracé : les encres du premier plan, de l'arrière-plan et de « Couleur… », même de même couleur d'écran (PhotoCraft #29204)
+    void pathFillKeepsPickedInks()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        QVERIFY(toCmyk(s));
+        ToolState& t = w.tools();
+        pick(t);
+        t.background = t.foreground;
+        t.picks[1]->shown = t.background;
+        square(s, 20, 20, 60);
+        auto* panel = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(panel);
+        const auto fill = [&](int contents, const std::function<void(QDialog*)>& more = {}) {
+            modal(w, [&, contents](QDialog* dlg) {
+                auto* list = dlg->findChild<QComboBox*>(QStringLiteral("pathFillContents"));
+                QVERIFY(list);
+                list->setCurrentIndex(list->findData(contents));
+                if (more) more(dlg);
+                dlg->accept();
+            });
+            emit panel->actionRequested(PathsPanel::Action::Fill, true);
+            const auto out = inksAt(s, 50, 50);
+            s->undo();
+            return out;
+        };
+        QCOMPARE(fill(PathFillChoice::Foreground), kFore);
+        QCOMPARE(fill(PathFillChoice::Background), kBack);
+        // Le sélecteur de « Couleur… » s'ouvre sur le premier plan du moment, puis sur la dernière couleur donnée
+        QColor opened;
+        const auto custom = [&](std::array<int, 4> inks) {
+            return [&, inks](QDialog* dlg) {
+                modal(w, [&, inks](QDialog* top) {
+                    auto* chooser = qobject_cast<ColorPickerDialog*>(top);
+                    QVERIFY(chooser);
+                    opened = chooser->color();
+                    const auto fields = chooser->findChildren<QSpinBox*>(); // les encres après TSL, RVB et Lab
+                    QCOMPARE(fields.size(), 13);
+                    for (int i = 0; i < 4; ++i) fields[9 + i]->setValue(inks[static_cast<size_t>(i)]);
+                    chooser->accept();
+                });
+                auto* list = dlg->findChild<QComboBox*>(QStringLiteral("pathFillContents"));
+                emit list->activated(list->currentIndex());
+            };
+        };
+        QCOMPARE(fill(PathFillChoice::Custom, custom({10, 20, 70, 30})), (std::array<int, 4>{10, 20, 70, 30}));
+        QCOMPARE(opened, t.foreground);
+        QCOMPARE(fill(PathFillChoice::Custom, custom({10, 20, 70, 30})), (std::array<int, 4>{10, 20, 70, 30}));
+        QVERIFY(opened != t.foreground);
+        QCOMPARE(fill(PathFillChoice::Background), kBack);
+        fill(PathFillChoice::Custom, custom({10, 20, 70, 30}));
+        QCOMPARE(opened, t.foreground);
+    }
+
+    // Fond du tracé grise les mêmes modes qu'Édition › Remplir (PhotoCraft #29204)
+    void pathFillGreysTheModesOfTheDocument()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        QVERIFY(img::convertMode(s->doc(), img::ColorMode::Lab, false, "Fond"));
+        s->commit(QStringLiteral("Lab"));
+        const auto greyed = img::greyedModes(s->doc().color.format);
+        QVERIFY(!greyed.empty());
+        square(s, 20, 20, 60);
+        auto* panel = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(panel);
+        int seen = 0;
+        modal(w, [&](QDialog* dlg) {
+            auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("pathFillMode"));
+            QVERIFY(mode);
+            auto* model = qobject_cast<QStandardItemModel*>(mode->model());
+            for (const img::BlendMode m : greyed)
+                if (const int i = mode->findData(static_cast<int>(m)); i >= 0 && !model->item(i)->isEnabled()) ++seen;
+            QVERIFY(model->item(mode->findData(static_cast<int>(img::BlendMode::Normal)))->isEnabled());
+            dlg->reject();
+        });
+        emit panel->actionRequested(PathsPanel::Action::Fill, true);
+        QCOMPARE(seen, static_cast<int>(greyed.size()));
+    }
+
     // Aperçu du motif : le Tampon et le Correcteur, seuls, passent d'un bord de l'image à l'autre, et leur source se répète
     // (PhotoCraft #8883, #4997)
     void cloneStrokesWrapInPatternPreview()

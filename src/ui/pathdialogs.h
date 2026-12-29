@@ -39,6 +39,7 @@ struct PathFillChoice {
     enum Contents { Foreground, Background, Custom, ContentAware, Pattern, History, Black, Gray, White };
     int contents = Foreground;
     QColor custom = Qt::white;
+    std::optional<ToolState::PickedValues> pick{}; // les valeurs Lab ou CMJN dans lesquelles « Couleur… » a été choisie
     img::BlendMode mode = img::BlendMode::Normal;
     int opacity = 100;
     bool preserve = false;
@@ -51,6 +52,9 @@ struct PathFillLimits {
     bool hardEdges = false;   // Couleurs indexées, Bitmap : pas de bord lissé (PhotoCraft #29249)
     bool gray = true;         // « 50 % gris », grisé en Bitmap (#17476)
     bool forced = false;      // pixels transparents verrouillés : case cochée et grisée
+    bool single = false;      // un masque ou une seule couche : pas de mode de couleur (#17488, #27910)
+    img::PixelFormat format{}; // celui du document : ses modes grisés, comme Édition › Remplir
+    QColor foreground = Qt::black; // d'où part « Couleur… » quand le dernier remplissage prenait autre chose (#29250)
     bool subpath = false;     // un seul composant : « Fond du sous-tracé » (#29254)
 };
 std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice& last, const PathFillLimits& limits);

@@ -976,6 +976,9 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), !s->grayTarget() && s->targetHasTransparency(), !s->grayTarget());
         options.preserveTransparency = op.v[3] != 0;
         options.halfGray = content == 'g';
+        const bool own = content == 'f' || content == 'b';
+        if (own) options.exact = tools_.pickedValues(content == 'b', d.color.format.mode);
+        const QScopedValueRollback tool(s->toolColors, own);
         return s->fillPath(i, toToolColor(fillColor(content)), options, op.v[4], op.v[5] != 0, pattern);
     }
     case Kind::StrokePath: {

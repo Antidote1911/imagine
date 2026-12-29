@@ -923,8 +923,10 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         const bool hard = !s->grayTarget() && (kind == img::ColorMode::Indexed || kind == img::ColorMode::Bitmap);
         if (dialog) {
             const img::Layer* layer = s->doc().activeLayer();
-            const auto chosen = askPathFill(this, pathFill_, {.transparency = s->targetHasTransparency(), .history = s->fillHistoryUsable() && !s->allInks(), .hardEdges = hard, .gray = s->doc().color.format.mode != img::ColorMode::Bitmap,
-                                                              .forced = !s->grayTarget() && layer && layer->transparencyLocked(), .subpath = subs.size() == 1});
+            const bool single = s->grayTarget() || (!s->allColorsTargeted() && std::popcount(s->colorTarget()) == 1);
+            const auto chosen = askPathFill(this, pathFill_, {.transparency = !single && !hard && s->targetHasTransparency(), .history = s->fillHistoryUsable() && !s->allInks(), .hardEdges = hard, .gray = s->doc().color.format.mode != img::ColorMode::Bitmap,
+                                                              .forced = !s->grayTarget() && layer && layer->transparencyLocked(), .single = single, .format = s->doc().color.format,
+                                                              .foreground = tools_.foreground, .subpath = subs.size() == 1});
             if (!chosen) return;
             c = *chosen;
         }
@@ -948,6 +950,10 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
         o.halfGray = c.contents == PathFillChoice::Gray;
+        // Une couleur choisie en Lab ou en CMJN garde ses valeurs mêmes, comme avec Édition › Remplir (PhotoCraft #29204)
+        const bool own = c.contents == PathFillChoice::Foreground || c.contents == PathFillChoice::Background;
+        if (own) o.exact = tools_.pickedValues(c.contents == PathFillChoice::Background, kind);
+        else if (c.contents == PathFillChoice::Custom && c.pick && c.pick->shown == c.custom && c.pick->mode == kind) o.exact = c.pick->v;
         const bool smooth = c.antialias && !hard;
         if (c.contents == PathFillChoice::History) {
             if (const QString why = s->fillPathHistory(index, o, c.feather, smooth, subs); !why.isEmpty()) {
@@ -957,6 +963,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             pathFill_ = dialog ? c : PathFillChoice{};
             return; // une action n'a pas de code pour ce contenu
         }
+        const QScopedValueRollback tool(s->toolColors, own);
         if (!s->fillPath(index, toToolColor(color), o, c.feather, smooth, pattern, subs)) return;
         // La boîte rouvre sur le dernier remplissage fait ; le bouton du panneau l'oublie (PhotoCraft #29250)
         pathFill_ = dialog ? c : PathFillChoice{};

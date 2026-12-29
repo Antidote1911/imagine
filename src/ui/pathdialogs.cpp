@@ -259,11 +259,16 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
     if (auto* model = qobject_cast<QStandardItemModel*>(contents->model()))
         for (const auto& [c, on] : {std::pair(C::ContentAware, false), std::pair(C::History, limits.history), std::pair(C::Gray, limits.gray)}) model->item(contents->findData(c))->setEnabled(on);
     contents->setCurrentIndex((last.contents == C::History && !limits.history) || (last.contents == C::Gray && !limits.gray) ? 0 : std::max(0, contents->findData(last.contents)));
-    QColor custom = last.custom;
+    QColor custom = last.contents == C::Custom ? last.custom : limits.foreground;
+    std::optional<ToolState::PickedValues> pick = last.contents == C::Custom ? last.pick : std::nullopt;
     QObject::connect(contents, &QComboBox::activated, &dlg, [&](int index) {
         if (contents->itemData(index).toInt() != C::Custom) return;
-        const QColor picked = ColorPickerDialog::getColor(custom, &dlg, QObject::tr("Sélecteur de couleurs (couleur de remplissage)"), true);
-        if (picked.isValid()) custom = picked;
+        ColorPickerDialog chooser(custom, &dlg, QObject::tr("Sélecteur de couleurs (couleur de remplissage)"));
+        chooser.useLight();
+        if (pick && pick->shown == custom) pick->showIn(chooser);
+        if (chooser.exec() != QDialog::Accepted) return;
+        custom = chooser.color();
+        pick = ToolState::PickedValues::of(chooser);
     });
     top->addRow(QObject::tr("Contenu :"), contents);
     root->addLayout(top);
@@ -271,8 +276,10 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
     auto* bf = new QFormLayout(blend);
     auto* mode = new QComboBox;
     fillBlendModes(mode, true, true);
-    setPaintModesEnabled(mode, limits.transparency, true);
-    selectBlendMode(mode, last.mode);
+    mode->setObjectName(QStringLiteral("pathFillMode"));
+    setPaintModesEnabled(mode, limits.transparency, !limits.single);
+    selectBlendMode(mode, usableMode(last.mode, limits.transparency, !limits.single));
+    greyBlendModes(mode, img::greyedModes(limits.format));
     auto* opacity = new QSpinBox;
     opacity->setRange(1, 100);
     opacity->setSuffix(QStringLiteral(" %"));
@@ -291,8 +298,8 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
     antialias->setEnabled(!limits.hardEdges);
     root->addWidget(okCancel(dlg));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return PathFillChoice{contents->currentData().toInt(), custom,       blendModeOf(mode), opacity->value(), limits.forced ? last.preserve : preserve->isChecked(),
-                          feather->value(),                limits.hardEdges ? last.antialias : antialias->isChecked()};
+    return PathFillChoice{contents->currentData().toInt(), custom, pick, blendModeOf(mode), opacity->value(), limits.forced ? last.preserve : preserve->isChecked(),
+                          feather->value(), limits.hardEdges ? last.antialias : antialias->isChecked()};
 }
 
 std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last, bool oneSubpath)
