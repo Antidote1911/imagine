@@ -1114,6 +1114,7 @@ private:
     QHash<QString, Session::Filter> smartFilterCache_;
     QHash<QString, Session::PartialFilter> smartPartialCache_; // leurs calculs partiels, demandés à la modification d'un filtre
     bool canEditLastFilter() const;
+    void reopenLastPlugin(); // Alt + clic sur Dernier filtre après un module externe : sa boîte, sur ses réglages
     bool mixerSwitchRefused(const QString& id) const;
     void toggleMixer(bool& setting);
     void runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values = {});

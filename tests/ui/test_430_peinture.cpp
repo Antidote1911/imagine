@@ -75,6 +75,71 @@ class UiTest430Peinture : public UiTests {
     }
 
 private slots:
+    // Alt + clic sur Dernier filtre rouvre la boîte d'un module externe, sur un calque et sur un objet dynamique
+    void lastFilterReopensAPlugin()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const char* name : {"invert.wasm", "posterize.wasm"})
+            QVERIFY(QFile::copy(QStringLiteral(IMAGINE_TEST_FIXTURES) + QLatin1Char('/') + QLatin1String(name), dir.filePath(QLatin1String(name))));
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsOn"), true);
+        QSettings().setValue(QStringLiteral("prefs/extraPluginsFolder"), dir.path());
+        QSettings().remove(QStringLiteral("plugins/params"));
+        const auto restore = qScopeGuard([] {
+            QSettings().remove(QStringLiteral("prefs/extraPluginsOn"));
+            QSettings().remove(QStringLiteral("prefs/extraPluginsFolder"));
+            QSettings().remove(QStringLiteral("plugins/params"));
+            img::plugin::registry::clear();
+        });
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 40, 30);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 40, 30}, {60, 120, 200, 255});
+        s->pixelsChanged(QRect(0, 0, 40, 30));
+        s->commit(QStringLiteral("Fond"));
+        QString invert, posterize;
+        for (const auto& p : img::plugin::registry::list())
+            (QFileInfo(QString::fromStdString(p->source())).fileName() == QStringLiteral("invert.wasm") ? invert : posterize) = QString::fromStdString(p->id());
+        QVERIFY(!invert.isEmpty() && !posterize.isEmpty());
+        QAction* const last = w.command(QStringLiteral("filter.lastFilter"));
+        const auto levels = [](QDialog* d) { return d->findChild<QDoubleSpinBox*>(QStringLiteral("plugin_niveaux")); };
+        const auto withAlt = [&] {
+            QTest::keyPress(&w, Qt::Key_Alt, Qt::AltModifier);
+            const auto up = qScopeGuard([&] { QTest::keyRelease(&w, Qt::Key_Alt); });
+            last->trigger();
+        };
+        QVERIFY(inDialog([&] { w.runPlugin(posterize); }, [&](QDialog* d) { levels(d)->setValue(2); }));
+        const int once = s->history().index();
+        QCOMPARE(s->render().pixelColor(5, 5), QColor(0, 0, 255));
+        QTRY_VERIFY(last->isEnabled());
+        double shown = 0;
+        QVERIFY(inDialog(withAlt, [&](QDialog* d) {
+            QVERIFY(levels(d));
+            shown = levels(d)->value();
+        }, false));
+        QCOMPARE(shown, 2.);
+        QCOMPARE(s->history().index(), once); // Annuler : rien de plus
+        // Un module sans réglage n'a rien à rouvrir : il s'applique encore
+        w.runPlugin(invert);
+        const QColor inverted = s->render().pixelColor(5, 5);
+        QTRY_VERIFY(last->isEnabled());
+        QVERIFY(!inDialog(withAlt, [](QDialog*) {}));
+        QVERIFY(s->render().pixelColor(5, 5) != inverted);
+        // Sur un objet dynamique, un filtre dynamique de plus
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(inDialog([&] { w.runPlugin(posterize); }, [&](QDialog* d) { levels(d)->setValue(3); }));
+        QTRY_VERIFY(last->isEnabled());
+        QVERIFY(inDialog(withAlt, [&](QDialog* d) {
+            QVERIFY(levels(d));
+            shown = levels(d)->value();
+            levels(d)->setValue(2);
+        }));
+        QCOMPARE(shown, 3.);
+        QCOMPARE(int(s->doc().activeLayer()->smart->filters.size()), 2);
+        s->setUnsaved(false);
+    }
+
     // « Réduire » ne laisse au groupe que ses onglets, donne sa place à ses voisins, et revient avec l'espace de travail
     void panelGroupIsReduced()
     {

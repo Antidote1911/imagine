@@ -814,6 +814,11 @@ void MainWindow::createMenus()
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             // Alt + clic reprend la commande d'origine. Une action enregistre alors ce filtre et ses nouveaux réglages.
             const bool editLast = id == QLatin1String("filter.lastFilter") && QApplication::keyboardModifiers() == Qt::AltModifier && canEditLastFilter();
+            if (editLast && lastFilterCommand_ == QLatin1String(kPluginFilter)) { // comme depuis son menu
+                if (CanvasWidget* c = currentCanvas(); c && c->isEditingText()) c->commitText();
+                if (!filterTakesText(id) || prepareTextFilter(id)) reopenLastPlugin();
+                return;
+            }
             const QString commandId = editLast ? lastFilterCommand_ : id;
             const bool announced = recordable && actionsPanel_;
             if (announced) actionsPanel_->noteValues(prefs_.historyLog && prefs_.historyLogDetail == 2 && (prefs_.historyLogTo != 1 || !prefs_.historyLogFile.isEmpty()));

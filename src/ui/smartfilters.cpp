@@ -588,12 +588,27 @@ void MainWindow::rememberPlugin(LastFilter done, std::vector<std::string> values
 bool MainWindow::canEditLastFilter() const
 {
     if (!lastFilter_ || lastFilter_->name != lastFilterName_ || !smartFilterAllowed(lastFilterCommand_)) return false;
+    if (lastFilterCommand_ == QLatin1String(kPluginFilter)) { // un module encore installé, et qui a une boîte
+        const auto recorded = recordedPlugin(lastFilterValues_);
+        const auto plugin = recorded ? img::plugin::registry::get(recorded->id) : nullptr;
+        return plugin && !plugin->manifest().params.empty();
+    }
     const auto* command = commands_.value(lastFilterCommand_);
     if (!command || !command->isEnabled()) return false;
     if (lastFilterCommand_ == QLatin1String("filter.distort.displace")) return lastFilter_->displacement != nullptr;
     // Les filtres sans boîte ont seulement des valeurs auxiliaires (graine ou couleurs).
     return std::any_of(lastFilterValues_.begin(), lastFilterValues_.end(),
                        [](const std::string& field) { return !field.starts_with("x:"); });
+}
+
+void MainWindow::reopenLastPlugin()
+{
+    Session* s = idleSession();
+    const auto recorded = recordedPlugin(lastFilterValues_);
+    if (!s || !recorded) return;
+    // La boîte d'un calque s'ouvre d'elle-même sur les derniers réglages ; celle d'un filtre dynamique les reçoit
+    if (s->smartFilterTarget()) runSmartPlugin(fromStd(recorded->id), -1, recorded->params);
+    else runPlugin(fromStd(recorded->id));
 }
 
 void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values)
