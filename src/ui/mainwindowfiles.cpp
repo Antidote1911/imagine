@@ -1404,7 +1404,8 @@ bool MainWindow::openExrParts(const QString& given)
     if (!ok) return refuse(QString::fromStdString(error));
     img::Document doc = img::documentFromLayers(layers);
     // Lumière linéaire de la scène, comme Fichier › Ouvrir
-    doc.color.setProfile(imageio::exrProfile());
+    const bool declared = std::any_of(layers.begin(), layers.end(), [](const img::NamedFlat& l) { return l.image.ownPrimaries; });
+    doc.color.setProfile(declared ? img::IccProfile::builtin("linear-srgb") : imageio::exrProfile());
     auto* session = new Session(std::move(doc), tr("Ouvrir les parties EXR"));
     // Le fichier a des parties que le choix a pu laisser : Enregistrer ne l'écrase pas (PhotoCraft)
     if (entries.size() > 1) session->setUntitledName(QFileInfo(path).completeBaseName());

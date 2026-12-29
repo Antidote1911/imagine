@@ -748,7 +748,8 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             return false;
         }
         doc = tiles ? tiles->finish(background, layer) : img::documentFromFlat(flat, background, layer);
-        if (exr && doc.color.profile && doc.color.profile->hash() == img::IccProfile::builtin("linear-srgb")->hash()) doc.color.setProfile(exrProfile());
+        // Un fichier qui déclare ses primaires n'est pas sans espace colorimétrique (PhotoCraft #4908)
+        if (exr && !flat.ownPrimaries && doc.color.profile && doc.color.profile->hash() == img::IccProfile::builtin("linear-srgb")->hash()) doc.color.setProfile(exrProfile());
         if (warnings)
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
         return true;

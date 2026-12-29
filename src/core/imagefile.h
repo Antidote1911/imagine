@@ -22,6 +22,7 @@ struct FlatImage {
     bool alpha = false;       // la transparence vient du fichier (sinon tout est opaque)
     std::vector<uint8_t> px;  // couleurs puis alpha non prémultiplié, entrelacés (même forme que NativePixels) ; CMJN en encre
     std::vector<uint8_t> icc; // profil tel que dans le fichier, vide : sans profil
+    bool ownPrimaries = false; // OpenEXR qui déclare ses primaires, autres que celles d'ACEScg (PhotoCraft #4908)
     double dpi = 0;           // 0 : le fichier n'en dit rien
     std::vector<Guide> guides; // ceux des ressources Photoshop d'un TIFF
     MeasurementScale scale;    // échelle de mesure, dans les ressources Photoshop d'un TIFF (PhotoCraft #17416)

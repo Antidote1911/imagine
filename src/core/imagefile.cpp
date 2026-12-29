@@ -79,6 +79,7 @@ FlatImage FlatImage::described() const
     out.format = format;
     out.alpha = alpha;
     out.icc = icc;
+    out.ownPrimaries = ownPrimaries;
     out.dpi = dpi;
     out.scale = scale;
     out.table = table;
