@@ -84,6 +84,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       reste protégé après une récupération automatique ; la correction de l'objectif par lots laisse un RAW du même nom.
 - [x] Exportations vers un dossier : un garde commun (`documentio::keptOriginal`) laisse une photo RAW, le fichier du document, un fichier
       lié ou un métrage ; Enregistrer sous refuse un RAW même après un oui à la question de remplacement.
+- [x] Pilotage externe : un nom de profil ne lit plus un fichier du dossier courant ; les styles de texte par défaut et les options de
+      langue sont refusés. `test_431_pilotage.cpp` joue les commandes permises et vérifie qu'aucun fichier extérieur n'est ouvert.
 - [x] Changer de document pendant un geste : le glisser sur les yeux des calques ou des couches et sur les marques des compositions
       s'arrête ; une opacité ou un fond tapés restent dans leur document.
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
@@ -353,6 +355,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       DNG fabriqué, pas sur une vraie photo ; réglages des boîtes dans le journal détaillé de l'historique.
 - [x] Texte vertical : son icône (#12062). Retour forcé des textes PSD, lu et réécrit (#644).
 - [x] « Dégradés hérités » ajouté deux fois garde le même nom, aussi après un redémarrage (#17550), série 425.
+- Contrôle avant publication de la 0.48.0 : 2405 essais ui et les 14 parties de `core_test`. AddressSanitizer et UBSan : 2925 essais avant
+  les derniers correctifs, puis 372 essais choisis autour d'eux, sans erreur. ThreadSanitizer : 543 des 549 essais du cœur sans conflit ;
+  les six autres s'arrêtent sans en signaler (PDF, PostScript, `longjmp` de libjpeg et libtiff, mémoire mesurée).
 
 ### Version 0.47.0
 
