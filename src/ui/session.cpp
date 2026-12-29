@@ -2652,6 +2652,7 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
         for (int k = from.subtreeStart(i); k <= i; ++k) {
             copies.push_back(from.layer(k));
             copies.back().depth -= from.depth(i);
+            copies.back().fromArtboard = false;
             if (copies.back().background) { // il devient un calque ordinaire de ce document (PhotoCraft)
                 copies.back().locks = 0;
                 // La boîte Dupliquer le calque lui laisse son nom, aussi avec d'autres calques (#32915) ; pas un glisser
@@ -5542,6 +5543,7 @@ std::shared_ptr<const img::Document> Session::copyLayers(QImage* image, QPoint* 
             copies.back().depth -= doc_.depth(i);
         }
         img::Layer& l = copies.back();
+        l.fromArtboard = l.group && !l.artboard && doc_.inArtboard(i); // PhotoCraft #26256
         if (l.background) { // un calque ordinaire, qui garde son nom s'il est seul
             l.background = false;
             l.locks = 0;

@@ -1642,6 +1642,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
                 w.endChunk(c);
             }
         }
+        if (l.fromArtboard) w.endChunk(w.beginChunk("LFAB")); // pris dans un plan de travail ; sans contenu
         // Style du calque qui précède (une ancienne version ignore le bloc)
         if (l.style) {
             c = w.beginChunk("LSTY");
@@ -2695,6 +2696,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             if (c.left() >= 12) a.color.light = readLight(c);
             layers.back().artboard = a;
             boardPresets.push_back(layers.size() - 1);
+        } else if (is("LFAB")) {
+            if (!layers.empty()) layers.back().fromArtboard = layers.back().group;
         } else if (is("LABP")) {
             if (layers.empty() || !layers.back().artboard) return fail(img::translate("core", "Le fichier est endommagé (plan de travail sans groupe)."));
             const size_t size = c.left();

@@ -1330,6 +1330,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
             c.depth -= base;
             c.selected = false;
             if (c.background && !inner.empty()) c.background = false;
+            if (k == b) c.fromArtboard = !c.artboard && c.group && doc.inArtboard(b);
             inner.push_back(std::move(c));
             removed[static_cast<size_t>(k)] = true;
         }
@@ -1558,6 +1559,7 @@ int convertSmartToLayers(Document& doc, int i, bool keepFilters, int* discarded,
     std::vector<Layer> layers = sm.contents->layers();
     std::unordered_map<uint64_t, uint64_t> ids;
     for (Layer& l : layers) {
+        l.fromArtboard = false;
         if (l.background) {
             l.background = false;
             l.name = "Calque 0";

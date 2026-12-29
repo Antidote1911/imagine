@@ -81,6 +81,7 @@ Rect shownBounds(const Document& doc, int i, std::vector<std::string>* omitted =
     std::erase_if(block, [](const Layer& l) { return l.filterLayer != nullptr; });
     block.back().visible = true;
     block.back().opacity = 255;
+    block.back().fromArtboard = doc.inArtboard(i);
     block.back().clipped = false;
     Document solo(doc.width(), doc.height());
     solo.light = doc.light;

@@ -317,6 +317,7 @@ public:
     bool isGroup(int i) const { return layers_[static_cast<size_t>(i)].group; }
     int depth(int i) const { return layers_[static_cast<size_t>(i)].depth; }
     int parentOf(int i) const;         // -1 : niveau supérieur
+    bool inArtboard(int i) const; // dans un plan de travail, ou pris dans un plan avec le calque de premier niveau qui le contient
     // Les réglages et filtres placés plus haut qui agissent sur un calque inséré juste au-dessus de i : ceux de sa pile et des
     // piles qui la contiennent, non écrêtés ou écrêtés avec lui, et ceux des groupes en passe-transmission
     std::vector<int> actingAbove(int i) const;

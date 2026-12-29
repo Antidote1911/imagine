@@ -3057,10 +3057,13 @@ std::shared_ptr<const Document::HazeColors> Document::hazeColors() const
     }
 }
 
-bool Document::strokeOnCanvas(int i) const
+bool Document::inArtboard(int i) const
 {
-    return layer(i).group && artboardOf(*this, i) < 0;
+    for (int up = parentOf(i); up >= 0; up = parentOf(up)) i = up;
+    return layer(i).artboard || layer(i).fromArtboard;
 }
+
+bool Document::strokeOnCanvas(int i) const { return layer(i).group && !inArtboard(i); }
 
 std::optional<Rect> Document::styleGradientBox(int i) const
 {

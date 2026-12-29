@@ -338,6 +338,9 @@ struct Layer : Plane {
     // stroke est alors le contour du cadre (core/frame.h)
     bool frame = false;
     std::optional<Artboard> artboard; // plan de travail : ce groupe en est un (core/artboard.h)
+    // Groupe pris dans un plan de travail pour un document à part (copie, contenu d'un objet dynamique) : ses effets y gardent le
+    // cadre qu'ils avaient (PhotoCraft from_artboard)
+    bool fromArtboard = false;
     int depth = 0;        // 0 : niveau supérieur ; un enfant a la profondeur de son groupe plus un
     bool selected = false; // sélectionné avec le calque actif dans le panneau Calques
     // Calque « Arrière-plan » de Photoshop : toujours en bas de la pile, opaque, en mode Normal, sans masque
