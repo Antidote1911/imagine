@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Fichiers et boîtes (`test_421_fichiers.cpp`) : Récents et orientation de Nouveau document (#14038, #4668) ; animation dont
+      seule la première image est lue, JPEG coupé (#523, #518) ; EXR ouverts en ACEScg (#4908) ; préréglages d'Exporter sous
+      (#5344) ; profil des plans exportés (#19312) ; lignes glissées du panneau Actions (#12373) ; Appliquer la composition de
+      calques dans une action (#7181), propre à Imagine dans un `.atn` ; Tracés vers Illustrator (#13776).
+- [ ] Les `.mnu` de Photoshop ne se lisent pas : celui d'Imagine est son propre XML (#9643, #15918, #15978). Un vrai WebP animé et
+      un JPEG coupé venus d'un autre logiciel : à essayer.
+- [ ] OpenEXR : les primaires déclarées par le fichier ne sont pas lues ; l'ouverture en ACEScg vaut donc aussi pour un fichier
+      qui déclare Rec. 709 (#4908).
 - [x] Nouveautés de PhotoCraft du 29 décembre 2026 (`test_422_nouveautes.cpp`, `core_test`) : courbes de Densité − sans Protéger
       les tons en RVB 8 bits, à deux niveaux des mesures (#12679) ; flammes multiples qui suivent les virages (#30290) ; Maj +
       clic du Pinceau sur un calque neuf (#32202) ; calque de texte vidé (#33088) ; taille nulle ignorée par l'Échelle basée sur
@@ -56,7 +64,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Fichiers et boîtes (`test_420_fichiers.cpp`) : désaturation du moniteur (#14244) et menu des réglages de Couleurs (#14229) ;
       sources d'Appliquer une image et d'Opérations (#14484) ; chemins hors Unicode (#6601) ; couleur dans Disposition de repères
       ; tranches Web vérifiées avant l'écriture (#12213).
-- [ ] Fichiers, à comparer jusqu'au bout : Teinte/Saturation en Lab 32 bits (#9186), remplissage de Photomerge (#14096).
+- [x] Teinte/Saturation en Lab 32 bits (#9186) et remplissage de Photomerge (#14096) : comparés, déjà conformes.
 - [x] Nouveautés de PhotoCraft lues, déjà conformes : fond d'un plan de travail noir dans le sélecteur (#31360), Plume sur le nouveau
       tracé (#31557), panneau Notes qui suit un clic et le document (#31271). Noms d'ensembles à exporter (#34840) : sans objet, la
       boîte les exporte tous. Densité − et Densité + gardent chacun leurs réglages (#33244).

@@ -2196,6 +2196,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Flamme** : des flammes multiples le long d'un tracé en suivent les virages.
 - **Comparer avec l'original** fonctionne aussi sur les états d'un historique enregistré, à partir de cette version.
 - Le titre d'un document protégé par copyright commence par ©.
+- **Exporter sous** garde des préréglages nommés, à enregistrer, renommer et supprimer.
+- Les **Préférences** peuvent ouvrir en ACEScg les fichiers OpenEXR, au lieu de sRVB linéaire.
+- À l'ouverture, Imagine signale une animation dont seule la première image est importée et un JPEG tronqué.
+- Dans le panneau **Actions**, glissez une ligne pour la déplacer, la dupliquer ou la supprimer. Appliquer une composition de
+  calques s'enregistre dans une action.
+- Dans **Nouveau document**, l'orientation choisie tourne aussi les formats fournis.
+- **Plans de travail vers fichiers** incorpore le profil de l'espace de travail quand le document n'en a pas.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
