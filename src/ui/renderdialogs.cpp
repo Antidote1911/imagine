@@ -85,7 +85,10 @@ public:
         right->addWidget(preview_);
         auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
-        connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        // Alt + Réinitialiser rend les valeurs d'usine (PhotoCraft reset_values)
+        bindResetButton(this, box->button(QDialogButtonBox::Cancel), [this] {
+            for (const auto& reset : resets_) reset();
+        });
         right->addWidget(box);
         row->addLayout(right);
         timer_.setSingleShot(true);
@@ -121,6 +124,7 @@ public:
         l->addWidget(s, 1);
         l->addWidget(spin);
         f->addRow(label, w);
+        resets_.push_back([spin, value] { spin->setValue(value); });
         saves_.push_back([spin, key] { store(key, spin->value()); });
         fields_.push_back({key, [spin] { return QJsonValue(spin->value()); }, [spin](const QJsonValue& v) { spin->setValue(v.toDouble(spin->value())); }});
         return spin;
@@ -135,6 +139,7 @@ public:
         show(stored(key, value).toInt());
         connect(c, &QComboBox::currentIndexChanged, this, [this] { changed(); });
         f->addRow(label, c);
+        resets_.push_back([show, value] { show(value); });
         saves_.push_back([c, key] { store(key, c->currentData()); });
         fields_.push_back({key, [c] { return QJsonValue(c->currentData().toInt()); }, [c, show](const QJsonValue& v) { show(v.toInt(c->currentData().toInt())); }});
         return c;
@@ -146,6 +151,7 @@ public:
         c->setChecked(stored(key, value).toBool());
         connect(c, &QCheckBox::toggled, this, [this] { changed(); });
         f->addRow(c);
+        resets_.push_back([c, value] { c->setChecked(value); });
         saves_.push_back([c, key] { store(key, c->isChecked()); });
         fields_.push_back({key, [c] { return QJsonValue(c->isChecked()); }, [c](const QJsonValue& v) { c->setChecked(v.toBool(c->isChecked())); }});
         return c;
@@ -156,6 +162,7 @@ public:
         s->setObjectName(key);
         s->setLive();
         f->addRow(label, s);
+        resets_.push_back([s, value] { s->setColor(value); });
         saves_.push_back([s, key] { store(key, s->color()); });
         fields_.push_back({key, [s] { return QJsonValue(s->color().name(QColor::HexArgb)); }, [s](const QJsonValue& v) {
                                if (const QColor c(v.toString()); c.isValid()) s->setColor(c);
@@ -290,7 +297,7 @@ private:
     QString layerName_;
     QTabWidget* tabs_;
     QTimer timer_;
-    std::vector<std::function<void()>> saves_;
+    std::vector<std::function<void()>> saves_, resets_;
 };
 
 // Le tracé que suit Flamme : le tracé choisi dans le panneau Tracés, sinon le tracé de travail, sinon le premier

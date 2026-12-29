@@ -366,6 +366,21 @@ void resetsToOpening(AdjustDialog& dlg)
     });
 }
 
+// Alt + Réinitialiser rend les valeurs d'usine, non les dernières (PhotoCraft reset_values) : un nombre, le rang d'une liste, ou 1
+// pour le bouton à cocher. more remet ce qui n'est pas un champ
+void resetsToFactory(AdjustDialog& dlg, std::vector<std::pair<QWidget*, double>> factory, std::function<void()> more = {})
+{
+    dlg.setReset([factory = std::move(factory), more = std::move(more)] {
+        for (const auto& [w, v] : factory) {
+            if (auto* number = qobject_cast<QDoubleSpinBox*>(w)) number->setValue(v);
+            else if (auto* whole = qobject_cast<QSpinBox*>(w)) whole->setValue(static_cast<int>(v));
+            else if (auto* list = qobject_cast<QComboBox*>(w)) list->setCurrentIndex(static_cast<int>(v));
+            else if (auto* button = qobject_cast<QAbstractButton*>(w)) button->setChecked(v != 0);
+        }
+        if (more) more();
+    });
+}
+
 QDoubleSpinBox* field(AdjustDialog& dlg, const QString& label, double min, double max, double value, int decimals, const QString& unit, std::optional<TrackScale> track = {})
 {
     QDoubleSpinBox* f = dlg.addSlider(label, min, max, value, decimals, AdjustDialog::Readout::Standard, track);
@@ -473,6 +488,7 @@ static std::optional<LastFilter> configureBoxBlur(QWidget* parent, Session* sess
     AdjustDialog dlg(parent, session, QObject::tr("Flou par moyenne"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 2000, remembered(QStringLiteral("boxRadius"), 1), 0, QObject::tr("pixels"), TrackScale::LongBlur);
     radius->setProperty("rangeAlert", QObject::tr("Flou par moyenne")); // l'alerte porte le nom du filtre (PhotoCraft #27234)
+    resetsToFactory(dlg, {{radius, 1}});
     const auto r = runFilter(dlg, session, QObject::tr("Flou par moyenne"), [radius] {
         const int v = static_cast<int>(radius->value());
         return scalable([v](double scale) {
@@ -496,6 +512,7 @@ static std::optional<LastFilter> configureSurfaceBlur(QWidget* parent, Session* 
     // (PhotoCraft #32145)
     if (!layer && !session->smartFilterTarget()) radius->setProperty(ActionsPanel::kRecordedLimit, 225);
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 2, 255, remembered(QStringLiteral("surfaceThreshold"), 15), 0, QObject::tr("niveaux"));
+    resetsToFactory(dlg, {{radius, 5}, {threshold, 15}});
     const auto r = runFilter(dlg, session, QObject::tr("Flou de surface"), [radius, threshold] {
         const int rv = static_cast<int>(radius->value());
         const float t = static_cast<float>(threshold->value());
@@ -528,6 +545,7 @@ static std::optional<LastFilter> configureUnsharpMask(QWidget* parent, Session* 
     radius->setProperty("roundsTyped", true);
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("unsharpThreshold"), 0), 0, QObject::tr("niveaux"), TrackScale::Levels);
     for (QDoubleSpinBox* f : {amount, radius, threshold}) f->setProperty("rangeAlert", QObject::tr("Accentuation")); // PhotoCraft #32364
+    resetsToFactory(dlg, {{amount, 50}, {radius, 1}, {threshold, 0}});
     const auto r = runFilter(dlg, session, QObject::tr("Accentuation"), [amount, radius, threshold] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
         return scalable([a, rv, t](double scale) {
@@ -569,6 +587,7 @@ static std::optional<LastFilter> configureAddNoise(QWidget* parent, Session* ses
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     // En Lab, monochromatique ne change que la clarté ; sans L parmi les couches ciblées, a ou b le reçoit (PhotoCraft #27284)
     const bool bright = session->colorTarget() & 1;
+    resetsToFactory(dlg, {{amount, 12.5}, {uniform, 1}, {mono, 0}});
     const auto r = runFilter(dlg, session, QObject::tr("Ajout de bruit"), [=] {
         const float a = static_cast<float>(amount->value());
         const bool g = gaussian->isChecked(), m = mono->isChecked();
@@ -635,6 +654,7 @@ static std::optional<LastFilter> configureDustAndScratches(QWidget* parent, Sess
     AdjustDialog dlg(parent, session, QObject::tr("Antipoussière"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("dustRadius"), 1), 0, QObject::tr("pixels"), TrackScale::DustRadius);
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 0, 255, remembered(QStringLiteral("dustThreshold"), 0), 0, QObject::tr("niveaux"), TrackScale::DustThreshold);
+    resetsToFactory(dlg, {{radius, 1}, {threshold, 0}});
     const auto r = runFilter(dlg, session, QObject::tr("Antipoussière"), [radius, threshold] {
         const int rv = static_cast<int>(radius->value());
         const float t = static_cast<float>(threshold->value());
@@ -792,6 +812,7 @@ static std::optional<LastFilter> configureMosaic(QWidget* parent, Session* sessi
 {
     AdjustDialog dlg(parent, session, QObject::tr("Mosaïque"));
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 2, 200, remembered(QStringLiteral("mosaicCell"), 10), 0, QObject::tr("carré(s)"));
+    resetsToFactory(dlg, {{cell, 10}});
     const auto r = runFilter(dlg, session, QObject::tr("Mosaïque"), [cell] {
         const int v = static_cast<int>(cell->value());
         // Une cellule reste entière dans l'image réduite
@@ -814,6 +835,7 @@ static std::optional<LastFilter> configureEmboss(QWidget* parent, Session* sessi
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("embossAngle"), 135), 0, QStringLiteral("°"));
     QDoubleSpinBox* height = field(dlg, QObject::tr("Hauteur :"), 1, 100, remembered(QStringLiteral("embossHeight"), 3), 0, QObject::tr("pixels"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("embossAmount"), 100), 0, QStringLiteral("%"), TrackScale::EmbossAmount);
+    resetsToFactory(dlg, {{angle, 135}, {height, 3}, {amount, 100}});
     const auto r = runFilter(dlg, session, QObject::tr("Estampage"), [angle, height, amount] {
         const float a = static_cast<float>(angle->value()), hv = static_cast<float>(height->value()), k = static_cast<float>(amount->value());
         return scalable([a, hv, k](double scale) {
@@ -1008,6 +1030,7 @@ static std::optional<LastFilter> configureMotionBlur(QWidget* parent, Session* s
         const QSignalBlocker block(angle); // l'aperçu montre déjà ce flou
         angle->setValue(lineAngle(angle->value()));
     });
+    resetsToFactory(dlg, {{angle, 0}, {distance, 10}});
     const auto r = runFilter(dlg, session, QObject::tr("Flou directionnel"), [angle, distance] {
         const float a = static_cast<float>(lineAngle(angle->value())), d = static_cast<float>(distance->value());
         return scalable([a, d](double scale) {
@@ -1053,6 +1076,7 @@ std::optional<LastFilter> runRadialBlur(QWidget* parent, Session* session)
     refresh();
     center->record(dlg, QStringLiteral("radialPosition"));
     const img::Rect frame = frameOf(session);
+    resetsToFactory(dlg, {{amount, 10}, {method.buttons[0], 1}, {quality.buttons[1], 1}}, [&dlg] { dlg.findChild<QLineEdit*>(QStringLiteral("radialPosition"))->setText(QStringLiteral("[0.5,0.5]")); });
     const auto r = runFilter(dlg, session, QObject::tr("Flou radial"), [=] {
         const float a = static_cast<float>(amount->value()), cx = float(center->center().x()), cy = float(center->center().y());
         const img::RadialMethod m = method.index() == 1 ? img::RadialMethod::Zoom : img::RadialMethod::Spin;
@@ -1103,6 +1127,7 @@ std::optional<LastFilter> runPinch(QWidget* parent, Session* session)
     amount->setProperty("rangeAlert", QObject::tr("Contraction")); // PhotoCraft #31157
     amount->setProperty("rangeValue", true);
     const img::Rect frame = frameOf(session);
+    resetsToFactory(dlg, {{amount, 50}});
     const auto r = runFilter(dlg, session, QObject::tr("Contraction"), [amount, frame] {
         const float a = static_cast<float>(amount->value());
         return scalable([a, frame](double scale) {
@@ -1275,6 +1300,8 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
     });
     dlg.buttons()->insertWidget(2, randomize);
     const img::Rect frame = frameOf(session);
+    resetsToFactory(dlg, {{generators, 5}, {lenMin, 10}, {lenMax, 120}, {ampMin, 5}, {ampMax, 35}, {scaleH, 100}, {scaleV, 100}, {type.buttons[0], 1},
+                          {undefined.buttons[1], 1}});
     const auto r = runFilter(dlg, session, QObject::tr("Onde"), [=] {
         img::WaveSpec spec;
         spec.generators = generators->value();
@@ -1338,6 +1365,7 @@ static std::optional<LastFilter> configureDiffuse(QWidget* parent, Session* sess
     // Elle s'ouvre où on l'a laissée, tant que ce point est encore sur un écran (PhotoCraft #29478)
     const QString place = QStringLiteral("dialogs/diffusePlace");
     if (const QVariant at = QSettings().value(place); ordinary && at.isValid() && QGuiApplication::screenAt(at.toPoint() + QPoint(40, 10))) dlg.move(at.toPoint());
+    resetsToFactory(dlg, {{mode.buttons[0], 1}});
     const auto r = runFilter(dlg, session, QObject::tr("Diffusion"), [mode, seed] {
         const auto m = static_cast<img::DiffuseMode>(mode.index());
         return scalable([m, seed](double) {
@@ -1399,6 +1427,7 @@ static std::optional<LastFilter> configureWind(QWidget* parent, Session* session
     const Choice direction = addChoice(dlg, QObject::tr("Direction"), {QObject::tr("De la droite"), QObject::tr("De la gauche")},
                                        static_cast<int>(remembered(QStringLiteral("windDirection"), 0)));
     const uint32_t seed = layer ? layer->filter.seed : filterSeed();
+    resetsToFactory(dlg, {{method.buttons[0], 1}, {direction.buttons[0], 1}});
     const auto r = runFilter(dlg, session, QObject::tr("Soufflerie"), [method, direction, seed] {
         const auto m = static_cast<img::WindMethod>(method.index());
         const bool fromRight = direction.index() == 0;
@@ -1451,6 +1480,7 @@ static std::optional<LastFilter> configureOilPaint(QWidget* parent, Session* ses
     });
     angle->setEnabled(lighting->isChecked());
     shine->setEnabled(lighting->isChecked());
+    resetsToFactory(dlg, {{stylization, 4}, {cleanliness, 5}, {scale, 1}, {bristle, 5}, {lighting, 1}, {angle, -60}, {shine, 1}});
     const auto r = runFilter(dlg, session, QObject::tr("Peinture à l'huile"), [=] {
         img::OilSpec o;
         o.stylization = static_cast<float>(stylization->value());
@@ -1502,6 +1532,7 @@ std::optional<LastFilter> runExtrude(QWidget* parent, Session* session)
     QObject::connect(solid, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     QObject::connect(mask, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     const uint32_t seed = filterSeed();
+    resetsToFactory(dlg, {{type.buttons[0], 1}, {size, 30}, {depth, 30}, {mode.buttons[0], 1}, {solid, 0}, {mask, 0}});
     const auto r = runFilter(dlg, session, QObject::tr("Extrusion"), [=] {
         img::ExtrudeSpec e;
         e.pyramids = type.index() == 1;
@@ -1810,6 +1841,7 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
     QObject::connect(lenses, &QButtonGroup::idToggled, &dlg, [&dlg](int, bool on) {
         if (on) dlg.changed();
     });
+    resetsToFactory(dlg, {{brightness, 100}, {lenses->button(0), 1}}, [&dlg] { dlg.findChild<QLineEdit*>(QStringLiteral("flarePosition"))->setText(QStringLiteral("[0.5,0.5]")); });
     const auto r = runFilter(dlg, session, QObject::tr("Halo"), [=] {
         const float b = static_cast<float>(brightness->value());
         const QPointF c = center->center();
@@ -2162,6 +2194,8 @@ static std::optional<LastFilter> configureLensBlur(QWidget* parent, Session* ses
             layer->filter.more[1] = static_cast<float>(std::min(src, 2));
         };
     }
+    resetsToFactory(dlg, {{source, 0}, {focal, 0}, {invert, 0}, {shape, 3}, {radius, 15}, {curvature, 0}, {rotation, 0}, {brightness, 0}, {threshold, 255},
+                          {noise, 0}, {uniform, 1}, {mono, 0}});
     const auto r = runFilter(dlg, session, QObject::tr("Flou de l'objectif"), [&] { return build(false); }, layer,
                              {radius, shape, curvature, rotation, source, focal, invert, brightness, threshold, noise, gaussian, mono});
     if (r) {
@@ -2596,6 +2630,7 @@ std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)
                                        static_cast<int>(remembered(QStringLiteral("deinterlaceEven"), 0)));
     const Choice create = addChoice(dlg, QObject::tr("Créer de nouveaux champs par"), {QObject::tr("Duplication"), QObject::tr("Interpolation")},
                                     static_cast<int>(remembered(QStringLiteral("deinterlaceInterpolate"), 1)));
+    resetsToFactory(dlg, {{eliminate.buttons[0], 1}, {create.buttons[1], 1}});
     const auto r = runFilter(dlg, session, QObject::tr("Désentrelacement"), [eliminate, create] {
         const bool even = eliminate.index() == 1, interpolate = create.index() == 1;
         // La sélection est reconstruite comme une image à part ; l'arrondi dépend de la profondeur
@@ -2710,6 +2745,9 @@ static std::optional<LastFilter> configureCustom(QWidget* parent, Session* sessi
     });
     std::vector<QWidget*> settings{scale, offset};
     settings.insert(settings.end(), cells.begin(), cells.end());
+    dlg.setReset([fields] { // la grille sans effet
+        for (size_t i = 0; i < fields.size(); ++i) fields[i]->setValue(i == 12 || i == 25 ? 1 : 0);
+    });
     const auto r = runFilter(dlg, session, QObject::tr("Personnalisé"), [cells, scale, offset] {
         std::array<float, 25> k{};
         for (size_t i = 0; i < 25; ++i) k[i] = static_cast<float>(cells[i]->value());
@@ -2788,7 +2826,7 @@ std::optional<LastFilter> runColorToAlpha(QWidget* parent, Session* session)
         swatch->setColorQuietly(QColor::fromRgbF(c[0], c[1], c[2]));
         dlg.changed();
     });
-    resetsToOpening(dlg);
+    resetsToFactory(dlg, {{transparency, 0}, {opacity, 1}}, [kept] { kept->setText(QStringLiteral("[1,1,1]")); });
     // L'arrière-plan ne peut rien avoir de transparent : il devient un calque, dans le même état d'historique
     QObject::connect(&dlg, &QDialog::accepted, session, [session] {
         if (!session->capturingFilter()) session->floatActiveBackground();
@@ -2831,7 +2869,8 @@ std::optional<LastFilter> runRelight(QWidget* parent, Session* session)
     QDoubleSpinBox* ambient = slider(QObject::tr("Ambiance :"), 0, 100, "relightAmbient", other.ambient, percent);
     QDoubleSpinBox* warmth = slider(QObject::tr("Chaleur :"), -100, 100, "relightWarmth", other.warmth, percent);
     QDoubleSpinBox* softness = slider(QObject::tr("Douceur :"), 1, 100, "relightSoftness", other.softness, percent);
-    resetsToOpening(dlg);
+    resetsToFactory(dlg, {{angle, other.angle}, {elevation, other.elevation}, {intensity, other.intensity}, {ambient, other.ambient}, {warmth, other.warmth},
+                          {softness, other.softness}});
     const auto r = runFilter(dlg, session, QObject::tr("Rééclairage"), [=] {
         const auto v = [](const QDoubleSpinBox* f) { return static_cast<float>(f->value()); };
         const img::RelightSpec spec{v(angle), v(elevation), v(intensity), v(ambient), v(warmth), v(softness)};
@@ -2857,6 +2896,7 @@ static std::optional<LastFilter> configureCrystallize(QWidget* parent, Session* 
             return Fn([k = c * static_cast<float>(scale), seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::crystallize(px, w, h, x0, y0, k, seed); }, kLayer, kChannels);
         }, static_cast<int>(std::ceil(2.6f * c)) + 2, 3.0 / c);
     };
+    resetsToFactory(dlg, {{cell, 10}});
     auto r = runFilter(dlg, session, QObject::tr("Cristallisation"), [cell, seed, make] { return make(static_cast<float>(cell->value()), seed); }, layer, {cell});
     if (r) {
         remember(QStringLiteral("crystallizeCell"), cell->value());
@@ -2887,6 +2927,7 @@ static std::optional<LastFilter> configurePointillize(QWidget* parent, Session* 
         dlg.addRow(QObject::tr("Couleur du fond :"), ground);
         settings.push_back(ground);
     }
+    resetsToFactory(dlg, {{cell, 5}});
     const auto r = runFilter(dlg, session, QObject::tr("Pointillisme"), [cell, seed, ground, background] {
         const std::array<float, 3> bg = rgbOf(ground ? ground->color() : background);
         const double size = cell->value();
@@ -2989,6 +3030,7 @@ static std::optional<LastFilter> configureColorHalftone(QWidget* parent, Session
         for (int c = 0; c < 4; ++c) angles[static_cast<size_t>(c)]->setValue(defaults[c]);
     });
     dlg.buttons()->insertWidget(2, reset);
+    resetsToFactory(dlg, {{radius, 8}, {angles[0], defaults[0]}, {angles[1], defaults[1]}, {angles[2], defaults[2]}, {angles[3], defaults[3]}});
     const auto r = runFilter(dlg, session, QObject::tr("Demi-teintes couleur"), [radius, angles] {
         const float rv = static_cast<float>(radius->value());
         std::array<float, 4> a{};
@@ -3172,6 +3214,7 @@ std::optional<LastFilter> runZigZag(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Style :"), style);
     QObject::connect(style, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     const img::Rect frame = frameOf(session);
+    resetsToFactory(dlg, {{amount, 10}, {ridges, 5}, {style, 2}});
     const auto r = runFilter(dlg, session, QObject::tr("Zigzag"), [amount, ridges, style, frame] {
         const float a = static_cast<float>(amount->value()), k = static_cast<float>(ridges->value());
         const auto st = static_cast<img::ZigZagStyle>(style->currentIndex());
@@ -3202,6 +3245,7 @@ static std::optional<LastFilter> configureSmartBlur(QWidget* parent, Session* se
     dlg.addRow(QObject::tr("Mode :"), mode);
     QObject::connect(quality, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
+    resetsToFactory(dlg, {{radius, 3}, {threshold, 25}, {quality, 0}, {mode, 0}});
     const auto r = runFilter(dlg, session, QObject::tr("Flou optimisé"), [radius, threshold, quality, mode] {
         const float rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
         const int q = quality->currentIndex();
@@ -3387,6 +3431,13 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
     QObject::connect(expand, &QToolButton::toggled, &dlg, showTones);
     showTones(false);
     if (tones != img::SharpenTones{}) expand->setChecked(true);
+    std::vector<std::pair<QWidget*, double>> factory{{amount, 100}, {radius, 1}, {noise, 10}, {remove, 0}, {angle, 0}};
+    for (const char* part : {"sharpenShadow", "sharpenHighlight"}) {
+        const img::SharpenTone tone;
+        for (const auto& [name, value] : {std::pair{"Fade", tone.fade}, {"Width", tone.width}, {"Radius", tone.radius}})
+            factory.emplace_back(extra->findChild<QDoubleSpinBox*>(QLatin1String(part) + QLatin1String(name)), value);
+    }
+    resetsToFactory(dlg, std::move(factory));
     const auto r = runFilter(dlg, session, QObject::tr("Netteté optimisée"), [amount, radius, noise, &tones, remove, angle] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), n = static_cast<float>(noise->value());
         const auto mode = static_cast<img::SharpenBlur>(remove->currentIndex());
@@ -3437,6 +3488,7 @@ std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QCol
     const uint32_t seed = filterSeed();
     const std::array<float, 3> fg = rgbOf(foreground);
     const std::array<float, 3> bg = rgbOf(background);
+    resetsToFactory(dlg, {{count, 10}, {offset, 10}, {fill.buttons[0], 1}});
     const auto r = runFilter(dlg, session, QObject::tr("Carrelage"), [=] {
         const int c = count->value();
         const float o = static_cast<float>(offset->value());
