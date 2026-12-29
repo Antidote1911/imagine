@@ -171,6 +171,91 @@ void readJpegExtras(const QByteArray& b, img::Document& doc, QStringList* warnin
     if (warnings)
         if (const auto note = img::unequalResolution(density.x, density.y)) *warnings << QString::fromStdString(*note);
 }
+// Comment finissent les données d'un JPEG, d'après ses marqueurs : une vignette ou des octets après la fin ne comptent pas
+enum class JpegEnd { Complete, Truncated, Empty };
+JpegEnd jpegEnd(const QByteArray& b)
+{
+    const auto at = [&](qsizetype i) { return i < b.size() ? static_cast<uchar>(b[i]) : -1; };
+    bool scan = false; // des données d'image ont été vues
+    const auto cut = [&](bool data) { return data ? JpegEnd::Truncated : JpegEnd::Empty; };
+    for (qsizetype i = 2;;) {
+        const int mark = at(i), code = at(i + 1);
+        if (mark < 0) return cut(scan);
+        if (mark != 0xff) return JpegEnd::Complete; // trop étrange pour en juger
+        if (code < 0) return cut(scan);
+        if (code == 0xd9) return JpegEnd::Complete;
+        if (code == 0xff) { ++i; continue; }
+        if (code == 0x01 || (code >= 0xd0 && code <= 0xd8)) { i += 2; continue; }
+        if (at(i + 3) < 0) return cut(scan);
+        i += 2 + (at(i + 2) << 8 | at(i + 3));
+        if (code != 0xda) continue;
+        const qsizetype start = i;
+        for (;;) {
+            i = i < b.size() ? b.indexOf('\xff', i) : -1;
+            if (i < 0) return cut(scan || b.size() > start);
+            const int next = at(i + 1);
+            if (next == 0 || (next >= 0xd0 && next <= 0xd7)) i += 2;
+            else if (next == 0xff) ++i;
+            else break;
+        }
+        scan = scan || i > start;
+    }
+}
+
+// Les images d'un GIF, d'un APNG ou d'un WebP animé, comptées sans les décoder ; 1 : une seule, 0 : plusieurs, on ne sait pas combien
+int frameCount(const QByteArray& b)
+{
+    const auto at = [&](qsizetype i) { return i >= 0 && i < b.size() ? static_cast<uchar>(b[i]) : -1; };
+    if (b.startsWith("GIF8")) {
+        const auto table = [](int flags) { return flags >= 0 && (flags & 0x80) ? 3 << ((flags & 7) + 1) : 0; };
+        const auto skip = [&](qsizetype i) -> qsizetype { // les sous-blocs, jusqu'à celui de longueur nulle
+            for (int n = at(i); n >= 0; n = at(i)) {
+                i += 1 + n;
+                if (!n) return i;
+            }
+            return -1;
+        };
+        int frames = 0;
+        for (qsizetype i = 13 + table(at(10));;) {
+            const int block = at(i);
+            if (block == 0x3b) return std::max(frames, 1);
+            if (block == 0x2c) {
+                ++frames;
+                i = at(i + 9) < 0 ? -1 : skip(i + 11 + table(at(i + 9)));
+            } else i = block == 0x21 ? skip(i + 2) : -1;
+            if (i < 0) return frames > 1 ? 0 : 1;
+        }
+    }
+    if (b.startsWith("\x89PNG")) { // l'image par défaut est la première, sauf si aucun bloc fcTL ne la précède
+        quint32 frames = 0;
+        bool first = false;
+        for (qsizetype i = 8; i + 12 <= b.size();) {
+            const QByteArrayView kind(b.constData() + i + 4, 4);
+            if (kind == "IDAT") break;
+            if (kind == "acTL" && i + 16 <= b.size()) frames = qFromBigEndian<quint32>(b.constData() + i + 8);
+            first = first || kind == "fcTL";
+            i += 12 + qsizetype(qFromBigEndian<quint32>(b.constData() + i));
+        }
+        return frames ? int(std::min<quint32>(frames, 1000000)) + !first : 1;
+    }
+    if (isWebp(b)) {
+        int frames = 0;
+        for (qsizetype i = 12; i + 8 <= b.size();) {
+            if (QByteArrayView(b.constData() + i, 4) == "ANMF") ++frames;
+            const qsizetype size = qFromLittleEndian<quint32>(b.constData() + i + 4);
+            i += 8 + size + (size & 1);
+        }
+        return std::max(frames, 1);
+    }
+    return 1;
+}
+// Ce que l'image lue ne montre pas du fichier (PhotoCraft #523)
+void noteFrames(const QByteArray& b, QStringList* warnings)
+{
+    const int frames = warnings ? frameCount(b) : 1;
+    if (frames == 0) *warnings << tr("Seule la première image de l'animation a été importée.");
+    else if (frames > 1) *warnings << tr("Seule la première des %1 images de l'animation a été importée.").arg(frames);
+}
 QByteArray jpegWithIcc(const QByteArray& b, const QByteArray& icc)
 {
     constexpr qsizetype most = 65535 - 16;
@@ -667,6 +752,13 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         return true;
     }
     const bool jpeg = data.startsWith("\xff\xd8");
+    // Un JPEG coupé s'ouvre avec ce qu'il a, et le dit ; sans aucune donnée d'image, il est refusé (PhotoCraft #518)
+    const JpegEnd jpegStop = jpeg ? jpegEnd(data) : JpegEnd::Complete;
+    if (jpegStop == JpegEnd::Empty) {
+        error = tr("Le fichier s'arrête avant les données de l'image.");
+        return false;
+    }
+    if (jpegStop == JpegEnd::Truncated && warnings) *warnings << tr("Les données JPEG s'arrêtent trop tôt (fichier tronqué ou endommagé) : une partie de l'image manque.");
     const bool openJpeg = jpeg && (format.isEmpty() || format == "jpeg" || format == "jpg");
     // Targa, DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm (PhotoCraft) : d'après le contenu, sinon
     // l'extension (Targa n'a pas de signature sûre) ; Ouvrir sous : le format choisi
@@ -739,6 +831,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             if (result == PngRead::Read) {
                 doc.pngStereo = png.stereo;
                 if (const auto note = img::unequalResolution(png.dpi, png.dpiY); note && warnings) *warnings << QString::fromStdString(*note);
+                noteFrames(data, warnings);
                 if (shown) *shown = {};
                 return true;
             }
@@ -834,6 +927,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     } else if (const auto note = img::unequalResolution(dpi, png.type >= 0 ? png.dpiY : webp ? webp.y : image.dotsPerMeterY() * 0.0254); note && dpi > 0 && warnings) {
         *warnings << QString::fromStdString(*note);
     }
+    noteFrames(data, warnings);
     return true;
 }
 

@@ -12071,6 +12071,22 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Seule la première image de l&apos;animation a été importée.</source>
+        <translation>Only the first frame of the animation was imported.</translation>
+    </message>
+    <message>
+        <source>Seule la première des %1 images de l&apos;animation a été importée.</source>
+        <translation>Only the first of the %1 frames of the animation was imported.</translation>
+    </message>
+    <message>
+        <source>Le fichier s&apos;arrête avant les données de l&apos;image.</source>
+        <translation>The file ends before any image data.</translation>
+    </message>
+    <message>
+        <source>Les données JPEG s&apos;arrêtent trop tôt (fichier tronqué ou endommagé) : une partie de l&apos;image manque.</source>
+        <translation>The JPEG data ends early (truncated or damaged file): part of the image is missing.</translation>
+    </message>
+    <message>
         <source>Le nom du fichier du calque « %1 » dépasse 255 octets. Raccourcissez le nom du calque ou le préfixe.</source>
         <translation>The file name of layer “%1” is longer than 255 bytes. Shorten the layer name or the prefix.</translation>
     </message>
