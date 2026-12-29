@@ -415,6 +415,72 @@ private slots:
             if (back.layer(i).text) t = back.layer(i).text.get();
         QVERIFY(t && near(t->size, 50) && near(t->leading, 125) && near(t->baselineShift, 25) && near(t->indentLeft, 50) && near(t->spaceAfter, 25));
     }
+
+    // Panneau Paragraphe : une saisie hors des bornes ou effacée le dit, une fois ; sans un mot dans une autre unité (#31463).
+    // Le nom du champ se lit au survol, pas pendant la saisie (#31467)
+    void paragraphFieldAlerts434()
+    {
+        const auto initial = Preferences::load();
+        const auto restore = qScopeGuard([&] { initial.save(); });
+        for (const int unit : {0, 1}) {
+            Preferences p = initial;
+            p.typeUnit = unit;
+            p.save();
+            MainWindow w;
+            CanvasWidget* c = open(w, 72);
+            QVERIFY(c);
+            Session* s = c->session();
+            img::TextContent t = content("Titre", 40);
+            t.indentLeft = 12;
+            addText(s, t);
+            QStringList alerts;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, &timer, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alerts << box->text(), box->accept();
+            });
+            timer.start(5);
+            QDoubleSpinBox* field = w.paragraphPanel()->field(0);
+            const auto type = [&](const QString& text) {
+                alerts.clear();
+                field->setFocus();
+                field->selectAll();
+                if (text.isEmpty()) QTest::keyClick(field, Qt::Key_Backspace);
+                else QTest::keyClicks(field, text);
+                QTest::keyClick(field, Qt::Key_Return);
+                QTest::qWait(60);
+                return alerts.size();
+            };
+            const int states = s->history().count();
+            QCOMPARE(type(QStringLiteral("5000")), unit ? 0 : 1);
+            QCOMPARE(active(s).indentLeft, 1296.f);
+            QCOMPARE(s->history().count(), states + 1);
+            if (!unit) QVERIFY(alerts[0].contains(QStringLiteral("296 pt")) && alerts[0].contains(QStringLiteral("La valeur la plus proche")));
+            QCOMPARE(type(QStringLiteral("30")), 0);
+            QCOMPARE(active(s).indentLeft, 30.f);
+            QCOMPARE(type(QString()), unit ? 0 : 1);
+            if (!unit) QVERIFY(alerts[0].contains(QStringLiteral("rétablie")));
+            QCOMPARE(active(s).indentLeft, 30.f);
+            QCOMPARE(field->value(), 30.);
+            QCOMPARE(s->history().count(), states + 2);
+            timer.stop();
+            const auto tip = [&] {
+                QToolTip::hideText();
+                QHelpEvent help(QEvent::ToolTip, field->rect().center(), field->mapToGlobal(field->rect().center()));
+                QApplication::sendEvent(field, &help);
+                return QToolTip::text();
+            };
+            field->window()->activateWindow();
+            field->setFocus();
+            QTRY_VERIFY(field->hasFocus());
+            QVERIFY(tip().isEmpty());
+            c->window()->activateWindow();
+            c->setFocus();
+            QTRY_VERIFY(!field->hasFocus());
+            QCOMPARE(tip(), field->toolTip());
+            QToolTip::hideText();
+            s->setUnsaved(false);
+        }
+    }
 };
 
 static const UiTestsIn<UiTest434ObjetsA> registered;

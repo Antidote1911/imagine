@@ -9,6 +9,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -44,6 +45,8 @@ void acceptWithin(QDialog& d, QDialogButtonBox* buttons)
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
 }
 } // namespace
+
+QDoubleSpinBox* ParagraphPanel::field(int k) const { return fields_[k]; }
 
 ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
@@ -114,8 +117,10 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool propertie
                                   tr("Ajouter un espace après le paragraphe")};
     const int at[5][2] = {{0, 0}, {0, 1}, {1, 0}, {2, 0}, {2, 1}};
     for (int k = 0; k < 5; ++k) {
-        auto* s = new QDoubleSpinBox;
+        auto* s = new TypeFields::LimitSpin;
+        s->alertEmpty = true;
         s->setToolTip(fieldTips[k]);
+        s->installEventFilter(this);
         if (properties) s->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         s->setKeyboardTracking(false);
         fields_[k] = s;
@@ -182,6 +187,13 @@ void ParagraphPanel::setTarget(bool point, bool vertical)
     align_[2]->setToolTip(vertical ? tr("Aligner le texte en bas") : tr("Aligner le texte à droite"));
 }
 
+// Le nom d'un champ se lit au survol, pas pendant la saisie, qu'il cacherait (PhotoCraft #31467)
+bool ParagraphPanel::eventFilter(QObject* object, QEvent* event)
+{
+    const auto* field = event->type() == QEvent::ToolTip ? qobject_cast<QWidget*>(object) : nullptr;
+    return (field && field->hasFocus()) || QWidget::eventFilter(object, event);
+}
+
 void ParagraphPanel::refresh()
 {
     syncing_ = true;
@@ -208,6 +220,10 @@ void ParagraphPanel::refresh()
         fields_[i]->setDecimals(units.kind == 0 ? 1 : 3);
         // Paragraphes différents : la plus petite valeur, montrée par un champ vide
         const bool mixed = tools_->mixedParagraph(P::IndentLeft << i);
+        // Une saisie refusée le dit, comme dans le panneau Caractère ; dans une autre unité que les points, la borne se pose
+        // sans un mot (PhotoCraft #31463)
+        fields_[i]->alerts = units.kind == 0;
+        fields_[i]->least = -1296 * units.scale();
         fields_[i]->setRange(-1296 * units.scale() - (mixed ? 1 : 0), // espaces avant et après compris (PhotoCraft #31462)
                              1296 * units.scale());
         fields_[i]->setSuffix(units.suffix());

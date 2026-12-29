@@ -124,9 +124,7 @@ SizeEntry Units::readSize(const QComboBox* box, bool cents) const
     const QString minimum = format(0.01);
     const QString maximum = format(1296);
     if (!points) {
-        const QString invalid = QCoreApplication::translate(
-            "TypeFields", "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
-        return {std::nullopt, invalid.arg(minimum, maximum)};
+        return {std::nullopt, invalidEntry(minimum, maximum)};
     }
     return outOfRange(*points);
 }
@@ -134,6 +132,11 @@ SizeEntry Units::readSize(const QComboBox* box, bool cents) const
 SizeEntry Units::outOfRange(double points, double low, double high) const
 {
     return {std::clamp(points, low, high), rangeWarning(format(low), format(high))};
+}
+
+QString invalidEntry(const QString& low, const QString& high)
+{
+    return QCoreApplication::translate("TypeFields", "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.").arg(low, high);
 }
 
 QString rangeWarning(const QString& low, const QString& high)
@@ -150,13 +153,22 @@ QValidator::State LimitSpin::validate(QString& text, int& pos) const
 void LimitSpin::fixup(QString& text) const
 {
     const auto typed = outside(text);
-    if (!typed) return QDoubleSpinBox::fixup(text);
     const double low = least.value_or(minimum());
-    text = textFromValue(std::clamp(*typed, low, maximum())) + suffix();
     const auto end = [this](double v) { return locale().toString(v, 'g', 6) + (alertUnit ? suffix() : QString()); };
+    if (!typed) {
+        if (alertEmpty) warn(invalidEntry(end(low), end(maximum())));
+        return QDoubleSpinBox::fixup(text);
+    }
+    text = textFromValue(std::clamp(*typed, low, maximum())) + suffix();
+    warn(rangeWarning(end(low), end(maximum())));
+}
+
+void LimitSpin::warn(const QString& warning) const
+{
+    if (!alerts || owed) return;
     auto* self = const_cast<LimitSpin*>(this);
     owed = true;
-    QTimer::singleShot(0, self, [self, warning = rangeWarning(end(low), end(maximum()))] {
+    QTimer::singleShot(0, self, [self, warning] {
         self->owed = false;
         SizeEntry{std::nullopt, warning}.warn(self);
     });
