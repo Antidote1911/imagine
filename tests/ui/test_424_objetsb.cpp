@@ -219,9 +219,11 @@ private slots:
         const double zoom = c->zoom();
         w.resize(1500, 1100);
         QTRY_VERIFY(c->zoom() > zoom);
-        const double wide = c->zoom();
+        // Au palier qui tient (PhotoCraft #17927)
+        const double stop = c->zoom();
         c->fitToWindow();
-        QCOMPARE(c->zoom(), wide);
+        const double wide = c->zoom();
+        QVERIFY(stop <= wide && CanvasWidget::nextZoomStop(stop, true) > wide);
         QTest::keyClick(c, Qt::Key_Shift);
         w.resize(1200, 900);
         QCoreApplication::processEvents();

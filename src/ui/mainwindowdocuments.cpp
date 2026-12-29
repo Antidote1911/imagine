@@ -856,6 +856,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     canvas->setPasteboard(prefs_.pasteboardColor(pasteboardSlot(session)));
     canvas->setBorder(static_cast<CanvasWidget::Border>(prefs_.canvasBorder[static_cast<size_t>(pasteboardSlot(session))]));
+    if (prefs_.openAsTabs || after) canvas->openOnZoomStop(); // une fenêtre flottante garde le zoom exact (PhotoCraft #17927)
     area_->addDocument(canvas, after, !prefs_.openAsTabs && !after); // les documents déjà ouverts restent où ils sont (PhotoCraft)
     for (CanvasWidget* view : viewsOf(session)) updateTabTitle(view); // « :1 », « :2 » dès la deuxième
     resolveSmartFilters(session); // filtres dynamiques lus dans un fichier : leur calcul

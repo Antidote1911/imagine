@@ -176,6 +176,7 @@ public:
     QRectF openArea() const; // la vue sans ses règles ni ses barres de défilement
     std::optional<QColor> shownAt(QPointF pos); // la couleur dessinée à ce point de la vue
     void fitToWindow(bool enlarge = false);
+    void openOnZoomStop() { openStop_ = true; } // à l'ouverture, au lieu du zoom exact qui montre toute l'image
     QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
     bool hasUnfinishedEdit() const; // une modification que changer de document terminerait (PhotoCraft #27772)
     void setScreenMode(int mode); // 0 standard, 1 plein écran avec menus, 2 plein écran
@@ -1787,6 +1788,7 @@ private:
     bool activatingPress_ = false;
     void zoomToolAt(double zoom, QPointF anchor); // zoom de l'outil, qui prévient la fenêtre
     bool fitPending_ = true;
+    bool openStop_ = false;
     bool openActual_ = false;
     // L'ajustement de l'ouverture : refait si la fenêtre change encore de taille avant tout geste (canvasopenfit)
     struct OpenFit {

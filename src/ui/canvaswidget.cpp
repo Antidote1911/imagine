@@ -2163,6 +2163,8 @@ private:
 void CanvasWidget::openFit()
 {
     fitToWindow();
+    // Un nouvel onglet s'ouvre au palier de zoom qui tient ; Taille écran remplit ensuite exactement (PhotoCraft #17927)
+    if (openStop_) zoomTo(std::max(nextZoomStop(zoom_ * 1.002, false), minZoom()), viewRect().center());
     if (openActual_) zoomActual();
 }
 

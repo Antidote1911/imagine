@@ -239,6 +239,31 @@ private slots:
         QVERIFY(rows().contains(QStringLiteral("Transformation libre du tracé")));
     }
 
+    // Un document s'ouvre au palier de zoom qui tient dans la vue ; Taille écran remplit ensuite exactement (PhotoCraft #17927)
+    void opensOnZoomStop424()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(3000, 2000, true);
+        QTRY_VERIFY(!c->awaitsFit());
+        const double opened = c->zoom();
+        c->fitOnScreen();
+        const double fit = c->zoom();
+        QVERIFY(opened <= fit);
+        QVERIFY(std::abs(CanvasWidget::nextZoomStop(opened * 0.99, true) - opened) < 1e-9);
+        QVERIFY(CanvasWidget::nextZoomStop(opened, true) > fit);
+        // Très allongé : son plus petit zoom, même si l'image dépasse
+        CanvasWidget* thin = w.newDocument(20000, 10, true);
+        QTRY_VERIFY(!thin->awaitsFit());
+        QVERIFY(std::abs(thin->zoom() - 0.2) < 1e-6);
+        // Plus petit que la vue : 100 %
+        CanvasWidget* small = w.newDocument(300, 200, true);
+        QTRY_VERIFY(!small->awaitsFit());
+        QCOMPARE(small->zoom(), 1.);
+    }
+
     // Plusieurs calques, choisis ou liés : la boîte et les contrôles de l'outil Déplacement les entourent entiers, une sélection
     // ne limitant que les pixels qui bougent (PhotoCraft #25373)
     void severalLayersFrameWhole424()
