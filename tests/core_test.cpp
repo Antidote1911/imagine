@@ -58601,7 +58601,30 @@ static void testTinyEllipses()
     CHECK(placeMask(wide, -20, 3, 25, 25) == Mask::rect(25, 25, {0, 8, 15, 10}) && placeMask(wide, 60, 0, 25, 25).empty());
 }
 
+// Le bord lissé d'une ellipse, mesuré dans l'application de référence (PhotoCraft #11391) ; le bord net ne change pas
+static void testEllipseEdge()
+{
+    const Mask soft = Mask::ellipse(400, 350, 100, 100, 300, 250, true), hard = Mask::ellipse(400, 350, 100, 100, 300, 250, false);
+    const uint8_t left[6][6] = {{255, 255, 255, 255, 255, 152}, {255, 255, 255, 212, 106, 0}, {255, 255, 172, 64, 0, 0},
+                                {247, 137, 26, 0, 0, 0},        {105, 0, 0, 0, 0, 0},         {0, 0, 0, 0, 0, 0}}; // ce qui reste de blanc
+    const uint8_t sharp[6] = {6, 4, 3, 2, 0, 0};
+    for (int y = 0; y < 6; ++y)
+        for (int x = 0; x < 6; ++x) {
+            const int white = 255 - soft.at(127 + x, 119 + y);
+            CHECK(std::abs(white - left[y][x]) <= 3);
+            CHECK(255 - soft.at(399 - 127 - x, 349 - 119 - y) == white && soft.at(127 + x, 349 - 119 - y) == 255 - white);
+            CHECK(hard.at(127 + x, 119 + y) == (x < sharp[y] ? 0 : 255));
+        }
+    for (int x = 101; x < 299; ++x) CHECK(soft.at(x, 175) == 255);
+    for (const auto& [x, y] : {std::pair(99, 175), std::pair(300, 175), std::pair(200, 99), std::pair(200, 250), std::pair(100, 100)}) CHECK(soft.at(x, y) == 0);
+    double area = 0;
+    for (int y = 0; y < 350; ++y)
+        for (int x = 0; x < 400; ++x) area += soft.at(x, y) / 255.0;
+    CHECK(std::abs(area - std::numbers::pi * 100 * 75) < 50);
+}
+
 #define CORE_TESTS(X) \
+    X(testEllipseEdge) \
     X(testPatternPreviewWraps) X(testFillTurnedSources) X(testPathBlurBend) \
     X(testTinyEllipses) \
     X(testModeDiscardedAdjustments) X(testVibranceTables) X(testArtboardSelectionRules) \

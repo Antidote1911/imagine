@@ -279,7 +279,9 @@ template <class Spans, class Store> void rasterizeRows(Rect box, bool antialias,
     std::vector<float> acc(static_cast<size_t>(box.w)), xs;
     for (int y = box.y; y < box.bottom(); ++y) {
         std::fill(acc.begin(), acc.end(), 0.0f);
-        for (int k = 0; k < sub; ++k) {
+        if constexpr (requires { spans.cover(y, box.x, acc); }) { // la forme donne elle-même la couverture de ses pixels
+            spans.cover(y, box.x, acc);
+        } else for (int k = 0; k < sub; ++k) {
             xs.clear();
             spans(static_cast<float>(y) + (static_cast<float>(k) + 0.5f) / static_cast<float>(sub), xs);
             for (size_t i = 0; i + 1 < xs.size(); i += 2) {
@@ -294,6 +296,35 @@ template <class Spans, class Store> void rasterizeRows(Rect box, bool antialias,
         store(y, acc);
     }
 }
+
+// Le bord lissé d'une ellipse, comme Photoshop : la couverture va de 1 à 0 sur la largeur du pixel en travers du bord, comptée de son
+// centre. Le long d'un axe c'est l'aire exacte ; à 45 degrés elle s'étale sur racine de 2 pixels (PhotoCraft #11391)
+struct EllipseRamp {
+    double cx, cy, rx, ry;
+
+    double at(int x, int y) const
+    {
+        if (x + 1 <= cx - rx || x >= cx + rx || y + 1 <= cy - ry || y >= cy + ry) return 0; // hors du cadre, le bord ne s'étale pas
+        const double dx = x + 0.5 - cx, dy = y + 0.5 - cy, f = std::hypot(dx / rx, dy / ry);
+        const double across = std::abs(dx) / (rx * rx) + std::abs(dy) / (ry * ry);
+        return across <= 0 ? 1 : std::clamp(0.5 - (f - 1) * f / across, 0.0, 1.0);
+    }
+
+    void cover(int y, int left, std::vector<float>& acc) const
+    {
+        // Ce que la ligne a de plus large et de plus étroit dans l'ellipse ; le bord est entre les deux, à une marge près
+        const double near = cy < y ? y - cy : std::max(cy - y - 1, 0.0), far = std::max(std::abs(y - cy), std::abs(y + 1 - cy));
+        const auto half = [&](double d) { return d < ry ? rx * std::sqrt(1 - d / ry * (d / ry)) : -1; };
+        const double outer = std::max(half(near), 0.0), inner = half(far), margin = 2 + rx * 1e-3;
+        const auto column = [&](double x) { return static_cast<size_t>(std::clamp(x - left, 0.0, double(acc.size()))); };
+        const size_t first = column(std::floor(cx - outer - margin)), last = column(std::ceil(cx + outer + margin));
+        size_t from = last, to = last;
+        if (inner > margin) from = column(std::ceil(cx - inner + margin)), to = std::max(from, column(std::floor(cx + inner - margin)));
+        for (size_t i = first; i < from; ++i) acc[i] = static_cast<float>(at(left + static_cast<int>(i), y));
+        std::fill(acc.begin() + static_cast<std::ptrdiff_t>(from), acc.begin() + static_cast<std::ptrdiff_t>(to), 1.0f);
+        for (size_t i = to; i < last; ++i) acc[i] = static_cast<float>(at(left + static_cast<int>(i), y));
+    }
+};
 
 auto polygonSpans(const std::vector<PointF>& pts, Mask::Rule rule)
 {
@@ -428,6 +459,7 @@ Mask Mask::ellipse(int width, int height, float x0, float y0, float x1, float y1
     if (rx <= 0 || ry <= 0) return Mask(width, height);
     const Rect box{static_cast<int>(std::floor(x0)), static_cast<int>(std::floor(y0)), static_cast<int>(std::ceil(x1) - std::floor(x0)) + 1,
                    static_cast<int>(std::ceil(y1) - std::floor(y0)) + 1};
+    if (antialias && std::min(x1 - x0, y1 - y0) > 3) return rasterize(width, height, box, true, EllipseRamp{(double(x0) + x1) / 2, (double(y0) + y1) / 2, (double(x1) - x0) / 2, (double(y1) - y0) / 2});
     return rasterize(width, height, box, antialias, [=](float y, std::vector<float>& xs) {
         const float t = (y - cy) / ry;
         if (t <= -1 || t >= 1) return;
