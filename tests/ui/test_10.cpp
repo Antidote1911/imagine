@@ -7405,6 +7405,7 @@ private slots:
         }, QStringLiteral("Scène"));
         const img::Document& d = s->doc();
         const int top = d.layerCount() - 1, right = top - 1, left = top - 2;
+        canvas->fitToWindow(); // la même place dans la vue, quel que soit le zoom d'ouverture
         canvas->zoomTo(1, QPointF());
         s->setLayerSelection({left, right}, left);
         QVERIFY(s->linkByProperty(img::SharePixels | img::ShareOpacity | img::ShareMasks));
@@ -7590,6 +7591,7 @@ private slots:
         }, QStringLiteral("Scène"));
         const img::Document& d = s->doc();
         const int over = d.layerCount() - 1, top = over - 1, right = top - 1, left = right - 1;
+        canvas->fitToWindow(); // la même place dans la vue, quel que soit le zoom d'ouverture
         canvas->zoomTo(1, QPointF());
         s->setLayerSelection({left, right}, left);
         QVERIFY(s->linkByProperty(img::SharePixels | img::ShareMasks | img::ShareFilters));
