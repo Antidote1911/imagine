@@ -1640,7 +1640,17 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             else if (choice == others) session_->setGroupExpanded(i, otherClosed, Session::GroupScope::Others);
             return;
         }
-        emit contextMenuRequested(i, LayerDelegate::menuPartAt(r, index, pos), global);
+        // Un calque masqué, verrouillé ou écrêté qui n'est pas de pixels, un cadre et un plan de travail ouvrent le menu du calque
+        // sur leur vignette aussi. Sans vignettes, le signe est le seul chemin vers leurs tailles (PhotoCraft #16777, #23461)
+        MenuPart part = LayerDelegate::menuPartAt(r, index, pos);
+        if (part == MenuPart::Thumbnail) {
+            const img::Layer& l = session_->doc().layer(i);
+            const bool pixels = l.hasPixels() && !l.group && !l.text && !l.shape && !l.fill && !l.smart && !l.isAdjustment();
+            const uint32_t own = l.background ? img::LockTransparency | img::LockPosition : 0; // les verrous de l'arrière-plan sont les siens
+            const bool plain = l.visible && !l.clipped && !(l.locks & ~own);
+            if (l.frame || l.artboard || (!plain && (!pixels || l.background) && thumbnailSize_ != ThumbnailSize::None)) part = MenuPart::Layer;
+        }
+        emit contextMenuRequested(i, part, global);
     });
 
     // Boutons du bas, dans l'ordre de Photoshop
