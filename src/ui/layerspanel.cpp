@@ -3140,6 +3140,11 @@ bool LayersPanel::clickPastCrop(QObject* target, const QMouseEvent* press)
     layout()->activate();
     QWidget* rows = list_->viewport();
     const QPointF at = rows->mapFromGlobal(press->globalPosition());
+    if (press->button() == Qt::RightButton) { // la ligne est choisie, sans menu
+        const QModelIndex row = list_->indexAt(at.toPoint());
+        if (const int i = row.isValid() ? layerIndexOfRow(row.row()) : -1; session_ && i >= 0 && !session_->doc().isSelected(i)) session_->setActiveLayer(i);
+        return true;
+    }
     for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
         QMouseEvent e(type, at, press->globalPosition(), press->button(), type == QEvent::MouseButtonPress ? press->buttons() : Qt::NoButton, press->modifiers());
         QApplication::sendEvent(rows, &e);
@@ -3159,8 +3164,9 @@ void LayersPanel::setCropPreview(bool on, const QImage& image, const std::option
         item->setData(kShownRole, true);
         const int side = thumbnailSide(thumbnailSize_);
         item->setData(kThumbSideRole, side);
-        item->setData(kThumbHeightRole, side + 8);
-        if (side > 0) item->setData(Qt::DecorationRole, picture.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        const QPixmap small = side > 0 ? picture.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation) : QPixmap();
+        item->setData(kThumbHeightRole, side > 0 ? small.height() + 11 : 26); // la hauteur des vraies lignes : un appui y passe
+        if (side > 0) item->setData(Qt::DecorationRole, small);
     };
     if (on) {
         const QPixmap picture = QPixmap::fromImage(image);
