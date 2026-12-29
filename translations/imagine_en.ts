@@ -23171,6 +23171,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Additional Plug-ins</translation>
     </message>
     <message>
+        <source>Ignorer la balise de profil EXIF</source>
+        <translation>Ignore EXIF Profile Tag</translation>
+    </message>
+    <message>
         <source>Ignorer les métadonnées de rotation</source>
         <translation>Ignore Rotation Metadata</translation>
     </message>

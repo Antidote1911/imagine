@@ -94,6 +94,7 @@ struct Preferences {
     bool lowercaseExtension = true; // Extension de fichier : Minuscules, sinon Majuscules
     // « Ignorer les métadonnées de rotation » : un JPEG, un PNG et un WebP fixe s'ouvrent tels que leurs pixels sont rangés
     bool ignoreRotation = false;
+    bool ignoreExifProfile = false; // une photo sans profil dite sRVB par ses données EXIF s'ouvre dans l'espace de travail (PhotoCraft #204)
     bool exrAcesCg = false; // un OpenEXR sans profil s'ouvre en ACEScg, sinon en sRVB linéaire (PhotoCraft #4908)
     // Copies de secours (recovery.h) : intervalles et valeurs de départ de PhotoCraft. Un autre nombre de minutes prend le
     // choix le plus proche, le plus grand à égalité

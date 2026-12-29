@@ -4,6 +4,7 @@
 
 #include "colormode.h"
 #include "document.h"
+#include "exif.h"
 #include "parallel.h"
 
 #include <algorithm>
@@ -683,6 +684,13 @@ void resolveOpen(Document& doc, OpenAction a)
     if (a == OpenAction::Convert) convertToProfile(doc, working, {colorSettings().intent, colorSettings().blackPoint, false});
     if (a == OpenAction::Discard) doc.color.setProfile(nullptr);
     if (a == OpenAction::AssignWorking) doc.color.setProfile(working);
+}
+
+bool tagExifSrgb(Document& doc)
+{
+    if (spaceOf(doc.color.format.mode) != IccSpace::Rgb || doc.color.profile || !doc.exif || !exifSaysSrgb(*doc.exif)) return false;
+    doc.color.setProfile(IccProfile::builtin("srgb"));
+    return true;
 }
 
 void applyOpenPolicy(Document& doc)

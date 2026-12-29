@@ -158,6 +158,15 @@ std::vector<uint8_t> densityExif(double ppi)
     return out;
 }
 
+bool exifSaysSrgb(std::span<const uint8_t> exif)
+{
+    const ExifFields f = exifFields(exif);
+    const auto space = std::ranges::find(f.photo, uint16_t(0xA001), &ExifField::tag);
+    if (space == f.photo.end() || space->type != 3 || space->value.size() < 2) return false;
+    const auto& v = space->value;
+    return (f.little ? v[0] | v[1] << 8 : v[0] << 8 | v[1]) == 1;
+}
+
 ExifFields exifFields(std::span<const uint8_t> b)
 {
     if (b.size() >= 6 && std::memcmp(b.data(), "Exif\0\0", 6) == 0) b = b.subspan(6);

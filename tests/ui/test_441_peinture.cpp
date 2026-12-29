@@ -130,6 +130,59 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Une photo sans profil dite sRVB par ses données EXIF s'ouvre en sRVB, sauf si la préférence l'ignore (PhotoCraft #204)
+    void exifProfileTag441()
+    {
+        const img::ColorSettings kept = img::colorSettings();
+        const Preferences prefs = Preferences::load();
+        const auto restore = qScopeGuard([&] {
+            img::colorSettings() = kept;
+            prefs.save();
+        });
+        img::colorSettings() = {};
+        img::colorSettings().rgb = "display-p3";
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("photo.jpg"));
+        {
+            QImage image(12, 8, QImage::Format_RGB32);
+            image.fill(QColor(200, 60, 40));
+            QByteArray jpeg;
+            QBuffer buffer(&jpeg);
+            QVERIFY(buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "jpeg"));
+            img::ExifFields fields;
+            fields.photo.push_back({0xA001, 3, 1, {1, 0}});
+            const std::vector<uint8_t> block = img::exifBlock(fields);
+            QByteArray app(reinterpret_cast<const char*>(block.data()), qsizetype(block.size()));
+            if (!app.startsWith("Exif")) app.prepend(QByteArray("Exif\0\0", 6));
+            const int size = int(app.size()) + 2;
+            jpeg.insert(2, QByteArray("\xff\xe1", 2) + char(size >> 8) + char(size & 255) + app);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(jpeg) == jpeg.size());
+        }
+        const auto profile = [](MainWindow& w) { return w.currentSession()->doc().color.profile; };
+        {
+            MainWindow w;
+            QVERIFY(w.openFile(path));
+            QVERIFY(profile(w) == img::IccProfile::builtin("srgb"));
+            w.command(QStringLiteral("file.revert"))->trigger();
+            QVERIFY(profile(w) == img::IccProfile::builtin("srgb"));
+        }
+        Preferences edited = prefs;
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("prefsIgnoreExifProfile"));
+            QVERIFY(box && !box->isChecked());
+            box->setChecked(true);
+            dlg->accept();
+        });
+        QVERIFY(askPreferences(nullptr, edited, 0) && edited.ignoreExifProfile);
+        edited.save();
+        MainWindow w;
+        QVERIFY(w.openFile(path));
+        QVERIFY(profile(w) != img::IccProfile::builtin("srgb"));
+    }
+
     // Ctrl+Z et Maj+Ctrl+Z remontent les réglages de la boîte ouverte, pas l'historique du document (PhotoCraft #4697)
     void undoInsideDialogs441()
     {

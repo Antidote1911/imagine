@@ -102,7 +102,11 @@ int MainWindow::contactSheet(const ContactSheetSettings& st)
         const QStringList files = st.source == 1 ? (st.folder.isEmpty() ? QStringList() : processorFolderFiles(st.folder, st.subfolders)) : st.files;
         for (const QString& path : files) {
             const QFileInfo f(path);
-            sources.push_back({f.fileName(), f.completeBaseName(), f.absolutePath(), [this, path](img::Document& d) { return readDocument(path, d); }});
+            sources.push_back({f.fileName(), f.completeBaseName(), f.absolutePath(), [this, path](img::Document& d) {
+                                   const bool read = readDocument(path, d);
+                                   if (read && !prefs_.ignoreExifProfile) img::tagExifSrgb(d);
+                                   return read;
+                               }});
         }
     }
     QStringList errors;
@@ -988,6 +992,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
                 if (QFile f(item.path); sources.empty() && f.open(QIODevice::ReadOnly) && f.size() > 0) --serial;
                 return fail(why);
             }
+            if (!prefs_.ignoreExifProfile) img::tagExifSrgb(doc);
             c = addCanvas(openedSession(std::move(doc), item.path));
             tabs_->setCurrentIndex(area_->indexOf(c));
             sources.emplace_back(c);

@@ -119,6 +119,9 @@ struct OpenQuestion {
 std::optional<OpenQuestion> openQuestion(const DocumentColor& c); // vide : rien à demander
 class Document;
 void resolveOpen(Document& doc, OpenAction a);
+// Un fichier RVB sans profil dont les données EXIF disent sRVB est en sRVB, pas dans l'espace de travail (PhotoCraft #204) ; à
+// appeler avant la règle de Couleurs…
+bool tagExifSrgb(Document& doc);
 void applyOpenPolicy(Document& doc); // sans question : la règle de Couleurs…
 
 // ---------------------------------------------------------------- affichage

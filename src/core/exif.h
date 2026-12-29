@@ -58,6 +58,8 @@ struct ExifFields {
 };
 // D'un bloc EXIF ou d'un fichier de forme TIFF (TIFF classique, BigTIFF, RAW) ; vide sans répertoire EXIF ni GPS
 ExifFields exifFields(std::span<const uint8_t> tiff);
+// ColorSpace vaut 1 (sRVB), ce qu'écrivent les appareils photo
+bool exifSaysSrgb(std::span<const uint8_t> exif);
 std::vector<uint8_t> exifBlock(const ExifFields& fields);
 // Une valeur de ce type, dans l'autre ordre d'octets
 void swapExifValue(uint16_t type, std::vector<uint8_t>& value);
