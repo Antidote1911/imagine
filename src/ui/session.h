@@ -1776,7 +1776,7 @@ public:
     void showContentMovePreview(const img::Plane& result, img::Rect changed);
     void endContentMovePreview();
     // Edition › Remplir › Contenu pris en compte (il faut une sélection)
-    bool contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt = true);
+    bool contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt = true, const img::TurnedSources& turned = {});
     // Edition › Remplissage d'après le contenu… (règles de PhotoCraft) : pourquoi la commande n'est pas offerte (vide :
     // elle l'est) ; ni en Couleurs indexées, ni sur un calque masqué ou verrouillé lui-même, il faut un calque de pixels
     // et une sélection

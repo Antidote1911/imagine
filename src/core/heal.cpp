@@ -1844,7 +1844,7 @@ Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const Pix
 }
 
 Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMode mode, float opacity, bool keepAlpha, bool adapt, Rect alsoSample,
-                      const Mask* unusable, bool opaque)
+                      const Mask* unusable, bool opaque, const TurnedSources& turned)
 {
     const Rect area = selection.bounds().intersected(canvas);
     if (area.empty()) return {};
@@ -1863,7 +1863,19 @@ Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMod
             hole[i] = s > 0 || (unusable && unusable->at(win.x + x, win.y + y));
             cov[i] = s * std::clamp(opacity, 0.0f, 1.0f);
         }
-    std::vector<float> filled = fillFromContent(w, h, static_cast<int>(px.channels()), img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1);
+    const int channels = static_cast<int>(px.channels());
+    std::vector<float> filled;
+    if (turned.any()) { // l'image et ses copies tournées, réduites, agrandies ou retournées (PhotoCraft #2266)
+        std::vector<uint8_t> source(n);
+        for (size_t i = 0; i < n; ++i) source[i] = !hole[i];
+        ContentFillOptions o;
+        o.fit = adapt ? ColorFit::standard() : ColorFit{};
+        if (turned.rotation) o.rotations = rotationLevel(RotationAdaptation::Full);
+        o.scale = turned.scale;
+        o.mirror = turned.mirror;
+        o.alphaChannel = channels - 1;
+        filled = contentFill(w, h, channels, img, hole, source, o);
+    } else filled = fillFromContent(w, h, channels, img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1);
     if (opaque)
         for (size_t i = 0; i < n; ++i)
             if (cov[i] > 0) filled[(i + 1) * px.channels() - 1] = 1;

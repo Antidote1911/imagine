@@ -83,7 +83,7 @@ struct Op {
         SelectLayer, // v[0] : Pick ; v[1] : 1 ajouté à la sélection, 2 avec les calques entre les deux, 3 retiré ; text : nom ; v[2] : son rang parmi les calques de ce nom, du haut (0)
         ShowLayer,   // v[0] : 1 affiché, 0 masqué ; text : nom, vide : le calque actif ; v[1] : son rang, comme SelectLayer
         SetAdjustment, // calque de réglage actif : text, valeur « x:adj= »
-        Fill,        // v[0] contenu (« f » premier plan, « b » arrière-plan, « w », « k », « g », « c » couleur et « p » motif de text), v[1] opacité, v[2] mode, v[3] zones transparentes gardées
+        Fill,        // v[0] contenu (« f » premier plan, « b » arrière-plan, « w », « k », « g », « c » couleur et « p » motif de text, « a » contenu pris en compte), v[1] opacité, v[2] mode, v[3] zones transparentes gardées, v[4] : FillColor… du contenu pris en compte
         Color,       // v[0] : 0 premier plan, 1 arrière-plan ; v[1..3] : rouge, vert, bleu (0 à 1)
         DefaultColors,
         SwapColors,
@@ -219,6 +219,7 @@ struct Op {
     enum Source { Channel, Transparency, Target, Composite, LayerMask, VectorMask };
     enum WandFlags { AnyPlace = 4, AllLayers = 8, Recorded = 64 };             // pixels non contigus, tous les calques
     enum BucketFlags { Smooth = 1, Scattered = 2, Merged = 4, WithPattern = 8 }; // lissé, non contigus, tous les calques, motif
+    enum FillSources { FillColor = 1, FillRotation = 2, FillScale = 4, FillMirror = 8 }; // les cases du contenu pris en compte
     enum ChannelFrom { NamedChannel, QuickMask, ColorOf, MaskOfLayer };
     enum ChannelTo { ThisDocument, OpenDocument, FreshDocument };
     // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis
@@ -236,6 +237,9 @@ struct Op {
     bool operator==(const Op&) const = default;
 };
 std::string value(const Op& o);
+// Les cases du contenu pris en compte d'un Op::Fill : ses v[4]
+int fillSources(bool color, const TurnedSources& turned);
+TurnedSources turnedSources(int bits);
 std::string colorText(const std::array<float, 3>& rgb); // la couleur d'un Op::Fill ou Stroke, de 0 à 1
 std::optional<Op> op(const std::vector<std::string>& values);
 std::vector<Op> ops(const std::vector<std::string>& values); // une étape peut en compter plusieurs ; vide : illisibles

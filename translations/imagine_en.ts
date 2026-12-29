@@ -15011,6 +15011,18 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Color Adaptation</translation>
     </message>
     <message>
+        <source>Adaptation de la rotation</source>
+        <translation>Rotation Adaptation</translation>
+    </message>
+    <message>
+        <source>Mise à l'échelle</source>
+        <translation>Scale</translation>
+    </message>
+    <message>
+        <source>Miroir</source>
+        <translation>Mirror</translation>
+    </message>
+    <message>
         <source>Script</source>
         <translation>Script</translation>
     </message>

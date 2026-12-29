@@ -1226,6 +1226,7 @@ private:
     img::BlendMode fillMode_ = img::BlendMode::Normal;
     bool fillPreserve_ = false;
     bool fillAdapt_ = true; // « Adaptation de la couleur »
+    img::TurnedSources fillTurned_; // « Adaptation de la rotation », « Mise à l'échelle » et « Miroir »
     QColor fillCustom_ = Qt::gray;
     std::optional<ToolState::PickedValues> fillCustomPick_; // les valeurs Lab ou CMJN dans lesquelles elle a été choisie
     // Derniers réglages de la boîte Contour (Photoshop les garde)

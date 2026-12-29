@@ -7818,7 +7818,7 @@ void Session::rotateImage(double degrees, img::Rgba8 fill, img::Resample method)
     });
 }
 
-bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt)
+bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserveTransparency, const QString& label, bool adapt, const img::TurnedSources& turned)
 {
     if (allInks()) {
         emit refused(tr("Le remplissage d'après le contenu ne va pas dans toutes les couches d'un document Multicouche : ciblez une couche."));
@@ -7829,7 +7829,7 @@ bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserve
     img::Plane* target = paintTarget();
     if (!target) return false;
     const bool keepAlpha = !grayTarget() && (preserveTransparency || layer->transparencyLocked());
-    return painted(img::contentAwareFill(*target, doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha, adapt), label);
+    return painted(img::contentAwareFill(*target, doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha, adapt, {}, nullptr, false, turned), label);
 }
 
 QString Session::contentAwareFillUnavailable() const

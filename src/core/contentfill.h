@@ -38,6 +38,14 @@ struct ContentFillOptions {
     uint64_t seed = 1;
 };
 
+// Les cases de Remplir, Contenu pris en compte : les pièces tournées par quarts de tour, mises à l'échelle et retournées
+// (« contentAwareRotateFill », « contentAwareScaleFill » et « contentAwareMirrorFill » d'une action de Photoshop)
+struct TurnedSources {
+    bool rotation = false, scale = false, mirror = false;
+    bool any() const { return rotation || scale || mirror; }
+    bool operator==(const TurnedSources&) const = default;
+};
+
 // Remplit hole en recopiant seulement des pixels de source (hors du trou) ; rend tout le tampon, inchangé hors du trou.
 // Sans rien à recopier : la moyenne des échantillons permis s'il y a de la transparence autour, sinon une membrane.
 // Annulé : vide.

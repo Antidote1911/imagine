@@ -1410,8 +1410,8 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     }
     if (!canPaint(s, true) || s->refusedBeforeClip()) return;
     using enum fillwith::FillContents;
-    const auto restore = qScopeGuard([this, start, kept = std::tuple(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_)] {
-        if (start == FillStart::AtOnce || start == FillStart::Key) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_) = kept;
+    const auto restore = qScopeGuard([this, start, kept = std::tuple(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_, fillTurned_)] {
+        if (start == FillStart::AtOnce || start == FillStart::Key) std::tie(fillContents_, fillMode_, fillOpacity_, fillPreserve_, fillAdapt_, fillTurned_) = kept;
     });
 
     QDialog dlg(this);
@@ -1455,14 +1455,14 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     QColor custom = fillCustom_;
     std::optional<ToolState::PickedValues> customPick = fillCustomPick_; // ses valeurs Lab ou CMJN exactes
     // Les réglages d'une étape d'action dont la boîte s'ouvre
-    static constexpr std::pair<char, fillwith::FillContents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
+    static constexpr std::pair<char, fillwith::FillContents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}, {'a', ContentAware}};
     auto given = img::atn::op(actionsPanel_->takeSettings());
     const auto givenScript = given ? img::atn::scriptFill(*given) : std::nullopt;
     if (givenScript) given->text = img::atn::parted(given->text).first, given->v = {'p', given->v[1], given->v[2], given->v[3]};
     else if (given && given->kind != img::atn::Op::Kind::Fill) given.reset();
     if (given) {
         for (const auto& [code, what] : kinds)
-            if (given->v[0] == code) contents->setCurrentIndex(contents->findData(what));
+            if (given->v[0] == code && (what != ContentAware || !model || model->item(contents->findData(what))->isEnabled())) contents->setCurrentIndex(contents->findData(what));
         if (given->v[0] == 'c') custom = opColor(given->text).value_or(custom);
     }
     const auto pickCustom = [&] {
@@ -1490,8 +1490,22 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     // Options du contenu pris en compte (visibles avec ce contenu, comme dans Photoshop)
     auto* adapt = new QCheckBox(tr("Adaptation de la couleur"));
     adapt->setObjectName(QStringLiteral("fillColorAdaptation"));
-    adapt->setChecked(fillAdapt_);
-    adapt->setVisible(contents->currentData().toInt() == ContentAware);
+    // Rotation, échelle et miroir des pièces copiées, éteints au départ (PhotoCraft #2266)
+    const auto turnedBox = [](const QString& text, const char* name) {
+        auto* box = new QCheckBox(text);
+        box->setObjectName(QLatin1String(name));
+        return box;
+    };
+    QCheckBox* rotate = turnedBox(tr("Adaptation de la rotation"), "fillRotationAdaptation");
+    QCheckBox* scale = turnedBox(tr("Mise à l'échelle"), "fillScaleAdaptation");
+    QCheckBox* mirror = turnedBox(tr("Miroir"), "fillMirror");
+    const auto showSources = [=](int bits) {
+        adapt->setChecked(bits & img::atn::Op::FillColor);
+        rotate->setChecked(bits & img::atn::Op::FillRotation);
+        scale->setChecked(bits & img::atn::Op::FillScale);
+        mirror->setChecked(bits & img::atn::Op::FillMirror);
+    };
+    showSources(given && given->v[0] == 'a' ? static_cast<int>(given->v[4]) : img::atn::fillSources(fillAdapt_, fillTurned_));
     // Options du motif : « Motif personnalisé » (sélecteur) et « Script », dont OK ouvre la boîte (PhotoCraft #17428)
     img::Pattern pattern = tools_.pattern;
     if (given && given->v[0] == 'p')
@@ -1527,7 +1541,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     auto* patternLabel = new QLabel(tr("Motif personnalisé :"));
     const auto showOptions = [&] {
         const int what = contents->currentData().toInt();
-        adapt->setVisible(what == ContentAware);
+        for (QWidget* widget : std::initializer_list<QWidget*>{adapt, rotate, scale, mirror}) widget->setVisible(what == ContentAware);
         for (QWidget* widget : std::initializer_list<QWidget*>{patternLabel, patternButton, script, scripts}) widget->setVisible(what == Pattern);
     };
     connect(contents, &QComboBox::currentIndexChanged, &dlg, showOptions);
@@ -1545,7 +1559,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     updatePreserve();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     form->addRow(tr("Contenu :"), contents);
-    form->addRow(QString(), adapt);
+    for (QCheckBox* box : {adapt, rotate, scale, mirror}) form->addRow(QString(), box);
     form->addRow(patternLabel, patternButton);
     form->addRow(script, scripts);
     showOptions();
@@ -1566,7 +1580,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     });
     if (wanted >= 0) {
         contents->setCurrentIndex(contents->findData(wanted));
-        adapt->setChecked(true);
+        showSources(img::atn::Op::FillColor);
         script->setChecked(false);
         selectBlendMode(mode, img::BlendMode::Normal);
         opacity->setValue(100);
@@ -1588,6 +1602,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     fillOpacity_ = opacity->value();
     if (preserve->isEnabled()) fillPreserve_ = preserve->isChecked();
     fillAdapt_ = adapt->isChecked();
+    fillTurned_ = {rotate->isChecked(), scale->isChecked(), mirror->isChecked()};
     fillCustom_ = custom;
     fillCustomPick_ = customPick;
     if (fillContents_ == Pattern) {
@@ -1606,7 +1621,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
         if (what != fillContents_ || (what == Pattern && (scripted || !PatternLibrary::instance().find(pattern.name)))) continue;
         std::string text = what == Pattern ? pattern.name : std::string();
         if (what == Custom) text = img::atn::colorText({custom.red() / 255.0f, custom.green() / 255.0f, custom.blue() / 255.0f});
-        actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(chosen), double(options.preserveTransparency)}, .text = std::move(text)})});
+        actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(chosen), double(options.preserveTransparency), what == ContentAware ? double(img::atn::fillSources(fillAdapt_, fillTurned_)) : 0}, .text = std::move(text)})});
     }
     QColor color;
     switch (fillContents_) {
@@ -1619,7 +1634,7 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     }
     if (fillContents_ == ContentAware) {
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        s->contentAwareFill(options.mode, options.opacity, options.preserveTransparency, tr("Remplir"), fillAdapt_);
+        s->contentAwareFill(options.mode, options.opacity, options.preserveTransparency, tr("Remplir"), fillAdapt_, fillTurned_);
         QApplication::restoreOverrideCursor();
         return;
     }

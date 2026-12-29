@@ -75,6 +75,77 @@ class UiTest430Peinture : public UiTests {
     }
 
 private slots:
+    // Remplir, Contenu pris en compte : rotation, échelle et miroir éteints au départ, gardés ensuite, et enregistrés dans l'étape
+    void fillTurnsItsSources()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 90, 70);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        for (int y = 0; y < 70; ++y)
+            for (int x = 0; x < 90; ++x) {
+                const uint8_t v = uint8_t(60 + (x * 7 + y * 3 + (x * x / 5) % 23 * 6) % 160);
+                s->doc().layer(0).pixels.fillRect({x, y, 1, 1}, {v, uint8_t(255 - v), uint8_t(x * 2), 255});
+            }
+        s->doc().setSelection(img::Mask::rect(90, 70, {35, 25, 18, 16}));
+        s->commit(QStringLiteral("Fond"));
+        img::Plane plain = s->doc().layer(0), turned = plain;
+        const img::Rect all{0, 0, 90, 70};
+        QVERIFY(!img::contentAwareFill(plain, s->doc().selection(), all, img::BlendMode::Normal, 1, false).empty());
+        img::contentAwareFill(turned, s->doc().selection(), all, img::BlendMode::Normal, 1, false, true, {}, nullptr, false, {true, false, true});
+        const auto same = [&](const img::Plane& wanted, const img::Plane* got = nullptr) {
+            if (!got) got = &s->doc().layer(0);
+            for (int y = 0; y < 70; ++y)
+                for (int x = 0; x < 90; ++x)
+                    if (got->pixels.pixel(x, y) != wanted.pixels.pixel(x, y)) return false;
+            return true;
+        };
+        QVERIFY(!same(plain, &turned)); // les pièces tournées changent bien les pixels
+        const char* const names[] = {"fillColorAdaptation", "fillRotationAdaptation", "fillScaleAdaptation", "fillMirror"};
+        const auto fill = [&](const std::array<bool, 4>& shown, const std::array<bool, 4>& set) {
+            return inDialog([&] { w.command(QStringLiteral("edit.fill"))->trigger(); }, [&](QDialog* d) {
+                auto* contents = d->findChild<QComboBox*>();
+                contents->setCurrentIndex(contents->findText(QStringLiteral("Contenu pris en compte")));
+                for (size_t i = 0; i < 4; ++i) {
+                    auto* box = d->findChild<QCheckBox*>(QLatin1String(names[i]));
+                    QVERIFY2(box && box->isVisible(), names[i]);
+                    QCOMPARE(box->isChecked(), shown[i]);
+                    box->setChecked(set[i]);
+                }
+                shot(d, "430-remplir.png");
+                contents->setCurrentIndex(contents->findText(QStringLiteral("Noir")));
+                QVERIFY(!d->findChild<QCheckBox*>(QStringLiteral("fillMirror"))->isVisible());
+                contents->setCurrentIndex(contents->findText(QStringLiteral("Contenu pris en compte")));
+            });
+        };
+        const std::array<bool, 4> start{true, false, false, false}, both{true, true, false, true};
+        QVERIFY(fill(start, start));
+        QVERIFY(same(plain));
+        s->undo();
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        const auto restore = qScopeGuard([&, saved = panel->sets()] { panel->stop(); panel->setSets(saved); });
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QVERIFY(fill(start, both));
+        panel->stop();
+        QVERIFY(same(turned));
+        s->undo();
+        // L'étape rejoue les mêmes cases, et la boîte les a gardées
+        const auto steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(int(steps.size()), 1);
+        const auto op = img::atn::op(steps[0].values);
+        QVERIFY(op && op->kind == img::atn::Op::Kind::Fill && op->v[0] == 'a');
+        QCOMPARE(int(op->v[4]), img::atn::Op::FillColor | img::atn::Op::FillRotation | img::atn::Op::FillMirror);
+        panel->playAction(0, 0);
+        QVERIFY(same(turned));
+        s->undo();
+        QVERIFY(fill(both, start));
+        QVERIFY(same(plain));
+        s->setUnsaved(false);
+    }
+
     // Alt + clic sur Dernier filtre rouvre la boîte d'un module externe, sur un calque et sur un objet dynamique
     void lastFilterReopensAPlugin()
     {

@@ -1981,6 +1981,7 @@ bool readableText(const Descriptor& t) { return textOf(t).has_value(); }
 // Edition › Remplissage d'après le contenu (PhotoCraft #14254, steps_content_aware.rs) : ses sept réglages, tous ou aucun. Une
 // étape vide se joue avec les réglages retenus du dernier remplissage.
 constexpr const char* kContentFillEvent = "cafWorkspace";
+constexpr const char* kFillSources[] = {"contentAwareColorAdaptationFill", "contentAwareRotateFill", "contentAwareScaleFill", "contentAwareMirrorFill"}; // Op::FillSources
 constexpr const char* kCafSampling[] = {"cafSamplingRegionAuto", "cafSamplingRegionRectangular", "cafSamplingRegionCustom"};
 constexpr const char* kCafColor[] = {"cafColorAdaptationNone", "cafColorAdaptationDefault", "cafColorAdaptationHigh", "cafColorAdaptationVeryHigh"};
 constexpr const char* kCafRotation[] = {"cafRotationAmountNone", "cafRotationAmountLow", "cafRotationAmountMedium", "cafRotationAmountHigh", "cafRotationAmountFull"};
@@ -2940,10 +2941,17 @@ Mapped map(const Item& it)
     }
     if (code == "Fl  ") {
         const std::string what = d.enumValue("Usng");
-        const char content = what == "FrgC" ? 'f' : what == "BckC" ? 'b' : what == "Wht " ? 'w' : what == "Blck" ? 'k' : what == "Gry " ? 'g' : what == "Clr " ? 'c' : what == "Ptrn" ? 'p' : 0;
+        const char content = what == "FrgC" ? 'f' : what == "BckC" ? 'b' : what == "Wht " ? 'w' : what == "Blck" ? 'k' : what == "Gry " ? 'g' : what == "Clr " ? 'c' : what == "Ptrn" ? 'p' : what == "contentAware" ? 'a' : 0;
         const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
         const double opacity = num(d, "Opct", 100);
-        if (!content || mode < 0 || !(opacity >= 1 && opacity <= 100) || !only(d, {"Usng", "Opct", "Md  ", "PrsT", content == 'c' ? "Clr " : content == 'p' ? "Ptrn" : "Usng"})) return {};
+        if (!content || mode < 0 || !(opacity >= 1 && opacity <= 100)) return {};
+        if (content == 'a') {
+            if (!only(d, {"Usng", "Opct", "Md  ", "PrsT", kFillSources[0], kFillSources[1], kFillSources[2], kFillSources[3]})) return {};
+            int bits = 0;
+            for (int k = 0; k < 4; ++k) bits |= d.flag(kFillSources[k], k == 0) << k;
+            return {stepOf("edit.fill", {value(Op{.kind = Op::Kind::Fill, .v = {'a', opacity, double(mode), double(d.flag("PrsT", false)), double(bits)}})}, true)};
+        }
+        if (!only(d, {"Usng", "Opct", "Md  ", "PrsT", content == 'c' ? "Clr " : content == 'p' ? "Ptrn" : "Usng"})) return {};
         std::string text;
         if (content == 'c') {
             const Descriptor* c = d.obj("Clr ");
@@ -3584,7 +3592,7 @@ std::optional<Event> settingsEvent(const ActionStep& s)
         return Event{"Mk  ", "make", "Make", std::move(make)};
     }
     if (o && o->kind == Op::Kind::Fill && (s.command == "edit.fill" || s.command == kActionPhotoshopStep)) {
-        static constexpr std::pair<char, const char*> contents[] = {{'f', "FrgC"}, {'b', "BckC"}, {'w', "Wht "}, {'k', "Blck"}, {'g', "Gry "}, {'c', "Clr "}, {'p', "Ptrn"}};
+        static constexpr std::pair<char, const char*> contents[] = {{'f', "FrgC"}, {'b', "BckC"}, {'w', "Wht "}, {'k', "Blck"}, {'g', "Gry "}, {'c', "Clr "}, {'p', "Ptrn"}, {'a', "contentAware"}};
         const auto what = std::ranges::find(contents, static_cast<char>(o->v[0]), [](const auto& c) { return c.first; });
         if (what == std::end(contents)) return std::nullopt;
         Descriptor d;
@@ -3598,6 +3606,7 @@ std::optional<Event> settingsEvent(const ActionStep& s)
         if (what->first == 'p' && !o->text.empty()) d.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", Value::str(o->text)))));
         d.with("Opct", Value::unit("#Prc", o->v[1])).with("Md  ", blendValue(static_cast<BlendMode>(static_cast<int>(o->v[2]))));
         if (o->v[3] != 0) d.with("PrsT", Value::boolean(true));
+        for (int k = 0; what->first == 'a' && k < 4; ++k) d.with(kFillSources[k], Value::boolean(static_cast<int>(o->v[4]) >> k & 1));
         return Event{"Fl  ", "fill", "Fill", std::move(d)};
     }
     if (o && o->kind == Op::Kind::ContentFill) {
@@ -4044,6 +4053,13 @@ std::optional<CanvasSize> canvasSize(const std::vector<std::string>& values)
         for (size_t k = 0; k < 3; ++k) s.custom[k] = static_cast<float>(std::clamp((*v)[9 + k], 0.0, 1.0));
     return s;
 }
+
+int fillSources(bool color, const TurnedSources& t)
+{
+    return (color ? Op::FillColor : 0) | (t.rotation ? Op::FillRotation : 0) | (t.scale ? Op::FillScale : 0) | (t.mirror ? Op::FillMirror : 0);
+}
+
+TurnedSources turnedSources(int bits) { return {(bits & Op::FillRotation) != 0, (bits & Op::FillScale) != 0, (bits & Op::FillMirror) != 0}; }
 
 std::string colorText(const std::array<float, 3>& rgb) { return rgbText(rgb); }
 

@@ -1473,6 +1473,11 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), transparency, !s->grayTarget());
         options.preserveTransparency = locked ? !layer->background : op.v[3] != 0;
         options.halfGray = content == 'g';
+        if (content == 'a') { // Contenu pris en compte : sans sélection, rien à remplir (PhotoCraft #2266)
+            if (!d.hasSelection()) return false;
+            const int bits = static_cast<int>(op.v[4]);
+            return s->contentAwareFill(options.mode, options.opacity, options.preserveTransparency, tr("Remplir"), bits & img::atn::Op::FillColor, img::atn::turnedSources(bits));
+        }
         const bool own = content != 'w' && content != 'k' && content != 'g' && content != 'c' && content != 'p';
         const QScopedValueRollback tool(s->toolColors, own);
         if (own) options.exact = tools_.pickedValues(content == 'b', d.color.format.mode);

@@ -54,7 +54,7 @@ Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const Pi
 // ajoutée à la fenêtre. unusable : pixels où ne rien
 // prélever, sans les remplir. opaque : la zone remplie l'est entièrement, sans rien prendre de la transparence voisine.
 Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMode mode, float opacity, bool keepAlpha, bool adapt = true,
-                      Rect alsoSample = {}, const Mask* unusable = nullptr, bool opaque = false);
+                      Rect alsoSample = {}, const Mask* unusable = nullptr, bool opaque = false, const TurnedSources& turned = {});
 
 // Pièce d'après le contenu (règles de PhotoCraft) : la sélection est entièrement remplacée d'après son entourage ;
 // color (0 à 10) : adaptation des couleurs. sample : l'image lue (vide : le calque). Rend la zone modifiée.
