@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QSpinBox>
 
 #include <array>
 #include <functional>
@@ -113,6 +114,16 @@ inline std::array<float, 3> rgbFloats(const QColor& c)
 
 enum class TrackScale; // scaledslider.h
 
+// Champ entier : avec la propriété « rangeAlert », un nombre hors plage tapé donne le plus proche, et une alerte de ce titre le dit
+class WholeFilterField : public QSpinBox {
+protected:
+    QValidator::State validate(QString& text, int& pos) const override;
+    void fixup(QString& text) const override;
+
+private:
+    std::optional<qlonglong> outside(QString text) const;
+};
+
 class AdjustDialog : public QDialog {
     Q_OBJECT
 public:
@@ -163,6 +174,7 @@ public:
     enum class Readout { Standard, Signed, Integer, Hundredths };
     class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0,
                                     Readout format = Readout::Standard, std::optional<TrackScale> track = {}); // track : sinon selon la plage
+    static class QDoubleSpinBox* numberField(); // le même champ, sans curseur ni place dans la grille
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
     void addRow(const QString& label, QWidget* field);
     void addRow(QWidget* wide);

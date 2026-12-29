@@ -750,7 +750,7 @@ std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const std
 {
     AdjustDialog dlg(parent, session, QObject::tr("Translation"));
     const auto spin = [](double value) {
-        auto* f = new QSpinBox;
+        auto* f = new WholeFilterField;
         f->setRange(-30000, 30000);
         f->setValue(static_cast<int>(value));
         return f;
@@ -759,6 +759,7 @@ std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const std
     QSpinBox* vertical = spin(remembered(QStringLiteral("offsetV"), 0));
     horizontal->setSuffix(QObject::tr(" pixels vers la droite"));
     vertical->setSuffix(QObject::tr(" pixels vers le bas"));
+    for (QSpinBox* f : {horizontal, vertical}) f->setProperty("rangeUnit", QObject::tr(" pixels"));
     dlg.addRow(QObject::tr("Horizontal :"), horizontal);
     dlg.addRow(QObject::tr("Vertical :"), vertical);
     // Sur l'Arrière-plan (ou un masque), la zone libérée prend la couleur d'arrière-plan ; ailleurs elle se vide, même si
@@ -835,6 +836,7 @@ static std::optional<LastFilter> configureEmboss(QWidget* parent, Session* sessi
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("embossAngle"), 135), 0, QStringLiteral("°"));
     QDoubleSpinBox* height = field(dlg, QObject::tr("Hauteur :"), 1, 100, remembered(QStringLiteral("embossHeight"), 3), 0, QObject::tr("pixels"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("embossAmount"), 100), 0, QStringLiteral("%"), TrackScale::EmbossAmount);
+    angle->setProperty("rangeAlert", QObject::tr("Estampage")); // PhotoCraft #29756
     resetsToFactory(dlg, {{angle, 135}, {height, 3}, {amount, 100}});
     const auto r = runFilter(dlg, session, QObject::tr("Estampage"), [angle, height, amount] {
         const float a = static_cast<float>(angle->value()), hv = static_cast<float>(height->value()), k = static_cast<float>(amount->value());
@@ -1196,7 +1198,7 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
 }
 
 // Un nombre entier dont une modification, tapée, à la molette ou par ses flèches, prévient edited
-class WaveField : public QSpinBox {
+class WaveField : public WholeFilterField {
 public:
     WaveField()
     {
@@ -1635,7 +1637,7 @@ static std::optional<LastFilter> configureReduceNoise(QWidget* parent, Session* 
     for (size_t i = 0; i < 3; ++i) {
         grid->addWidget(new QLabel(names[int(i)]), int(i) + 1, 0);
         const auto field = [&](int col, int max, const QString& label) {
-            auto* box = new QSpinBox;
+            auto* box = new WholeFilterField;
             box->setRange(0, max);
             box->setAccessibleName(names[int(i)] + " — " + label);
             box->setObjectName(QStringLiteral("denoise%1%2").arg(col == 1 ? "Amount" : "Keep").arg(int(i)));
@@ -2422,6 +2424,10 @@ static std::optional<LastFilter> runDisplaceWith(QWidget* parent, Session* sessi
     AdjustDialog dlg(parent, session, QObject::tr("Dispersion"));
     QDoubleSpinBox* sx = dlg.addSlider(QObject::tr("Echelle horizontale (%) :"), -999, 999, remembered(QStringLiteral("displaceX"), 10), 0);
     QDoubleSpinBox* sy = dlg.addSlider(QObject::tr("Echelle verticale (%) :"), -999, 999, remembered(QStringLiteral("displaceY"), 10), 0);
+    for (QDoubleSpinBox* f : {sx, sy}) {
+        f->setProperty("rangeAlert", QObject::tr("Dispersion"));
+        f->setProperty("rangeValue", true);
+    }
     const Choice fit = addChoice(dlg, QObject::tr("Carte de déplacement"), {QObject::tr("Adapter"), QObject::tr("Juxtaposer")},
                                  static_cast<int>(remembered(QStringLiteral("displaceTile"), 0)));
     const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
@@ -2572,6 +2578,10 @@ static QString configureDisplaceLayer(QWidget* parent, Session* session, FilterL
     AdjustDialog dlg(parent, session, QObject::tr("Dispersion"));
     QDoubleSpinBox* sx = dlg.addSlider(QObject::tr("Echelle horizontale (%) :"), -999, 999, remembered(QStringLiteral("displaceX"), 10), 0);
     QDoubleSpinBox* sy = dlg.addSlider(QObject::tr("Echelle verticale (%) :"), -999, 999, remembered(QStringLiteral("displaceY"), 10), 0);
+    for (QDoubleSpinBox* f : {sx, sy}) {
+        f->setProperty("rangeAlert", QObject::tr("Dispersion"));
+        f->setProperty("rangeValue", true);
+    }
     QComboBox* const source = displaceSourceList();
     const auto kept = edit.filter.displacement; // rechoisir son calque garde le réglage tel quel
     std::vector<LayerChoice> layers = displaceLayers(edit.trial, edit.index);
@@ -2667,7 +2677,7 @@ static std::optional<LastFilter> configureCustom(QWidget* parent, Session* sessi
     std::array<QSpinBox*, 25> cells{};
     const QList<QVariant> saved = QSettings().value(QStringLiteral("filter/customKernel")).toList();
     for (int i = 0; i < 25; ++i) {
-        auto* f = new QSpinBox;
+        auto* f = new WholeFilterField;
         f->setRange(-999, 999);
         f->setValue(saved.size() == 25 ? saved[i].toInt() : (i == 12 ? 1 : 0));
         f->setButtonSymbols(QAbstractSpinBox::NoButtons);
@@ -2678,10 +2688,10 @@ static std::optional<LastFilter> configureCustom(QWidget* parent, Session* sessi
         QObject::connect(f, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
     }
     dlg.addRow(gridBox);
-    auto* scale = new QSpinBox;
+    auto* scale = new WholeFilterField;
     scale->setRange(1, 9999);
     scale->setValue(static_cast<int>(remembered(QStringLiteral("customScale"), 1)));
-    auto* offset = new QSpinBox;
+    auto* offset = new WholeFilterField;
     offset->setRange(-9999, 9999);
     offset->setValue(static_cast<int>(remembered(QStringLiteral("customOffset"), 0)));
     dlg.addRow(QObject::tr("Echelle :"), scale);
@@ -2988,7 +2998,7 @@ std::optional<LastFilter> runMezzotint(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureColorHalftone(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Demi-teintes couleur"));
-    auto* radius = new QSpinBox;
+    auto* radius = new WholeFilterField;
     radius->setObjectName(QStringLiteral("halftoneRadius"));
     radius->setRange(4, 127);
     radius->setValue(static_cast<int>(remembered(QStringLiteral("halftoneRadius"), 8)));
@@ -3004,7 +3014,7 @@ static std::optional<LastFilter> configureColorHalftone(QWidget* parent, Session
                                          : session->grayTarget() || format.colors() == 1 ? img::ColorMode::Grayscale
                                          : format.mode == img::ColorMode::Cmyk ? img::ColorMode::Cmyk : img::ColorMode::Rgb);
     for (int c = 0; c < 4; ++c) {
-        auto* f = new QSpinBox;
+        auto* f = new WholeFilterField;
         f->setObjectName(QStringLiteral("halftoneAngle%1").arg(c + 1));
         // Un tour de part et d'autre (PhotoCraft #27322) ; un angle enregistré plus loin par un filtre dynamique, un calque de
         // filtre ou une action reste tant qu'on n'y touche pas
@@ -3328,6 +3338,7 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("smartSharpenAmount"), 100), 0, QStringLiteral("%"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 64, remembered(QStringLiteral("smartSharpenRadius"), 1), 1, QStringLiteral("px"));
     QDoubleSpinBox* noise = field(dlg, QObject::tr("Réduire le bruit :"), 0, 100, remembered(QStringLiteral("smartSharpenNoise"), 10), 0, QStringLiteral("%"));
+    noise->setProperty("rangeUnit", QString()); // l'alerte dit 0 et 100, sans l'unité (PhotoCraft #32036)
     auto* panel = new QWidget;
     auto* grid = new QGridLayout(panel);
     grid->setContentsMargins(0, 0, 0, 0);
@@ -3361,7 +3372,7 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
         heading->setFont(font);
         layout->addWidget(heading, row++, 0, 1, 3);
         const auto add = [&](const QString& name, const QString& label, int& target, bool pixels = false) {
-            auto* spin = new QDoubleSpinBox;
+            QDoubleSpinBox* spin = AdjustDialog::numberField();
             spin->setObjectName(prefix + name);
             spin->setDecimals(0);
             spin->setRange(pixels ? 1 : 0, 100);
@@ -3471,10 +3482,10 @@ std::optional<LastFilter> runSmartSharpen(QWidget* parent, Session* session)
 std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QColor& foreground, const QColor& background)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Carrelage"));
-    auto* count = new QSpinBox;
+    auto* count = new WholeFilterField;
     count->setRange(1, 99);
     count->setValue(static_cast<int>(remembered(QStringLiteral("tilesCount"), 10)));
-    auto* offset = new QSpinBox;
+    auto* offset = new WholeFilterField;
     offset->setRange(1, 99);
     offset->setValue(static_cast<int>(remembered(QStringLiteral("tilesOffset"), 10)));
     offset->setSuffix(QStringLiteral(" %"));

@@ -462,6 +462,28 @@ void AdjustDialog::done(int r)
 namespace {
 using Readout = AdjustDialog::Readout;
 
+// L'alerte d'un champ dont le nombre tapé, hors plage, vient d'être remplacé par le plus proche ; « rangeAlert » en est le titre.
+// « rangeUnit » : l'unité écrite avec les limites ; « rangeValue » : la phrase demande une valeur, pas un entier. Les limites sont
+// écrites sans séparateur de milliers
+void tellRange(QWidget* field, double min, double max, int decimals)
+{
+    QLocale plain = field->locale();
+    plain.setNumberOptions(plain.numberOptions() | QLocale::OmitGroupSeparator);
+    const QString unit = field->property("rangeUnit").toString();
+    const bool value = field->property("rangeValue").toBool() || (decimals && !unit.isEmpty());
+    const QString message = (value      ? QCoreApplication::translate("OptionsBar", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.")
+                             : decimals ? QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                        : QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée."))
+                                .arg(plain.toString(min, 'f', decimals) + unit, plain.toString(max, 'f', decimals) + unit);
+    QTimer::singleShot(0, field, [field, message] {
+        if (!field->window()->isVisible()) return;
+        auto* box = new QMessageBox(QMessageBox::Warning, field->property("rangeAlert").toString(), message, QMessageBox::Ok, field->window());
+        box->setObjectName(QStringLiteral("rangeAlert"));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+    });
+}
+
 // Tronquer la chaîne déjà formatée évite les erreurs d'arrondi binaire aux centièmes.
 // Seule une saisie explicite remplace la valeur précise utilisée par l'aperçu et le filtre.
 class AdjustmentField final : public QDoubleSpinBox {
@@ -498,21 +520,7 @@ protected:
         const auto typed = outside(text);
         if (!typed) return QDoubleSpinBox::fixup(text);
         text = prefix() + textFromValue(std::clamp(*typed, minimum(), maximum())) + suffix();
-        auto* self = const_cast<AdjustmentField*>(this);
-        // « rangeValue » : la phrase demande une valeur, pas un entier ; les limites sont écrites sans séparateur de milliers
-        QLocale plain = locale();
-        plain.setNumberOptions(plain.numberOptions() | QLocale::OmitGroupSeparator);
-        const QString message = (property("rangeValue").toBool() ? QCoreApplication::translate("OptionsBar", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.")
-                                 : decimals()                    ? QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
-                                                                 : QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée."))
-                                    .arg(plain.toString(minimum(), 'f', decimals()), plain.toString(maximum(), 'f', decimals()));
-        QTimer::singleShot(0, self, [self, message] {
-            if (!self->window()->isVisible()) return;
-            auto* box = new QMessageBox(QMessageBox::Warning, self->property("rangeAlert").toString(), message, QMessageBox::Ok, self->window());
-            box->setObjectName(QStringLiteral("rangeAlert"));
-            box->setAttribute(Qt::WA_DeleteOnClose);
-            box->open();
-        });
+        tellRange(const_cast<AdjustmentField*>(this), minimum(), maximum(), decimals());
     }
 
     double valueFromText(const QString& text) const override
@@ -548,6 +556,32 @@ private:
     Readout format_;
 };
 } // namespace
+
+QDoubleSpinBox* AdjustDialog::numberField() { return new AdjustmentField(Readout::Standard); }
+
+QValidator::State WholeFilterField::validate(QString& text, int& pos) const
+{
+    const auto state = QSpinBox::validate(text, pos);
+    return state == QValidator::Invalid && outside(text) ? QValidator::Intermediate : state;
+}
+
+void WholeFilterField::fixup(QString& text) const
+{
+    const auto typed = outside(text);
+    if (!typed) return QSpinBox::fixup(text);
+    text = prefix() + textFromValue(static_cast<int>(std::clamp<qlonglong>(*typed, minimum(), maximum()))) + suffix();
+    tellRange(const_cast<WholeFilterField*>(this), minimum(), maximum(), 0);
+}
+
+std::optional<qlonglong> WholeFilterField::outside(QString text) const
+{
+    if (property("rangeAlert").toString().isEmpty()) return std::nullopt;
+    if (!prefix().isEmpty() && text.startsWith(prefix())) text.remove(0, prefix().size());
+    if (!suffix().isEmpty() && text.endsWith(suffix())) text.chop(suffix().size());
+    bool ok = false;
+    const qlonglong v = locale().toLongLong(text.trimmed(), &ok);
+    return ok && (v < minimum() || v > maximum()) ? std::optional(v) : std::nullopt;
+}
 
 QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double max, double value, int decimals, Readout format, std::optional<TrackScale> track)
 {
@@ -816,8 +850,15 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     }
     // Un nombre hors plage tapé dans une boîte de filtre donne le plus proche, et une alerte le dit ; quelques filtres y mettent leur nom
     if (build_ && !adjustment_)
-        for (auto* field : findChildren<QDoubleSpinBox*>())
-            if (field->property("rangeAlert").toString().isEmpty()) field->setProperty("rangeAlert", QStringLiteral("Imagine"));
+        for (auto* field : findChildren<QAbstractSpinBox*>()) {
+            if (!field->property("rangeAlert").toString().isEmpty() || field->wrapping()) continue;
+            field->setProperty("rangeAlert", QStringLiteral("Imagine"));
+            // Les limites portent alors l'unité du champ ; sous le nom d'un filtre, elles restent nues (PhotoCraft Alert::range)
+            if (field->property("rangeUnit").isValid()) continue;
+            const auto* number = qobject_cast<QDoubleSpinBox*>(field);
+            const auto* whole = qobject_cast<QSpinBox*>(field);
+            field->setProperty("rangeUnit", number ? number->suffix() : whole ? whole->suffix() : QString());
+        }
     if (build_) previewNow();
     if (build_ && !preview_->isChecked()) hidePreview(); // la boîte rouvre sans aperçu
     const bool ok = exec() == QDialog::Accepted;
