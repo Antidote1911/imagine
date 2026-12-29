@@ -969,7 +969,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Restes, série 290 : commandes Image lentes en tâche de fond (#30071) ; colonne Calques à 208 pixels, en-tête empilé, 30 pixels de documents au moins (#28299) ;
       défonce, « Transparence crée la forme » désactivée et filtres masqués limités à leur zone, au bit près. Essais `wholeDocumentApart`, `applyImageApart`,
       `testKnockoutsAndFiltersCostTheirArea`, `docksLeaveAStrip`.
-- [x] Lumière, filtres à somme glissante et « Fusionner si » avec courbes limités à la zone que montrent les masques, série 445.
+- [x] Exposition et Contraste de Lumière, filtres à somme glissante, Flou de surface et courbes de fusion limités à la zone que
+      montrent les masques, série 445.
+- [ ] Encore calculés en entier : les quatre réglages d'analyse de Lumière, Autre (noyau), Dispersion, Flou de l'objectif, et les
+      courbes de fusion sur un fond à demi transparent ou pour un calque Normal en Lab.
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
