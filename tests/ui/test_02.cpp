@@ -7986,8 +7986,17 @@ private slots:
             s->setActiveLayer(a);
             drag({40, 30}, {36, 30}, Qt::ControlModifier);
         }
-        // L'arrière-plan tiré : on propose de le convertir
+        // L'arrière-plan tiré parmi d'autres calques : il reste en place, un message le dit (PhotoCraft #19855)
         w.setTool(Tool::Move);
+        s->setActiveLayer(0);
+        QSignalSpy said(canvas, &CanvasWidget::message);
+        drag({100, 150}, {110, 150});
+        QCOMPARE(said.size(), 1);
+        QVERIFY(s->doc().layer(0).background);
+        // Seul : on propose de le convertir
+        s->setLayerSelection({a, b, c}, c);
+        s->removeLayer();
+        QCOMPARE(s->doc().layerCount(), 1);
         s->setActiveLayer(0);
         QTimer::singleShot(0, [] {
             auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
