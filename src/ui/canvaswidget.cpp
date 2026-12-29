@@ -221,6 +221,7 @@ QPointF cropPreviewPoint(const img::CropFrame& frame, QPointF shift, QPointF poi
 } // namespace
 
 static bool picksSegments(Tool t);
+static constexpr int kGlideMs = 185; // durée d'un palier de zoom
 
 CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     : QWidget(parent), session_(session), tools_(tools)
@@ -472,6 +473,12 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         zoomGesture_ = ZoomGesture::Hold;
         // Le zoom double en un peu plus d'une demi-seconde
         zoomToolAt(zoom_ * std::pow(2.0, (zoomOutGesture_ ? -16.0 : 16.0) / 600.0), zoomPress_);
+    });
+    glideTimer_.setInterval(16);
+    glideTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&glideTimer_, &QTimer::timeout, this, [this] {
+        if (!glide_ || glide_->to != zoom_ || glide_->toOffset != offset_ || glide_->clock.elapsed() >= kGlideMs) endGlide();
+        else update();
     });
     healPreview_.setSingleShot(true);
     healPreview_.setInterval(16);
@@ -1392,6 +1399,7 @@ void CanvasWidget::paintPictureAt(QPainter& p, QPointF origin, double scale, con
 void CanvasWidget::paintEvent(QPaintEvent* e)
 {
     if (gl_) return; // la vue OpenGL recouvre tout et dessine elle-même
+    const Painted painted(*this);
     QPainter p(this);
     const QRect exposed = e->rect();
     p.fillRect(exposed, pasteboard_);
@@ -3656,8 +3664,10 @@ void CanvasWidget::zoomRelease()
         const QPointF docPoint = toDoc(zoomPress_);
         const double before = zoom_;
         // Déjà au plus petit zoom, un clic en zoom arrière remonte d'un palier ; le suivant y revient (PhotoCraft #17923)
-        zoomToShown(nextZoomStop(shownZoom(), !zoomOutGesture_ || shownZoom() <= minZoom() * 1.001), zoomPress_);
-        if (tools_->zoomClickedToCenter) centerOn(docPoint);
+        gliding([&] {
+            zoomToShown(nextZoomStop(shownZoom(), !zoomOutGesture_ || shownZoom() <= minZoom() * 1.001), zoomPress_);
+            if (tools_->zoomClickedToCenter) centerOn(docPoint);
+        });
         if (zoomAll_) {
             if (zoom_ != before) emit zoomScaled(zoom_ / before);
         } else if (zoom_ != before || tools_->zoomClickedToCenter) {
@@ -3681,6 +3691,48 @@ void CanvasWidget::zoomRelease()
     case ZoomGesture::Hold: break;
     }
     updateCursorShape();
+}
+
+void CanvasWidget::gliding(const std::function<void()>& step)
+{
+    const auto [zoom, offset] = glideNow(); // un palier pendant le précédent part de l'image montrée
+    const double before = zoom_;
+    step();
+    glide_.reset();
+    if (!tools_->animatedZoom || !isVisible() || zoom_ == before) return endGlide();
+    glide_ = Glide{zoom, zoom_, offset, offset_, {}};
+    glide_->clock.start();
+    glideTimer_.start();
+}
+
+// Le palier part lentement et accélère ; le point de l'image resté sur place l'est pendant tout le trajet
+std::pair<double, QPointF> CanvasWidget::glideNow() const
+{
+    if (!glide_ || glide_->to != zoom_ || glide_->toOffset != offset_) return {zoom_, offset_};
+    const double t = std::min(1.0, static_cast<double>(glide_->clock.elapsed()) / kGlideMs);
+    if (t >= 1) return {zoom_, offset_};
+    const double zoom = glide_->from * std::pow(glide_->to / glide_->from, t * t);
+    const double part = glide_->to == glide_->from ? t * t : (zoom - glide_->from) / (glide_->to - glide_->from);
+    return {zoom, glide_->fromOffset + (glide_->toOffset - glide_->fromOffset) * part};
+}
+
+double CanvasWidget::paintedZoom() const { return glideNow().first; }
+
+void CanvasWidget::endGlide()
+{
+    glideTimer_.stop();
+    if (std::exchange(glide_, {})) update();
+}
+
+CanvasWidget::Painted::Painted(CanvasWidget& view) : view_(view), zoom_(view.zoom_), offset_(view.offset_)
+{
+    std::tie(view.zoom_, view.offset_) = view.glideNow();
+}
+
+CanvasWidget::Painted::~Painted()
+{
+    view_.zoom_ = zoom_;
+    view_.offset_ = offset_;
 }
 
 void CanvasWidget::zoomBy(double factor)
@@ -12137,6 +12189,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
+    if (e->key() == Qt::Key_Alt && !e->isAutoRepeat()) endGlide(); // un zoom arrière à l'Alt + clic s'achève aussitôt (PhotoCraft #18683)
     if (eraseHeld_ && (e->key() == Qt::Key_QuoteLeft || e->key() == Qt::Key_AsciiTilde || e->key() == Qt::Key_twosuperior)) {
         if (!e->isAutoRepeat()) holdErase(false);
         return e->accept();

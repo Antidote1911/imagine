@@ -174,6 +174,11 @@ public:
     void zoomStep(bool in, QPointF anchor);
     void zoomStep(bool in); // autour du pointeur s'il survole la vue, sinon du centre
     void zoomActual();
+    // Un palier choisi (Zoom avant, Zoom arrière, 100 %, clic de l'outil Zoom) : le zoom est tout de suite le nouveau, l'image
+    // montrée y va en 185 ms, sauf sans « Zoom animé » (PhotoCraft #18683)
+    void gliding(const std::function<void()>& step);
+    double paintedZoom() const; // celui de l'image montrée à cet instant
+    class Painted;
     // Une boîte qui se règle sur l'image (Galerie d'effets de flou) cache le cadre et les poignées du calque
     void hideObjectControls(bool on)
     {
@@ -1799,6 +1804,15 @@ private:
     QPointF zoomStartDoc_, zoomEndDoc_; // rectangle de zoom, dans le document
     QElapsedTimer zoomClock_;
     QTimer zoomHoldTimer_;
+    struct Glide {
+        double from, to;
+        QPointF fromOffset, toOffset;
+        QElapsedTimer clock;
+    };
+    std::optional<Glide> glide_;
+    QTimer glideTimer_;
+    std::pair<double, QPointF> glideNow() const;
+    void endGlide();
     // L'élan de la Main : lancé au relâchement, arrêté par un appui, une touche ou tout autre changement de la vue
     FlickPan flick_;
     QTimer flickTimer_;
@@ -2393,4 +2407,18 @@ private:
     QRect antsBounds_;                   // en pixels du document
     QTimer antsTimer_;
     int antsPhase_ = 0;
+};
+
+// Le temps d'un dessin, le zoom et la place de l'image tels qu'ils se montrent pendant un palier de zoom
+class CanvasWidget::Painted {
+public:
+    explicit Painted(CanvasWidget& view);
+    ~Painted();
+    Painted(const Painted&) = delete;
+    Painted& operator=(const Painted&) = delete;
+
+private:
+    CanvasWidget& view_;
+    double zoom_;
+    QPointF offset_;
 };

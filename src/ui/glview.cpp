@@ -260,6 +260,7 @@ void GlView::initializeGL()
 void GlView::paintGL()
 {
     ++frame_;
+    const CanvasWidget::Painted painted(*canvas_);
     const QColor bg = canvas_->pasteboard();
     glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);

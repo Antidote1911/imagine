@@ -1743,15 +1743,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              s->toggleQuickMask(&tools_.quickMaskOptions);
          }}},
         {QStringLiteral("view.zoomIn"), {onCanvas([this](CanvasWidget* c) {
-             c->zoomStep(true);
+             c->gliding([c] { c->zoomStep(true); });
              if (tools_.zoomResizesWindows) fitWindowToZoom(c);
          })}},
         {QStringLiteral("view.zoomOut"), {onCanvas([this](CanvasWidget* c) {
-             c->zoomStep(false);
+             c->gliding([c] { c->zoomStep(false); });
              if (tools_.zoomResizesWindows) fitWindowToZoom(c);
          })}},
         {QStringLiteral("view.fitOnScreen"), {onCanvas([this](CanvasWidget* c) { fitOnScreen(c, false); })}},
-        {QStringLiteral("view.actualPixels"), {onCanvas([](CanvasWidget* c) { c->zoomActual(); })}},
+        {QStringLiteral("view.actualPixels"), {onCanvas([](CanvasWidget* c) { c->gliding([c] { c->zoomActual(); }); })}},
         // Taille réelle utilise les dimensions physiques de l'écran. Les coordonnées de Qt sont en
         // pixels logiques. PhotoCraft garde la partie entière des ppp de l'écran, sans toucher au document.
         {QStringLiteral("view.actualSize"), {onCanvas([this](CanvasWidget* c) {

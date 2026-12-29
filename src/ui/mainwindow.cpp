@@ -577,7 +577,7 @@ void MainWindow::createBars()
         c->session()->setArtboardRect(b, QRect(r.x, r.y, width, height), false, preset.isEmpty() ? std::nullopt : std::optional(preset.toStdString()));
     });
     connect(optionsBar_, &OptionsBar::zoomActualRequested, this, [this] {
-        if (CanvasWidget* c = currentCanvas()) c->zoomActual();
+        if (CanvasWidget* c = currentCanvas()) c->gliding([c] { c->zoomActual(); });
     });
     connect(optionsBar_, &OptionsBar::transformEdited, this, [this] {
         if (CanvasWidget* c = currentCanvas()) {
