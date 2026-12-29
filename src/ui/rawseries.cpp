@@ -8,6 +8,7 @@
 #include "psdfiles.h"
 #include "session.h"
 
+#include "core/colormanage.h"
 #include "core/camerasettings.h"
 #include "core/exif.h"
 #include "core/colormode.h"
@@ -1020,7 +1021,7 @@ bool RawSeriesDialog::start(int index)
 // La vignette : la photo décodée hors du fil de la fenêtre, puis développée ici à sa petite taille
 void RawSeriesDialog::later(int index)
 {
-    pool_.start([this, index, path = shots_[index].path, defaults = defaults_] {
+    pool_.start(img::withColorSettings([this, index, path = shots_[index].path, defaults = defaults_] {
         auto doc = std::make_shared<img::Document>();
         const QByteArray data = rawio::readAll(path);
         const auto blocks = img::metadataBlocks(rawio::bytesOf(data));
@@ -1053,7 +1054,7 @@ void RawSeriesDialog::later(int index)
             listValues();
             if (sort_ != rawio::Sort::Added) arrange();
         }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 QStringList RawSeriesDialog::unreadable() const

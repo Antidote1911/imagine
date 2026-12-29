@@ -1,5 +1,6 @@
 #include "homescreen.h"
 
+#include "core/colormanage.h"
 #include "core/psd/psd.h"
 #include "i18n.h"
 #include "icons.h"
@@ -594,7 +595,7 @@ void HomeScreen::setRecent(const QStringList& paths, const QVariantMap& opened, 
     });
     auto job = std::make_shared<QPromise<Preview>>();
     watcher->setFuture(job->future());
-    QThreadPool::globalInstance()->start([job, paths, previews] {
+    QThreadPool::globalInstance()->start(img::withColorSettings([job, paths, previews] {
         job->start();
         for (const QString& path : paths) {
             if (job->isCanceled()) break;
@@ -611,7 +612,7 @@ void HomeScreen::setRecent(const QStringList& paths, const QVariantMap& opened, 
             job->addResult(std::move(result));
         }
         job->finish();
-    });
+    }));
 }
 
 void HomeScreen::stopPreviews()

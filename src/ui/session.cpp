@@ -366,7 +366,7 @@ void Session::loadHistory(const QString& path, img::Document read, std::shared_p
     const img::MemorySample memory = img::measureMemory();
     const uint64_t room = historyRoom ? historyRoom : memory.available ? memory.available / 2 : uint64_t{4} << 30;
     watchGestures();
-    job->thread = std::thread([this, job, room, place = *place, input = std::move(input), read = std::move(read), scratch = std::move(scratch)]() mutable {
+    job->thread = std::thread(img::withColorSettings([this, job, room, place = *place, input = std::move(input), read = std::move(read), scratch = std::move(scratch)]() mutable {
         std::string why;
         try {
             const img::CancelScope scope(&job->cancel);
@@ -378,7 +378,7 @@ void Session::loadHistory(const QString& path, img::Document read, std::shared_p
         QMetaObject::invokeMethod(this, [this, job] {
             if (historyLoad_.get() == job) finishHistory();
         }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void Session::finishHistory()

@@ -3,6 +3,7 @@
 // (méthode de saisie) modifient le texte ; Ctrl + Entrée, Échap ou ✓ valident, Ctrl + . annule, comme dans PhotoCraft.
 #include "actionrecorder.h"
 #include "canvaswidget.h"
+#include "core/colormanage.h"
 #include "core/base64.h"
 #include "core/color.h"
 #include "core/fileformat.h"
@@ -1470,7 +1471,7 @@ QImage CanvasWidget::movingImage(const QTransform& world)
         });
         const auto job = std::make_shared<QPromise<void>>();
         watcher->setFuture(job->future());
-        QThreadPool::globalInstance()->start([drawn, image, job, rect, k] {
+        QThreadPool::globalInstance()->start(img::withColorSettings([drawn, image, job, rect, k] {
             job->start();
             const img::Rect area{rect.x() * k, rect.y() * k, rect.width() * k, rect.height() * k};
             if (renderTextLayer(*drawn)) {
@@ -1482,7 +1483,7 @@ QImage CanvasWidget::movingImage(const QTransform& world)
                 }
             }
             job->finish();
-        });
+        }));
     }
     return sharp.image.isNull() ? plain : sharp.image;
 }
@@ -1548,11 +1549,11 @@ void CanvasWidget::renderFamilyPreview()
     });
     const auto job = std::make_shared<QPromise<void>>();
     watcher->setFuture(job->future());
-    QThreadPool::globalInstance()->start([result, job] {
+    QThreadPool::globalInstance()->start(img::withColorSettings([result, job] {
         job->start();
         for (auto& [k, drawn] : *result) renderTextLayer(drawn);
         job->finish();
-    });
+    }));
 }
 
 void CanvasWidget::applyTextOptions(const QString& label)

@@ -1,5 +1,6 @@
 #include "affinityfile.h"
 
+#include "core/colormanage.h"
 #include "core/affinity.h"
 #include "core/imagefile.h"
 #include "core/parallel.h"
@@ -124,7 +125,7 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     img::AffinityResult result;
     std::atomic<bool> cancel{false};
     bool memory = false;
-    const std::unique_ptr<QThread> worker(QThread::create([&] {
+    const std::unique_ptr<QThread> worker(QThread::create(img::withColorSettings([&] {
         const img::CancelScope scope(&cancel);
         try {
             result = img::readAffinity(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()), {openImage, imagePixels, lineHeight, textHeight});
@@ -137,7 +138,7 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
             result.ok = false;
             result.error = e.what();
         }
-    }));
+    })));
     worker->setStackSize(kStack);
     worker->start();
     while (!worker->wait(wait ? 30 : ULONG_MAX))

@@ -1,6 +1,7 @@
 #include "camerarawview.h"
 #include "camerarawdialog.h"
 #include "icons.h"
+#include "core/colormanage.h"
 #include "core/geometry.h"
 
 #include <QPromise>
@@ -476,7 +477,7 @@ void CameraRawPreview::refine()
     running_ = generation_;
     auto job = std::make_shared<QPromise<Frame>>();
     watcher_.setFuture(job->future());
-    QThreadPool::globalInstance()->start([job, size, plane = plane_, b = bounds_, settings = settings_, floating = floating_, gamma = gamma_, transform = toScreen_] {
+    QThreadPool::globalInstance()->start(img::withColorSettings([job, size, plane = plane_, b = bounds_, settings = settings_, floating = floating_, gamma = gamma_, transform = toScreen_] {
         job->start();
         try {
             const auto from = b.translated(-plane.x, -plane.y);
@@ -492,7 +493,7 @@ void CameraRawPreview::refine()
             job->addResult(Frame{});
         }
         job->finish();
-    });
+    }));
     update();
 }
 
