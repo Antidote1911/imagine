@@ -161,6 +161,9 @@ QIcon tinted(const QString& name, const QColor& color) { return QIcon(icons::pix
 class ActionTree : public QTreeWidget {
 public:
     std::function<void(QTreeWidgetItem*, int)> toggled;
+    // Une ligne glissée : over la suit, la dépose quand done, et rend l'ordonnée du trait à montrer (-1 : aucun)
+    std::function<bool()> mayDrag;
+    std::function<int(const QPoint& at, bool done)> over;
 
 protected:
     void mousePressEvent(QMouseEvent* e) override
@@ -173,7 +176,40 @@ protected:
             return;
         }
         QTreeWidget::mousePressEvent(e);
+        pressed_ = item && e->button() == Qt::LeftButton && col == kColName;
+        at_ = e->position().toPoint();
     }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!pressed_ || !(e->buttons() & Qt::LeftButton)) return QTreeWidget::mouseMoveEvent(e);
+        if (!dragging_ && ((e->position().toPoint() - at_).manhattanLength() < QApplication::startDragDistance() || !mayDrag())) return;
+        dragging_ = true;
+        viewport()->setCursor(Qt::ClosedHandCursor);
+        mark(over(e->globalPosition().toPoint(), false));
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        pressed_ = false;
+        if (!std::exchange(dragging_, false)) return QTreeWidget::mouseReleaseEvent(e);
+        setState(NoState);
+        viewport()->unsetCursor();
+        mark(-1);
+        over(e->globalPosition().toPoint(), true);
+    }
+    void paintEvent(QPaintEvent* e) override
+    {
+        QTreeWidget::paintEvent(e);
+        if (line_ >= 0) QPainter(viewport()).fillRect(QRect(0, std::max(0, line_ - 1), viewport()->width(), 2), palette().highlight());
+    }
+
+private:
+    void mark(int line)
+    {
+        if (std::exchange(line_, line) != line) viewport()->update();
+    }
+    bool pressed_ = false, dragging_ = false;
+    int line_ = -1;
+    QPoint at_;
 };
 
 } // namespace
@@ -205,6 +241,19 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
         const Pos p{item->data(0, kSetRole).toInt(), item->data(0, kActionRole).toInt(), item->data(0, kStepRole).toInt()};
         if (col == kColCheck) toggleEnabled(p);
         else toggleDialog(p);
+    };
+    // Une ligne glissée sur la corbeille est supprimée, sur Créer une action dupliquée ; ailleurs elle change de place. La cible
+    // n'est qu'entourée : son icône reste visible (PhotoCraft #12373)
+    tree->mayDrag = [this] { return !recording_ && !playing_ && selected().set >= 0; };
+    tree->over = [this](const QPoint& at, bool done) {
+        const Drop drop = dropAt(at);
+        for (QToolButton* b : {newAction_, delete_}) b->setStyleSheet(b == drop.on && !done ? QStringLiteral("QToolButton { border: 1px solid palette(highlight); }") : QString());
+        if (!done) return drop.line;
+        if (recording_ || playing_) return -1;
+        if (drop.on == delete_) deleteSelected();
+        else if (drop.on) duplicateSelected();
+        else if (drop.line >= 0) moveSelected(drop.to);
+        return -1;
     };
     connect(tree_, &QTreeWidget::customContextMenuRequested, this, &ActionsPanel::showMenu);
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
@@ -1319,6 +1368,76 @@ void ActionsPanel::toggleDialog(Pos p)
     for (img::ActionStep* s : steps) s->dialog = !all;
     save();
     refresh();
+}
+
+ActionsPanel::Drop ActionsPanel::dropAt(const QPoint& at) const
+{
+    for (QToolButton* b : {newAction_, delete_})
+        if (b->isVisible() && b->rect().contains(b->mapFromGlobal(at))) return {b, {}, -1};
+    const Pos from = selected();
+    const QPoint local = tree_->viewport()->mapFromGlobal(at);
+    if (from.action < 0 || !tree_->viewport()->rect().contains(local)) return {};
+    const QTreeWidgetItem* item = tree_->itemAt(local);
+    bool below = true;
+    if (item) below = local.y() > tree_->visualItemRect(item).center().y();
+    else // sous la dernière ligne
+        for (item = tree_->topLevelItem(tree_->topLevelItemCount() - 1); item && item->isExpanded() && item->childCount();) item = item->child(item->childCount() - 1);
+    if (!item) return {};
+    const Pos on{item->data(0, kSetRole).toInt(), item->data(0, kActionRole).toInt(), item->data(0, kStepRole).toInt()};
+    const QRect row = tree_->visualItemRect(item);
+    const int line = below ? row.bottom() + 1 : row.top();
+    if (from.step >= 0) { // une étape reste dans son action
+        const int count = static_cast<int>(sets_[static_cast<size_t>(from.set)].actions[static_cast<size_t>(from.action)].steps.size());
+        if (on.set == from.set && on.action == from.action && (on.step >= 0 || below)) return {nullptr, {from.set, from.action, on.step + (on.step < 0 || below)}, line};
+        const bool next = on.step < 0 && !below && (on.set == from.set ? on.action == from.action + 1 : on.set == from.set + 1 && on.action < 0);
+        return next ? Drop{nullptr, {from.set, from.action, count}, line} : Drop{};
+    }
+    if (on.action >= 0) return {nullptr, {on.set, on.action + (on.step >= 0 || below), -1}, line};
+    const auto end = [this](int set) { return static_cast<int>(sets_[static_cast<size_t>(set)].actions.size()); };
+    if (!below && on.set > 0) return {nullptr, {on.set - 1, end(on.set - 1), -1}, line};
+    return {nullptr, {on.set, below && !item->isExpanded() ? end(on.set) : 0, -1}, line};
+}
+
+void ActionsPanel::moveSelected(Pos to)
+{
+    const Pos p = selected();
+    if (p.action < 0 || recording_ || playing_) return;
+    auto& from = sets_[static_cast<size_t>(p.set)].actions;
+    if (p.step >= 0) {
+        auto& steps = from[static_cast<size_t>(p.action)].steps;
+        if (to.step == p.step || to.step == p.step + 1) return;
+        if (to.step > p.step) std::rotate(steps.begin() + p.step, steps.begin() + p.step + 1, steps.begin() + to.step);
+        else std::rotate(steps.begin() + to.step, steps.begin() + p.step, steps.begin() + p.step + 1);
+        save();
+        refresh();
+        return select({p.set, p.action, to.step > p.step ? to.step - 1 : to.step});
+    }
+    if (to.set == p.set && (to.action == p.action || to.action == p.action + 1)) return;
+    // Les actions dépliées le restent : leurs rangs changent avec elles
+    std::vector<std::vector<bool>> open;
+    for (size_t s = 0; s < sets_.size(); ++s) {
+        open.emplace_back();
+        for (size_t a = 0; a < sets_[s].actions.size(); ++a) open.back().push_back(expanded_.contains(QStringLiteral("%1:%2").arg(s).arg(a)));
+    }
+    const auto take = [](auto& list, int i) {
+        auto moved = std::move(list[static_cast<size_t>(i)]);
+        list.erase(list.begin() + i);
+        return moved;
+    };
+    if (to.set == p.set && to.action > p.action) --to.action;
+    img::Action moved = take(from, p.action);
+    const bool shown = open[static_cast<size_t>(p.set)][static_cast<size_t>(p.action)];
+    open[static_cast<size_t>(p.set)].erase(open[static_cast<size_t>(p.set)].begin() + p.action);
+    auto& into = sets_[static_cast<size_t>(to.set)].actions;
+    into.insert(into.begin() + to.action, std::move(moved));
+    open[static_cast<size_t>(to.set)].insert(open[static_cast<size_t>(to.set)].begin() + to.action, shown);
+    expanded_.clear();
+    for (size_t s = 0; s < open.size(); ++s)
+        for (size_t a = 0; a < open[s].size(); ++a)
+            if (open[s][a]) expanded_.insert(QStringLiteral("%1:%2").arg(s).arg(a));
+    save();
+    refresh();
+    select({to.set, to.action, -1});
 }
 
 void ActionsPanel::deleteSelected()

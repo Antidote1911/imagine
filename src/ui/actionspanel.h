@@ -110,6 +110,7 @@ public:
     // Pourquoi l'étape en cours de lecture n'a rien fait, à la place du message général
     void setStepRefusal(const QString& why) { stepRefusal_ = why; }
     std::vector<std::string> takeSettings(); // vide : la boîte garde ses propres réglages
+    void moveSelected(Pos to); // l'action avant l'action to.action de to.set, l'étape avant l'étape to.step de son action
     void deleteSelected();
     void duplicateSelected();
     bool actionOptions();        // boîte « Options d'action »
@@ -171,6 +172,13 @@ private:
     int playStep(const img::ActionStep& s); // 0 : suite, 1 : arrêt demandé, 2 : erreur arrêtée
     void stepAdded();
     QTreeWidgetItem* itemFor(Pos p) const;
+    // Où tombe la ligne choisie, glissée en at (à l'écran) : la corbeille, Créer une action, ou entre deux lignes
+    struct Drop {
+        QToolButton* on = nullptr;
+        Pos to;
+        int line = -1; // ordonnée du trait dans la liste, -1 : nulle part
+    };
+    Drop dropAt(const QPoint& at) const;
     void updateShortcutFilter();
 
     std::vector<img::ActionSet> sets_;
