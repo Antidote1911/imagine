@@ -1659,7 +1659,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   suit le contenu quand vous le déplacez. Vous pouvez aussi le modifier après réouverture d’un PSD ou PSB.
 - Dans Flou de tracé, glissez sur l’image pour ajouter un tracé. Glissez sa ligne pour le déplacer ;
   Maj + clic ajoute un point. Chaque tracé a sa vitesse et son effilé.
-  Décochez **Flou centré** pour une traînée d'un seul côté. Cochez **Modifier les formes de flou** pour régler la vitesse et la direction à chaque bout avec les flèches rouges.
+  Décochez **Flou centré** pour une traînée d'un seul côté. Cochez **Modifier les formes de flou** pour régler la vitesse et la direction à chaque bout avec les flèches rouges. Le point au milieu d'une flèche la courbe.
 - Dans la Galerie d'effets de flou, cochez les effets à cumuler et sélectionnez celui à régler sur l’image.
   Les flèches déplacent l’épingle de 1 pixel (10 avec Maj). Le zoom et le déplacement de la vue restent possibles.
   Cliquez pour ajouter jusqu’à 64 épingles par flou de profondeur de champ, de diaphragme ou de rotation.
@@ -2361,7 +2361,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Éditeur de dégradé, type **Bruit** : rugosité, modèle de couleur, bornes de chaque composante, couleurs restreintes,
   transparence et Aléatoire. Les fichiers `.grd` gardent ces réglages. Les couleurs diffèrent de celles de Photoshop
   pour les mêmes réglages.
-- En **Aperçu du motif**, un trait du Correcteur qui passe un bord se raccorde sans couture quand vous relâchez.
+- En **Aperçu du motif**, un trait du Correcteur qui passe un bord se raccorde sans couture, déjà pendant le trait.
 - En CMJN, un dégradé **Classique** garde les encres choisies dans le Sélecteur, même tramé, à plusieurs couleurs ou
   dans un autre mode que Normal.
 - Au bout de la **barre d'options**, une loupe ouvre la recherche et un second bouton donne la liste des espaces de
@@ -2399,6 +2399,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Réinitialiser les caractères** ne change pas la langue du texte.
 - Faites glisser la vignette d'un **masque vectoriel** sur la corbeille du panneau Calques pour le supprimer. Avec Alt,
   il est supprimé sans confirmation.
+- En **Aperçu du motif**, une sélection déplacée hors de l'image revient par le bord opposé.
+- Dans Édition › Remplir › Contenu pris en compte, **Adaptation de la rotation**, **Mise à l'échelle** et **Miroir**
+  permettent de tourner, redimensionner ou retourner les parties copiées.
+- **Réduire**, dans le menu d'un onglet de panneau, ne garde que les onglets du groupe. Cliquez sur un onglet pour le
+  rouvrir.
+- Un panneau sorti d'une colonne d'icônes puis fermé quitte la colonne. Le menu **Fenêtre** l'y ramène.
+- Alt + clic sur **Filtre › Dernier filtre** rouvre aussi la boîte d'un module externe, sur ses derniers réglages.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -1522,7 +1522,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   editable when you reopen a PSD or PSB file.
 - In Path Blur, drag on the image to add a path. Drag its line to move it; Shift-click adds a point.
   Each path has its own speed and taper.
-  Clear **Centered Blur** to leave the trail on one side. Select **Edit Blur Shapes** to set the speed and direction at each end with the red arrows.
+  Clear **Centered Blur** to leave the trail on one side. Select **Edit Blur Shapes** to set the speed and direction at each end with the red arrows. The point in the middle of an arrow bends it.
 - In Blur Gallery, check the effects to combine and select one to edit it directly on the image.
   Arrow keys move the pin by 1 pixel (10 with Shift). You can still zoom and pan the view. Click
   to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to
@@ -2179,7 +2179,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   its value. Fill Opacity is limited without an alert.
 - Gradient Editor, **Noise** type: roughness, color model, a range for each component, restricted colors, transparency
   and Randomize. `.grd` files keep these settings. The colors differ from Photoshop's for the same settings.
-- In **Pattern Preview**, a Healing Brush stroke that crosses an edge blends without a seam when you release it.
+- In **Pattern Preview**, a Healing Brush stroke that crosses an edge blends without a seam, even while you paint.
 - In CMYK, a **Classic** gradient keeps the inks picked in the Color Picker, even when dithered, with several colors or
   in a blend mode other than Normal.
 - At the end of the **options bar**, a magnifier opens the search and a second button lists the workspaces. Both hide
@@ -2212,6 +2212,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Reset Character** does not change the language of the text.
 - Drag a **vector mask** thumbnail to the trash in the Layers panel to delete it. With Alt, it is deleted without
   confirmation.
+- In **Pattern Preview**, a selection moved off the image comes back on the opposite side.
+- In Edit › Fill › Content-Aware, **Rotation Adaptation**, **Scale** and **Mirror** let the copied parts turn, change
+  size or flip.
+- **Minimize**, in a panel tab's menu, keeps only the tabs of the group. Click a tab to open it again.
+- A panel dragged out of an icon column and then closed leaves the column. The **Window** menu brings it back.
+- Alt-click **Filter › Last Filter** to reopen a plug-in's dialog too, with its last settings.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

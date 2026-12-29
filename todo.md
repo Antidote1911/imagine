@@ -151,7 +151,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       fermée d'une séance à l'autre ; geste abandonné quand l'outil change bouton tenu (#9223) ; Ctrl suspend le magnétisme
       (#9277) ; note de la correction du format des pixels (#27928) ; clic entre deux plans de travail (#25460) ; noms « Décalage
       » et « Dupliquer » de l'historique (#11383). #3733 et #1912 : déjà conformes.
-- [ ] « Réduire » reste grisé dans le menu des onglets de panneau : la bibliothèque des panneaux ne sait pas le faire.
+- [x] « Réduire » dans les menus des panneaux : le groupe ne garde que ses onglets, ses voisins prennent la place
+      (`panelGroupIsReduced`).
+- [ ] Double-clic sur un onglet de panneau : Photoshop réduit le groupe, Imagine détache le panneau. À décider.
 - [ ] WebP : la qualité relue d'un fichier avec perte est une estimation, un peu trop haute (50 donne 59, 75 donne 78). Des
       enregistrements répétés peuvent donc l'augmenter.
 - [x] Fichiers et actions, série 426 (`test_425_fichiers.cpp`) : format ICO d'Exporter sous, 256 pixels au plus (#4744) ;
@@ -188,8 +190,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Contour et le dégradé classique de deux couleurs (#4344, #4351, #13060, #28532) ; Tampon et Correcteur d'un bord à l'autre
       en Aperçu du motif (#8883, #4997) ; Fond du tracé avec les valeurs CMJN ou Lab exactes (#29204, #29250) ; `.act` sans
       couleur (#14374).
-- [ ] Correcteur en Aperçu du motif : l'aperçu pendant le trait et le Correcteur localisé ne se raccordent pas encore par-delà le
-      bord ; le résultat au relâchement, si.
+- [x] Correcteur en Aperçu du motif : l'aperçu pendant le trait se raccorde par-delà le bord (`healingPreviewCrossesTheEdge`). Le
+      Correcteur localisé s'arrête au bord, comme dans Photoshop (mesure de PhotoCraft).
 - [ ] Encres choisies : les méthodes de dégradé autres que Classique passent encore par l'écran. Le mélange tramé, à plusieurs
       arrêts ou transparent n'a pas été mesuré dans Photoshop.
 - [x] Fichiers et boîtes (`test_424_fichiers.cpp`, `testScanCropSizes`) : Rogner et désincliner garde la photo entière et laisse
@@ -2010,7 +2012,7 @@ est terminée. Les écarts qui restent sont en section 7.
       (comme Photoshop, rien pour un onglet) ; « Zoomer sur le point cliqué » est désactivé par défaut, comme Photoshop
 - [ ] Aperçu pixel art : PhotoCraft n'en fait qu'une case à cocher ; Imagine montre les pixels nets à tous les zooms
       (affichage sans interpolation), comportement de Photoshop non vérifié. Aperçu du motif : la sélection et
-      les extras ne sont dessinés que sur la copie centrale ; un déplacement de la sélection ne boucle pas
+      les extras ne sont dessinés que sur la copie centrale. La sélection déplacée fait le tour (#21860)
 
 #### Correction, sélection et effets
 
@@ -2103,7 +2105,7 @@ est terminée. Les écarts qui restent sont en section 7.
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
       diffère de celle de Photoshop sur les points isolés.
       Les filtres de voisinage répètent les pixels du bord du document.
-      Dernier filtre ne rouvre pas les modules externes ni les filtres sans réglages mémorisés (PhotoCraft non plus).
+      Dernier filtre rouvre les modules externes (`lastFilterReopensAPlugin`), sauf ceux qui créent un calque.
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
@@ -2176,8 +2178,8 @@ est terminée. Les écarts qui restent sont en section 7.
       calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
       600 millions de pixels (PhotoCraft compte aussi la mémoire)
 - [ ] Planche contact II : le Profil suit le mode et reste grisé (profils de travail) ; mise en page et taille des légendes reprises de PhotoCraft
-- [ ] Colonne d'icônes : un panneau fermé y revient, alors que Photoshop le fait disparaître de l'espace de travail ;
-      quatre colonnes d'icônes au plus. Dépôt par glisser fait, série 188, à essayer sous Wayland
+- [ ] Colonne d'icônes : quatre colonnes au plus. Un panneau fermé la quitte et Fenêtre l'y ramène
+      (`closedPanelLeavesTheIconColumn`). Dépôt par glisser fait, série 188, à essayer sous Wayland
 - [x] Réduire en icônes et barre d'état au bas de la zone du document, série 188
 - [x] Raccourcis du menu et lettres des outils depuis un panneau flottant (dont Ctrl+Q), série 190 ; à essayer sous Wayland
 - [x] Stockage des masques de fusion et des couches alpha : une valeur par pixel au repos, série 186
@@ -2325,8 +2327,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Pinceau mélangeur en 8 bits : calcul en flottants, sélection appliquée une fois au trait, série 291.
 - [ ] Jeux PhotoCraft. Un outil inconnu d'Imagine est laissé de côté et nommé (série 291).
       Seuls les réglages pris en charge dans la barre d'options sont appliqués.
-- [ ] Menus des panneaux. « Réduire » reste grisé car ADS ne réduit pas une zone à sa barre d’onglets.
-      Dans Calques, distinguer le calque d’index transparent.
+- [ ] Menus des panneaux. Dans Calques, distinguer le calque d'index transparent.
 
 #### Affichage, déplacement et remplissage
 
@@ -2337,7 +2338,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Libellés des menus à relire avec la version française de Photoshop
 - [x] Outil Déplacement : avec une sélection, les pixels déplacés restent flottants, série 187
 - [ ] Remplir : « Script » du motif fait, série 202, réglages gardés par une action si le motif est dans la bibliothèque.
-      Avec « Contenu pris en compte », pas de rotation, d'échelle ni de symétrie des sources
+      « Contenu pris en compte » a la rotation par quarts de tour, l'échelle et la symétrie des sources (#2266, `fillTurnsItsSources`)
 - [ ] Éditeur de dégradé (Nouveau : le dégradé entre dans le premier groupe ; Importer et
       Exporter : fichiers .grd) ;
       lissage à 0 % par défaut hors Courbe de transfert du menu Image (Photoshop ouvre ses dégradés à 100 %) ;
@@ -2827,8 +2828,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. La
       première ouverture montre Crayon de couleur.
-- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion reste à faire, comme la
-      courbure des flèches de Modifier les formes de flou. Bokeh et grain
+- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion reste à faire. Courbure
+      des flèches de Modifier les formes de flou : formule d'Imagine, à mesurer dans Photoshop (`blurShapesBend`). Bokeh et grain
       (série 248), Flou centré, formes de flou, point de rotation, effets de mouvement, bruits Gaussien et Uniforme
       (série 251) : formules d'Imagine, à comparer à Photoshop. Rotation à 100 flashs : 2,9 s à 24 Mpx au lieu de 8,4, série 255.
 - [ ] Eclairage garde une boîte de réglages à côté de l’image. On enregistre ses propres paramètres prédéfinis et on
