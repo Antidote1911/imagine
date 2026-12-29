@@ -11,7 +11,9 @@
 #include <QPainter>
 #include <QPainterPath>
 
+#include <array>
 #include <cmath>
+#include <span>
 
 namespace {
 
@@ -975,6 +977,8 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
     std::vector<QRectF> neighbours;
     if (useEqualGaps()) appendLayerTargets(neighbours, true);
     const std::vector<QPointF> points = boardPoints();
+    // Un cadre vide s'aligne par ses bords seulement (PhotoCraft #15155)
+    const size_t marks = drag_ == Drag::FrameEdit ? 2 : 3;
     double corrected = 0; // l'écart en largeur déjà trouvé, pour les intervalles égaux de la hauteur
     const auto pull = [&](bool vertical, std::optional<double> other) {
         const double base = vertical ? moveBounds_.x + delta.x() : moveBounds_.y + delta.y();
@@ -982,19 +986,21 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
         const double lo = vertical ? moveBounds_.y + delta.y() : moveBounds_.x + delta.x(), hi = lo + (vertical ? moveBounds_.h : moveBounds_.w);
         std::vector<Reach> reaches{{lo, hi}};
         if (other) reaches.push_back({lo + *other, hi + *other});
+        const std::array at{base, base + len, base + len / 2};
+        const std::span edges(at.data(), marks);
         std::optional<double> best;
-        for (const double edge : {base, base + len, base + len / 2}) // à distance égale, un bord l'emporte sur le centre
+        for (const double edge : edges) // à distance égale, un bord l'emporte sur le centre
             if (const auto t = snapValue(edge, vertical, SnapAll, reaches))
                 if (!best || std::abs(*t - edge) < std::abs(*best)) best = *t - edge;
-        for (const double edge : {base, base + len, base + len / 2})
+        for (const double edge : edges)
             for (const QPointF p : points)
                 if (const double by = (vertical ? p.x() : p.y()) - edge; std::abs(by) <= kSnapPx / zoom_ && (!best || std::abs(by) < std::abs(*best))) best = by;
         // Un groupe est attiré par les places d'où partent ses calques (PhotoCraft #28346)
         if (drag_ == Drag::MoveLayer && startPulls_ && extras_.snapLayers && zoom_ == 1)
-            for (const double edge : {base, base + len, base + len / 2})
+            for (const double edge : edges)
                 for (const QRectF& r : startFrames_)
-                    for (const double at : vertical ? std::array{r.left(), r.right(), r.center().x()} : std::array{r.top(), r.bottom(), r.center().y()})
-                        if (const double by = at - edge; std::abs(by) <= kSnapPx && (!best || std::abs(by) < std::abs(*best))) best = by;
+                    for (const double place : vertical ? std::array{r.left(), r.right(), r.center().x()} : std::array{r.top(), r.bottom(), r.center().y()})
+                        if (const double by = place - edge; std::abs(by) <= kSnapPx && (!best || std::abs(by) < std::abs(*best))) best = by;
         if (neighbours.size() >= 2) {
             const QRectF m(moveBounds_.x + delta.x() + (vertical ? 0 : corrected), moveBounds_.y + delta.y(), moveBounds_.w, moveBounds_.h);
             const auto gaps = equalGaps(m, neighbours, vertical, kGapPx / zoom_);

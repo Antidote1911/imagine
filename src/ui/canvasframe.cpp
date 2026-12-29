@@ -180,7 +180,13 @@ void CanvasWidget::frameDrag(QPointF pos, Qt::KeyboardModifiers mods)
             else if (x < y * 0.41421356) delta.rx() = 0;
             else delta = {std::copysign((x + y) / 2, delta.x()), std::copysign((x + y) / 2, delta.y())};
         }
-        if (!moveBounds_.empty() && !(mods & Qt::ControlModifier)) delta = snapMove(delta);
+        if (!moveBounds_.empty() && !(mods & Qt::ControlModifier)) {
+            // Maj : aimanté le long du seul axe tenu, jamais en diagonale (PhotoCraft #15155)
+            const QPointF to = snapMove(delta);
+            if (!(mods & Qt::ShiftModifier)) delta = to;
+            else if (delta.y() == 0) delta.rx() = to.x();
+            else if (delta.x() == 0) delta.ry() = to.y();
+        }
         g.delta = delta.toPoint();
         g.preview = g.from.translated(g.delta);
     }

@@ -137,6 +137,44 @@ private slots:
         for (const QColor& k : row(false, 80, 180)) QCOMPARE(k, ink);
         for (const QColor& k : row(false, 210, 260)) QCOMPARE(k, ink);
     }
+
+    // Un cadre vide s'aimante par ses bords, pas par son centre ; avec Maj, le long de l'axe tenu seulement (#15155)
+    void frameSnapsByEdges422()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({283, 187, 100, 40}, {0, 0, 255, 255});
+        s->setActiveLayer(0);
+        const int f = s->makeFrame(img::rectShape(20, 30, 60, 24), std::nullopt, QStringLiteral("Cadre 1"), -1);
+        w.setTool(Tool::Frame);
+        const auto at = [&] {
+            const auto b = *s->doc().layer(f).vmask->path.controlBounds();
+            return QPointF(b[0], b[1]);
+        };
+        const auto back = [&] {
+            s->undo();
+            QCOMPARE(at(), QPointF(20, 30));
+        };
+        // Le bord droit (80) près de 283 : il s'y pose ; en hauteur, rien n'est proche
+        drag(c, {50, 42}, {50 + 201, 42 + 61});
+        QCOMPARE(at(), QPointF(223, 91));
+        back();
+        // Le centre (50) près de 283 : il n'attire pas
+        drag(c, {50, 42}, {50 + 231, 42 + 61});
+        QCOMPARE(at(), QPointF(251, 91));
+        back();
+        // Maj, axe horizontal : le bas (54) à trois pixels de 187 ne l'attire pas hors de l'axe
+        s->doc().layer(1).pixels.fillRect({0, 57, 10, 3}, {0, 0, 255, 255});
+        drag(c, {50, 42}, {50 + 201, 42 + 3}, Qt::ShiftModifier);
+        QCOMPARE(at(), QPointF(223, 30));
+        back();
+        // Maj en diagonale : aucun aimant
+        drag(c, {50, 42}, {50 + 151, 42 + 151}, Qt::ShiftModifier);
+        QCOMPARE(at(), QPointF(171, 181));
+    }
 };
 
 static const UiTestsIn<UiTest422ObjetsA> registered;
