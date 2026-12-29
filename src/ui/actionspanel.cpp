@@ -928,6 +928,7 @@ constexpr const char* kLastRankIsFirst = "actionLastIsFirst";
 
 int storedRank(const QComboBox* c)
 {
+    if (c->property(kRankIsData).toBool()) return c->currentData().toInt();
     if (c->property(kLastRankIsFirst).toBool()) return c->currentIndex() == c->count() - 1 ? 0 : c->currentIndex() + 1;
     int rank = c->currentIndex();
     if (c->property(kRankWithoutSeparators).toBool())
@@ -937,6 +938,7 @@ int storedRank(const QComboBox* c)
 
 int rowOfRank(const QComboBox* c, int rank)
 {
+    if (c->property(kRankIsData).toBool()) return c->findData(rank);
     if (c->property(kLastRankIsFirst).toBool()) return rank == 0 ? c->count() - 1 : rank < c->count() ? rank - 1 : -1;
     if (!c->property(kRankWithoutSeparators).toBool()) return rank;
     for (int i = 0; i < c->count(); ++i)

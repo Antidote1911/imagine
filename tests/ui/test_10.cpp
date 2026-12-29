@@ -592,10 +592,10 @@ private slots:
                 return -1.;
             };
             QCOMPARE(gamma(), 1.27);
-            method->setCurrentIndex(2);
+            method->setCurrentIndex(0);
             QCOMPARE(gamma(), .8);
             QCOMPARE(names->currentIndex(), 1);
-            method->setCurrentIndex(0);
+            method->setCurrentIndex(3);
             QCOMPARE(gamma(), 1.27);
             choose(out);
             save->trigger();
@@ -1410,13 +1410,13 @@ private slots:
                 };
                 QCOMPARE(shown().size(), 9);
                 auto* method = dlg->findChild<QComboBox*>(QStringLiteral("method"));
-                method->setCurrentIndex(2);
+                method->setCurrentIndex(0); // l'ordre de Photoshop, Adaptation locale en dernier (PhotoCraft #14725)
                 QCOMPARE(shown(), (QStringList{QStringLiteral("Gamma :"), QStringLiteral("Exposition :")}));
                 for (QDoubleSpinBox* f : dlg->findChildren<QDoubleSpinBox*>())
                     if (f->accessibleName() == QStringLiteral("Gamma :")) QCOMPARE(f->maximum(), 9.99);
                 method->setCurrentIndex(1);
                 QVERIFY(shown().isEmpty());
-                method->setCurrentIndex(0);
+                method->setCurrentIndex(3);
                 QCOMPARE(shown().size(), 9);
                 dlg->accept();
             });

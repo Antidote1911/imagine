@@ -174,6 +174,7 @@ struct DisplaceLayer {
     uint64_t layer = 0;
 };
 inline constexpr int kRecordedKeyRole = Qt::UserRole + 71; // clé d'un élément de liste, relevée avec son rang (ActionsPanel)
+inline constexpr char kRankIsData[] = "rankIsData"; // liste réordonnée : le rang relevé est la donnée (un entier) de la ligne
 inline constexpr char kRankWithoutSeparators[] = "rankWithoutSeparators"; // liste dont le rang relevé ne compte pas les traits
 inline constexpr const char* kRecordedMissing = "recordedMissing"; // la clé qu'une action n'a pas retrouvée
 // only : cette carte seule, sans liste (ligne de commande)

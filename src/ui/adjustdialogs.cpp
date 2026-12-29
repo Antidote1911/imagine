@@ -2,6 +2,7 @@
 
 #include "core/vibrancetables.h"
 
+#include "filterdialogs.h"
 #include "filterpane.h"
 #include "autooptions.h"
 #include "curveeditor.h"
@@ -4332,8 +4333,15 @@ bool runHdrToning(QWidget* parent, Session* session)
     };
     auto* method = new QComboBox;
     method->setObjectName(QStringLiteral("method"));
-    method->addItems({QObject::tr("Adaptation locale"), QObject::tr("Égaliser l'histogramme"), QObject::tr("Exposition et gamma"),
-                      QObject::tr("Compression des tons clairs")}); // dans l'ordre de HdrToning::Method
+    using Method = img::HdrToning::Method;
+    // L'ordre de Photoshop (PhotoCraft #14725) ; une action garde le rang d'avant, celui de HdrToning::Method
+    for (const auto& [name, m] : {std::pair{QObject::tr("Exposition et gamma"), Method::ExposureGamma},
+                                  {QObject::tr("Compression des tons clairs"), Method::HighlightCompression},
+                                  {QObject::tr("Égaliser l'histogramme"), Method::EqualizeHistogram},
+                                  {QObject::tr("Adaptation locale"), Method::LocalAdaptation}})
+        method->addItem(name, static_cast<int>(m));
+    method->setProperty(kRankIsData, true);
+    method->setCurrentIndex(method->findData(static_cast<int>(defaults.method)));
     dlg.addRow(QObject::tr("Méthode :"), method);
     const int glowRows = dlg.rowCount();
     dlg.addRow(new QLabel(QObject::tr("Lueur des contours")));
@@ -4385,7 +4393,7 @@ bool runHdrToning(QWidget* parent, Session* session)
     // Chaque méthode ne montre que ses réglages : l'adaptation locale tous, Exposition et gamma ces deux-là, les
     // autres aucun
     const auto showMethod = [=, &dlg] {
-        const auto m = static_cast<img::HdrToning::Method>(method->currentIndex());
+        const auto m = static_cast<Method>(method->currentData().toInt());
         const bool local = m == img::HdrToning::Method::LocalAdaptation, both = m == img::HdrToning::Method::ExposureGamma;
         dlg.showRows(glowRows, gammaRows, local);
         dlg.showRows(gammaRows, detailRows, local || both);
@@ -4394,7 +4402,6 @@ bool runHdrToning(QWidget* parent, Session* session)
         dlg.adjustSize();
     };
     showMethod();
-    using Method = img::HdrToning::Method;
     img::HdrPreset state;
     const auto current = [&] {
         auto result = state;
@@ -4420,7 +4427,7 @@ bool runHdrToning(QWidget* parent, Session* session)
         restoring = true;
         state = preset;
         const auto& t = state.tone;
-        method->setCurrentIndex(static_cast<int>(t.method));
+        method->setCurrentIndex(method->findData(static_cast<int>(t.method)));
         displayPair();
         radius->setValue(t.radius);
         strength->setValue(t.strength);
@@ -4437,9 +4444,9 @@ bool runHdrToning(QWidget* parent, Session* session)
         restoring = false;
         dlg.changed();
     };
-    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, [&](int index) {
+    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, [&] {
         if (restoring) return;
-        state.tone.method = static_cast<Method>(index);
+        state.tone.method = static_cast<Method>(method->currentData().toInt());
         restoring = true;
         displayPair();
         restoring = false;
