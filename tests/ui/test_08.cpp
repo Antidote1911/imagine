@@ -1073,6 +1073,11 @@ private slots:
         panel.show();
         QVERIFY(QTest::qWaitForWindowExposed(&panel));
         panel.setFontFamily(QStringLiteral("DejaVu Sans"), QStringLiteral("Book"));
+        // Par identifiant au départ ; par Unicode, les glyphes sans caractère viennent à la fin (PhotoCraft #30300)
+        QMenu menu;
+        panel.fillMenu(menu);
+        QVERIFY(menu.actions().at(0)->isChecked() && !menu.actions().at(1)->isChecked());
+        menu.actions().at(1)->trigger();
         auto* model = panel.grid()->model();
         quint32 previous = 0;
         QModelIndex bare, em;

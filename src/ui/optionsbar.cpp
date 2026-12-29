@@ -3936,6 +3936,7 @@ QWidget* OptionsBar::transformPage()
     }));
     const auto scale = [this](bool horizontal) {
         return [this, horizontal](TransformState& t, double v) {
+            if (t.contentAware && v == 0) return; // la dernière taille valable reste (PhotoCraft #30923)
             const double side = horizontal ? t.box.width() : t.box.height();
             double s = transformSizeUnit_ == 6 ? v / 100 : side > 0 ? v / side : 1; // une longueur est en pixels
             if (std::fabs(s) < 1e-3) s = s < 0 ? -1e-3 : 1e-3;
@@ -5699,6 +5700,7 @@ QWidget* OptionsBar::adjustmentBrushPage()
         const QVariant entry = adjBrushKind_->currentData();
         if (!entry.isValid()) return;
         tools_->adjustmentBrush.entry = entry.toInt();
+        if (documentTarget_) followAdjustmentLayer(*tools_, documentTarget_->doc().activeLayer(), documentTarget_->doc().color.format);
         emit changed();
     });
     const char* icons[2] = {"minus", "plus"};
@@ -5714,6 +5716,12 @@ QWidget* OptionsBar::adjustmentBrushPage()
         connect(b, &QToolButton::toggled, this, [this, i](bool on) {
             if (syncing_ || !on) return;
             auto& ab = tools_->adjustmentBrush;
+            // Sans masque à reprendre, Soustraire ne fait rien (PhotoCraft #31618)
+            if (i == 0 && documentTarget_ && !adjustmentBrushInto(*tools_, documentTarget_->doc().activeLayer(), documentTarget_->doc().color.format)) {
+                const QScopedValueRollback<bool> quiet(syncing_, true);
+                adjBrushOps_[1]->setChecked(true);
+                return;
+            }
             ab.subtract = i == 0;
             ab.ownColor = false;
             // Les couleurs du trait suivent tout de suite, comme Photoshop

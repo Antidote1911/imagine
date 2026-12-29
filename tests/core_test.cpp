@@ -8686,6 +8686,18 @@ static void testToneBuildUp()
         CHECK(same(ends(depth, RetouchKind::Dodge, {.75f, .4f, 0, 1}, 16, .5f), ends(depth, RetouchKind::Dodge, {.75f, .4f, 0, 1}, 0, 1)));
     const auto hot = ends(SampleType::F32, RetouchKind::Burn, {1, .5f, .2f, 1}, 0, 1);
     CHECK(hot[0] < .99f && same(ends(SampleType::F32, RetouchKind::Burn, {1, .5f, .2f, 1}, 16, .5f), hot));
+    // Un tampon de Densité − sans Protéger les tons, à deux niveaux des mesures (PhotoCraft #12679)
+    const float inputs[12] = {0, 32, 64, 96, 128, 160, 192, 224, 255, 220, 170, 140};
+    const struct { ToneRange range; float e; float out[12]; } measured[] = {
+        {ToneRange::Shadows, .5f, {25, 54, 83, 112, 141, 169, 198, 227, 255, 224, 178, 151}},
+        {ToneRange::Shadows, 1, {50, 76, 102, 127, 153, 179, 205, 230, 255, 227, 187, 163}},
+        {ToneRange::Midtones, .5f, {0, 43, 77, 108, 138, 168, 198, 227, 255, 223, 177, 150}},
+        {ToneRange::Midtones, 1, {0, 54, 89, 120, 149, 176, 203, 230, 255, 227, 185, 159}},
+        {ToneRange::Highlights, .5f, {0, 35, 70, 106, 141, 177, 212, 248, 255, 243, 188, 155}},
+        {ToneRange::Highlights, 1, {0, 39, 79, 119, 159, 199, 238, 255, 255, 255, 211, 174}},
+    };
+    for (const auto& m : measured)
+        for (int i = 0; i < 12; ++i) CHECK(std::abs(dodgeCurve(inputs[i] / 255, m.e, m.range) * 255 - m.out[i]) <= 2);
     const auto endless = ends(SampleType::F32, RetouchKind::Dodge, {std::numeric_limits<float>::infinity(), 0, .3f, 1}, 1, .5f);
     CHECK(endless[1] == 0 && endless[2] > .3f && endless[2] < 1); // une couche infinie laisse les autres s'éclaircir
     // Une sélection à moitié dose le résultat, au lieu de laisser les tampons remplir la place
@@ -21427,6 +21439,21 @@ static void testRenderArt()
         art::FlameSpec f;
         f.type = static_cast<art::FlameType>(t);
         CHECK(!art::flame(f, path).empty());
+    }
+    // Le long du tracé, une longue flamme suit le virage au lieu de filer tout droit, et une boucle ne redouble pas son départ
+    // (PhotoCraft #30290)
+    {
+        art::FlameSpec f;
+        f.type = art::FlameType::MultipleAlongPath;
+        f.length = 200, f.width = 10, f.interval = 1000, f.turbulent = f.jag = 0;
+        Layer bent;
+        const Rect box = art::composite(bent, art::flame(f, {{{100, 60}, {200, 60}, {200, 160}}}), canvas, nullptr);
+        CHECK(!box.empty() && box.x + box.w < 240 && box.y + box.h > 120);
+        f.length = 20, f.interval = 100, f.adjustIntervalForLoops = false;
+        const std::vector<std::pair<float, float>> square{{100, 60}, {200, 60}, {200, 160}, {100, 160}, {100, 60}};
+        const size_t loop = art::flame(f, {square}).size();
+        f.interval = 1000;
+        CHECK(loop == 4 * art::flame(f, {square}).size());
     }
     // Un arbre posé sur un calque : des pixels opaques près du pied
     Layer tl;

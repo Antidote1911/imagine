@@ -12117,12 +12117,25 @@ bool Session::nameFollowsText(const img::Layer& l) const
     if (!l.text) return false;
     if (const auto it = typedNames_.find(l.uid); it != typedNames_.end() && it->second == l.name) return false;
     if (l.text->namedByText(l.name)) return true;
+    // Sans texte, « Calque N » vient de nameEmptiedText
+    static const QRegularExpression numbered(QLatin1Char('^') + QRegularExpression::escape(tr("Calque %1")).replace(QRegularExpression::escape(QStringLiteral("%1")), QStringLiteral("\\d+")) + QLatin1Char('$'));
+    if (l.text->text.empty() && numbered.match(QString::fromStdString(l.name)).hasMatch()) return true;
     // « Titre copie » et « Titre copie 2 » viennent aussi du texte (PhotoCraft #9023)
     static const QRegularExpression number(QStringLiteral(" \\d+$"));
     QString root = QString::fromStdString(l.name);
     const QString copy = QLatin1Char(' ') + tr("copie");
     if (!root.endsWith(copy)) root.remove(number);
     return root.endsWith(copy) && l.text->namedByText(root.chopped(copy.size()).toStdString());
+}
+
+// Gardé vide, le calque dont le nom suivait le texte prend le prochain « Calque N » (PhotoCraft #33088)
+void Session::nameEmptiedText(int i)
+{
+    if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).text || !doc_.layer(i).text->text.empty()) return;
+    img::Layer& l = doc_.layer(i);
+    if (l.name != l.text->layerName() || !nameFollowsText(l)) return;
+    l.name = tr("Calque %1").arg(++layerCounter_).toStdString();
+    emit layersChanged();
 }
 
 void Session::setLayerText(int i, const img::TextContent& t)

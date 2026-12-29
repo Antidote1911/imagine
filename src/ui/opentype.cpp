@@ -237,12 +237,19 @@ std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool
         if (!shown(u)) continue;
         const auto id = hb_map_get(glyphs.get(), u);
         if (!id || (u != ' ' && QChar::isSpace(u) && (id >= listed.size() || listed[id] != u))) continue;
+        const size_t first = out.size();
         out.push_back({u});
         alternates.read(u, id, out);
+        for (size_t i = first; i < out.size(); ++i) out[i].base = id;
     }
     for (uint32_t id = 1; id < listed.size(); ++id)
         if (!listed[id]) out.push_back({.unencoded = id});
     return out;
+}
+
+void sortByGlyphId(std::vector<FontGlyph>& glyphs)
+{
+    std::ranges::stable_sort(glyphs, {}, [](const FontGlyph& g) { return g.unencoded ? g.unencoded : g.base; });
 }
 
 std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch)

@@ -118,7 +118,9 @@ int adjustmentBrushEntryIn(int entry, const img::PixelFormat& f);
 // Un calque de réglage de la liste devenu actif y choisit son réglage, une fois par calque (règle de PhotoCraft) ;
 // rend vrai si l'entrée a changé
 struct ToolState;
-bool followAdjustmentLayer(ToolState& tools, const img::Layer* active);
+bool followAdjustmentLayer(ToolState& tools, const img::Layer* active, const img::PixelFormat& format);
+// Un trait peint-il dans le masque du calque actif ? Sinon, il crée son propre calque
+bool adjustmentBrushInto(const ToolState& tools, const img::Layer* active, const img::PixelFormat& format);
 // La couleur de premier plan a changé (X, D, nuancier…) pendant le Pinceau de réglage
 void adjustmentBrushColor(ToolState& tools, const img::Layer* active);
 QString toolName(Tool tool);

@@ -389,6 +389,7 @@ void CanvasWidget::startText(img::TextContent t, int layer, bool isNew, int care
     e.isNew = isNew;
     e.mask = ToolState::typeMaskTool(tools_->tool);
     e.s = QString::fromStdString(t.text);
+    e.had = !isNew && !e.s.isEmpty();
     e.t = std::move(t);
     e.t.tabs = img::TextContent::TabStop::at(session_->doc().resolution);
     e.caret = e.anchor = std::clamp(caret, 0, static_cast<int>(e.s.size()));
@@ -445,7 +446,7 @@ bool CanvasWidget::textPress(QPointF pos, Qt::KeyboardModifiers mods)
             return true;
         }
         if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)) && textFramePress(pos, false)) return true;
-        commitText(); // un clic ailleurs valide le texte, comme dans Photoshop
+        if (!dropEmptiedText()) commitText(); // un clic ailleurs valide le texte, comme dans Photoshop
         if (tools_->tool != Tool::Type || !(mods & Qt::ShiftModifier)) return true;
         textAfterCommit_ = true; // Maj + clic : un nouveau texte au relâchement
         textStart_ = textEnd_ = d;
@@ -1146,7 +1147,10 @@ void CanvasWidget::commitText(bool byUser)
         // rien à valider
     } else if (e.t.lists.empty() && (e.isNew ? e.s.trimmed().isEmpty() : e.s.isEmpty())) {
         if (e.isNew) session_->cancelText(); // rien de tapé : pas de calque
-        else session_->commitText(tr("Modifier le calque de texte"));
+        else {
+            if (e.had) session_->nameEmptiedText(e.layer);
+            session_->commitText(tr("Modifier le calque de texte"));
+        }
     } else if (e.isNew && session_->textBecomesPixels(e.t)) {
         img::TextContent t = *session_->doc().layer(e.layer).text;
         recordText(e.layer, true); // l'action garde le texte et sa place, avant que les lettres deviennent des pixels
@@ -1176,6 +1180,14 @@ void CanvasWidget::recordText(int layer, bool isNew) const
     l.name = d.layer(layer).name;
     l.text = d.layer(layer).text;
     recorder::add({.kind = recorder::Kind::AddText, .v = {t.m[4] * 100 / d.width(), t.m[5] * 100 / d.height(), double(!isNew)}, .text = img::base64Encode(img::encodeDocument(own))});
+}
+
+// Échap et un clic ailleurs quittent un calque de texte vidé en lui rendant son texte (PhotoCraft #33088)
+bool CanvasWidget::dropEmptiedText()
+{
+    if (!text_ || text_->mask || text_->isNew || !text_->had || !text_->s.isEmpty()) return false;
+    cancelText();
+    return true;
 }
 
 void CanvasWidget::cancelText()
@@ -1865,6 +1877,7 @@ bool CanvasWidget::textKey(QKeyEvent* e)
     }
     switch (e->key()) {
     case Qt::Key_Escape: // Ctrl + . annule toujours
+        if (dropEmptiedText()) return true;
         if (text_->mask || tools_->textPrefs.escCommits) commitText();
         else cancelText();
         return true;

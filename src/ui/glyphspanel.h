@@ -13,6 +13,7 @@ class QComboBox;
 class QFontComboBox;
 class QListView;
 class QListWidget;
+class QMenu;
 class QSlider;
 
 // D'où vient un glyphe choisi : la variante et la police du panneau, que le glyphe apporte quand le texte en a une autre
@@ -54,6 +55,7 @@ public:
     QFontComboBox* family() const { return family_; }
     QComboBox* style() const { return style_; }
     void addRecent(const QString& ch, const GlyphSource& source);
+    void fillMenu(QMenu& menu); // tri de la grille, récents à effacer (PhotoCraft #30300)
 
 signals:
     void glyphChosen(const QString& ch, const GlyphSource& source);
@@ -68,6 +70,7 @@ private:
     void resizeCells();
     void fillRecent(); // les récents seuls (la grille garde ses cases pendant un double-clic)
     void fillStyles();
+    void setUnicodeOrder(bool on);
     QFont cellFont(const QString& family, const QString& style) const;
     QFont cellFont() const;
 
@@ -78,6 +81,7 @@ private:
     QListWidget* recent_ = nullptr;
     QString selected_;
     bool stale_ = true;
+    bool unicodeOrder_ = false; // sinon par identifiant de glyphe
     bool editing_ = false, held_ = false;
     QSlider* zoom_ = nullptr;
     QStringList recentList_;

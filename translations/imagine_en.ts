@@ -8350,6 +8350,18 @@ or drop a file in the window.</translation>
 <context>
     <name>GlyphsPanel</name>
     <message>
+        <source>Trier les glyphes par GID/CID</source>
+        <translation>Sort Glyphs by GID/CID</translation>
+    </message>
+    <message>
+        <source>Trier les glyphes par Unicode</source>
+        <translation>Sort Glyphs by Unicode</translation>
+    </message>
+    <message>
+        <source>Effacer les glyphes récents</source>
+        <translation>Clear Recent Glyphs</translation>
+    </message>
+    <message>
         <source>Glyphes récemment utilisés</source>
         <translation>Recently Used Glyphs</translation>
     </message>

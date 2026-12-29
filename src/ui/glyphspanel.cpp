@@ -3,6 +3,7 @@
 #include "icons.h"
 #include "textrender.h"
 
+#include <QActionGroup>
 #include <QComboBox>
 #include <QFontComboBox>
 #include <QFontDatabase>
@@ -11,6 +12,7 @@
 #include <QLabel>
 #include <QListView>
 #include <QListWidget>
+#include <QMenu>
 #include <QPainter>
 #include <QRawFont>
 #include <QSettings>
@@ -360,6 +362,31 @@ void GlyphsPanel::addRecent(const QString& ch, const GlyphSource& source)
     fillRecent();
 }
 
+void GlyphsPanel::setUnicodeOrder(bool on)
+{
+    if (unicodeOrder_ == on) return;
+    unicodeOrder_ = on;
+    fill();
+}
+
+void GlyphsPanel::fillMenu(QMenu& menu)
+{
+    auto* order = new QActionGroup(&menu);
+    for (const bool unicode : {false, true}) {
+        QAction* a = menu.addAction(unicode ? tr("Trier les glyphes par Unicode") : tr("Trier les glyphes par GID/CID"), this,
+                                    [this, unicode] { setUnicodeOrder(unicode); });
+        a->setCheckable(true);
+        a->setChecked(unicodeOrder_ == unicode);
+        order->addAction(a);
+    }
+    menu.addSeparator();
+    menu.addAction(tr("Effacer les glyphes récents"), this, [this] {
+        recentList_.clear();
+        QSettings().remove(QStringLiteral("glyphs/recent"));
+        fillRecent();
+    })->setEnabled(!recentList_.isEmpty());
+}
+
 void GlyphsPanel::fillRecent()
 {
     // Un double-clic sur un récent : la liste est refaite après la fin du signal
@@ -402,5 +429,6 @@ void GlyphsPanel::fill()
         glyphs = characterAlternates(raw, u.front());
         glyphs.insert(glyphs.begin(), FontGlyph{u.front()});
     }
+    if (category != kForSelection && !unicodeOrder_) sortByGlyphId(glyphs);
     model_->setGlyphs(std::move(glyphs), font);
 }

@@ -212,17 +212,30 @@ int adjustmentBrushEntryIn(int entry, const img::PixelFormat& f)
     return entry;
 }
 
-bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
+bool followAdjustmentLayer(ToolState& tools, const img::Layer* active, const img::PixelFormat& format)
 {
     const uint64_t uid = active ? active->uid : 0;
     auto& ab = tools.adjustmentBrush;
-    if (ab.followed == uid) return false;
-    ab.followed = uid;
-    if (!active || !active->adjustment) return false;
-    const int entry = adjustmentBrushEntryOf(active->adjustment->kind);
-    if (entry < 0 || entry == ab.entry) return false;
-    ab.entry = entry;
-    return true;
+    bool changed = false;
+    if (ab.followed != uid) {
+        ab.followed = uid;
+        const int entry = active && active->adjustment ? adjustmentBrushEntryOf(active->adjustment->kind) : -1;
+        changed = entry >= 0 && entry != ab.entry;
+        if (changed) ab.entry = entry;
+    }
+    // Soustraire ne vaut que sur le masque d'un calque de réglage : un trait qui en crée un ajoute (PhotoCraft #31618)
+    if (ab.subtract && !adjustmentBrushInto(tools, active, format)) {
+        ab.subtract = false;
+        changed = true;
+    }
+    return changed;
+}
+
+bool adjustmentBrushInto(const ToolState& tools, const img::Layer* active, const img::PixelFormat& format)
+{
+    const int used = adjustmentBrushEntryIn(tools.adjustmentBrush.entry, format);
+    return used >= 0 && used < static_cast<int>(adjustmentBrushEntries().size()) && adjustmentBrushEntries()[static_cast<size_t>(used)].kind &&
+           adjustmentBrushPaints(adjustmentBrushEntries()[static_cast<size_t>(used)], active) && !active->mask->dynamic;
 }
 
 void ToolState::takeStampPattern(const std::string& key)

@@ -373,6 +373,27 @@ void drawFlame(std::vector<Prim>& out, const Spine& spine, float width, const Fl
     }
 }
 
+// Le tronçon du tracé long de l depuis l'abscisse s, avec les sommets qu'il croise. Un tracé ouvert s'arrête à son bout ; une boucle
+// continue après son départ, 64 tours et 4096 sommets au plus
+Spine pathSection(const Spine& spine, float s, float l, bool closed)
+{
+    constexpr size_t kMost = 4096;
+    const float total = spine.len(), end = s + l;
+    std::vector<Pt> pts{spine.at(s).first};
+    for (int lap = 0;;) {
+        const float base = static_cast<float>(lap) * total, from = lap == 0 ? s : 0, to = std::min(end - base, total);
+        const auto first = std::ranges::upper_bound(spine.cum, from) - spine.cum.begin(), last = std::ranges::lower_bound(spine.cum, to) - spine.cum.begin();
+        const size_t inner = last > first ? static_cast<size_t>(last - first) : 0, room = lap == 0 ? std::numeric_limits<size_t>::max() : kMost - std::min(kMost, pts.size());
+        const size_t taken = inner < room ? inner : room; // au-delà, il finit au dernier sommet gardé
+        pts.insert(pts.end(), spine.pts.begin() + first, spine.pts.begin() + first + static_cast<std::ptrdiff_t>(taken));
+        if (inner >= room) break;
+        pts.push_back(spine.at(to).first);
+        ++lap;
+        if (!closed || end - base <= total || lap >= 64 || pts.size() >= kMost) break;
+    }
+    return Spine(std::move(pts));
+}
+
 // Flamme de bougie : une goutte lisse qui s'effile le long du tracé, sans tenir compte de la longueur (PhotoCraft #30297)
 void drawCandle(std::vector<Prim>& out, const Spine& path, float width, const FlameSpec& spec, Rng& rng)
 {
@@ -922,19 +943,25 @@ std::vector<Prim> flame(const FlameSpec& spec, const Polylines& paths)
                 count = std::isfinite(c) && c >= 0 ? std::min<size_t>(static_cast<size_t>(c) + 1, 2048) : 1;
             }
             const float step = spec.adjustIntervalForLoops && closed ? total / static_cast<float>(count) : interval;
+            // Une boucle répète exactement son premier point : la flamme qui suit le tracé y continue
+            const bool wraps = path.size() > 2 && path.front() == path.back(), follows = spec.type == FlameType::MultipleAlongPath && total >= 1;
             for (size_t k = 0; k < count; ++k) {
                 if (out.size() >= 65536) break;
                 const float s = static_cast<float>(k) * step;
+                if (wraps && follows && k > 0 && total - s < 0.5f * std::min(step, 1.0f)) continue; // le départ, une seconde fois
                 const auto [p, d] = spine.at(s);
+                const float l = pickLen(spec.type == FlameType::MultipleVariousLength ? 0.7f : 0.0f);
+                if (follows) { // elle suit les virages au lieu de filer tout droit (PhotoCraft #30290)
+                    drawFlame(out, pathSection(spine, s, l, wraps), width, spec, rng);
+                    continue;
+                }
                 Pt dir;
-                if (spec.type == FlameType::MultiplePathDirections) dir = d;
-                else if (spec.type == FlameType::MultipleOneDirection) {
+                if (spec.type == FlameType::MultipleOneDirection) {
                     const float a = spec.angle * kPi / 180;
                     dir = {std::sin(a), -std::cos(a)};
                 } else {
                     dir = {d.second, -d.first}; // à gauche de la direction du tracé (vers le haut pour un tracé de gauche à droite)
                 }
-                const float l = pickLen(spec.type == FlameType::MultipleVariousLength ? 0.7f : 0.0f);
                 const Spine fl({p, {p.first + dir.first * l, p.second + dir.second * l}});
                 drawFlame(out, fl, width, spec, rng);
             }

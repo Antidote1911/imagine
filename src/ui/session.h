@@ -1137,6 +1137,7 @@ public:
     void setLayerText(int i, const img::TextContent& t);
     // Première validation : le nom provisoire « Calque N » laisse la place à celui du texte
     void nameText(int i, const QString& provisional);
+    void nameEmptiedText(int i);
     void commitText(const QString& label);
     void cancelText();
     // Redessine les calques de texte d'après leur texte (après un changement de géométrie)

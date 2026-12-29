@@ -1,0 +1,174 @@
+#include "common.h"
+
+// Nouveautés de PhotoCraft de la nuit du 28 au 29 décembre 2026 : Maj + clic du Pinceau, texte vidé, Pinceau de réglage, Glyphes
+class UiTest422Nouveautes : public UiTests {
+    Q_OBJECT
+
+private slots:
+    // Maj + clic sur un calque créé après le dernier trait : un seul tampon, pas de ligne (#32202)
+    void brushLineStopsAtNewLayer()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::Brush);
+        w.tools().foreground = Qt::black;
+        w.tools().brush = {.size = 10, .hardness = 1};
+        const auto click = [&](double x, Qt::KeyboardModifiers mods) { QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({x, 50.5}).toPoint()); };
+        const auto alpha = [&](int x) { return int(s->doc().activeLayer()->pixelAt(x, 50).a); };
+        s->newLayer();
+        click(30.5, {});
+        click(90.5, Qt::ShiftModifier);
+        QCOMPARE(alpha(60), 255);
+        s->newLayer();
+        click(150.5, Qt::ShiftModifier);
+        QVERIFY(alpha(150) == 255 && alpha(120) == 0);
+        click(180.5, Qt::ShiftModifier); // ce tampon commence une nouvelle ligne
+        QCOMPARE(alpha(165), 255);
+        s->setUnsaved(false);
+    }
+
+    // Texte vidé : Échap et un clic ailleurs rendent le texte, Ctrl + Entrée garde le calque vide sous le nom « Calque N » (#33088)
+    void emptiedText()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto escape = qScopeGuard([&, was = w.tools().textPrefs.escCommits] { w.tools().textPrefs.escCommits = was; });
+        w.tools().textPrefs.escCommits = true;
+        img::TextContent t;
+        t.text = "Titre";
+        t.size = 30;
+        t.m = {1, 0, 0, 1, 20, 60};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        QCOMPARE(s->doc().layer(layer).name, std::string("Titre"));
+        w.setTool(Tool::Type);
+        const int step = s->history().index();
+        const auto empty = [&] {
+            QVERIFY(canvas->editTextLayer(layer));
+            canvas->setTextSelection(0, 5);
+            QTest::keyClick(canvas, Qt::Key_Delete);
+            QVERIFY(canvas->editedText().isEmpty());
+        };
+        empty();
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->isEditingText());
+        QCOMPARE(s->doc().layer(layer).text->text, std::string("Titre"));
+        empty();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({300, 250}).toPoint());
+        QVERIFY(!canvas->isEditingText());
+        QCOMPARE(s->doc().layer(layer).text->text, std::string("Titre"));
+        QCOMPARE(s->history().index(), step);
+        empty();
+        QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(!canvas->isEditingText());
+        QVERIFY(s->doc().layer(layer).text->text.empty());
+        QVERIFY2(QString::fromStdString(s->doc().layer(layer).name).startsWith(QStringLiteral("Calque ")), s->doc().layer(layer).name.c_str());
+        // Retapé, le calque reprend le nom de son texte
+        QVERIFY(canvas->editTextLayer(layer));
+        QTest::keyClicks(canvas, QStringLiteral("Suite"));
+        QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(s->doc().layer(layer).name, std::string("Suite"));
+        s->setUnsaved(false);
+    }
+
+    // Soustraire sans masque de réglage à reprendre : le bouton reste sur Ajouter (#31618)
+    void subtractNeedsMask()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        w.setTool(Tool::AdjustmentBrush);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* subtract = bar->findChild<QToolButton*>("adjustmentBrushSubtract");
+        auto* add = bar->findChild<QToolButton*>("adjustmentBrushAdd");
+        QVERIFY(subtract && add && add->isChecked());
+        subtract->click();
+        QVERIFY(add->isChecked() && !subtract->isChecked() && !w.tools().adjustmentBrush.subtract);
+        w.tools().adjustmentBrush.brush = {.size = 10, .hardness = 1};
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({20.5, 20.5}).toPoint());
+        QCOMPARE(s->doc().layerCount(), 2);
+        subtract->click();
+        QVERIFY(subtract->isChecked() && w.tools().adjustmentBrush.subtract);
+        s->setActiveLayer(0);
+        QTRY_VERIFY(add->isChecked() && !w.tools().adjustmentBrush.subtract);
+        s->setUnsaved(false);
+    }
+
+    // Échelle basée sur le contenu : une largeur ou une hauteur nulle est ignorée (#30923)
+    void contentAwareZeroSize()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        Session* s = canvas->session();
+        const int layer = s->newLayer();
+        s->doc().layer(layer).pixels.fillRect({20, 20, 40, 30}, {200, 60, 160, 255});
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Bande"));
+        QTRY_VERIFY(w.command(QStringLiteral("edit.contentAwareScale"))->isEnabled());
+        w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+        QVERIFY(canvas->isTransforming());
+        const TransformState& t = w.tools().transform;
+        const double x = t.scaleX, y = t.scaleY;
+        w.findChild<QDoubleSpinBox*>(QStringLiteral("transformWidth"))->setValue(0);
+        w.findChild<QDoubleSpinBox*>(QStringLiteral("transformHeight"))->setValue(0);
+        QVERIFY(t.contentAware && t.scaleX == x && t.scaleY == y);
+        canvas->cancelTransform();
+        s->setUnsaved(false);
+    }
+
+    // Menu du panneau Glyphes : tri par identifiant ou par Unicode, récents à effacer (#30300)
+    void glyphsMenu()
+    {
+        QSettings().remove(QStringLiteral("glyphs/recent"));
+        GlyphsPanel panel;
+        panel.resize(500, 400);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        panel.setFontFamily(QStringLiteral("DejaVu Sans"), QStringLiteral("Book"));
+        const auto* model = qobject_cast<const GlyphsModel*>(panel.grid()->model());
+        const auto key = [](const FontGlyph& g) { return g.unencoded ? g.unencoded : g.base; };
+        QVERIFY(model && model->glyphs().size() > 500);
+        QVERIFY(std::ranges::is_sorted(model->glyphs(), {}, key));
+        const auto pick = [&](const QString& name, bool enabled = true) {
+            QMenu menu;
+            panel.fillMenu(menu);
+            for (QAction* a : menu.actions())
+                if (a->text() == name && a->isEnabled() == enabled) {
+                    a->trigger();
+                    return true;
+                }
+            return false;
+        };
+        QVERIFY(pick(QStringLiteral("Trier les glyphes par Unicode")));
+        const auto bare = std::ranges::find_if(model->glyphs(), [](const FontGlyph& g) { return g.unencoded != 0; });
+        QVERIFY(std::ranges::is_sorted(model->glyphs().begin(), bare, {}, &FontGlyph::ch));
+        QVERIFY(std::all_of(bare, model->glyphs().end(), [](const FontGlyph& g) { return g.unencoded != 0; }));
+        QVERIFY(pick(QStringLiteral("Trier les glyphes par GID/CID")));
+        QVERIFY(std::ranges::is_sorted(model->glyphs(), {}, key));
+        const QString clear = QStringLiteral("Effacer les glyphes récents");
+        QVERIFY(pick(clear, false));
+        panel.addRecent(QStringLiteral("a"), {});
+        QTRY_COMPARE(panel.recent()->count(), 1);
+        QVERIFY(pick(clear));
+        QTRY_COMPARE(panel.recent()->count(), 0);
+        QVERIFY(!QSettings().contains(QStringLiteral("glyphs/recent")));
+    }
+};
+static const UiTestsIn<UiTest422Nouveautes> registered;
+#include "test_422_nouveautes.moc"

@@ -406,6 +406,20 @@ static float burnCurve(float v, float e, ToneRange range)
     return v;
 }
 
+float dodgeCurve(float v, float e, ToneRange range)
+{
+    v = std::max(v, 0.0f);
+    if (v >= 1) return v;
+    const float d = 0.392f * std::clamp(e, 0.0f, 1.0f);
+    float out = v;
+    switch (range) {
+    case ToneRange::Shadows: out = v + d / 2 * (1 - v); break; // la seule qui éclaircit le noir
+    case ToneRange::Midtones: out = v + 0.612f * d * std::pow(v, 0.42f) * std::pow(1 - v, 1.12f); break;
+    case ToneRange::Highlights: out = v / (1 - d / 2); break;
+    }
+    return std::min(out, 1.0f);
+}
+
 void retouch::boundHeldDodge(float now[3], const float start[3])
 {
     float full[3] = {start[0], start[1], start[2]};
@@ -415,16 +429,14 @@ void retouch::boundHeldDodge(float now[3], const float start[3])
 
 std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn)
 {
-    const auto at = [e](float measured) { return std::abs(e - measured) < 1e-4f; };
     v = std::clamp(v, 0.0f, 1.0f);
     float out;
     if (burn && range == ToneRange::Midtones) out = v - e * v * (1 - v);
     else if (burn && range == ToneRange::Shadows) out = 1 - (1 - v) / (1 - e / 2);
     else if (burn) return std::nullopt;
-    else if (range == ToneRange::Shadows && (at(0.5f) || at(1))) out = v + e / 2 * (1 - v);
-    else if (range == ToneRange::Midtones && at(0.5f)) out = v + 0.298f * std::pow(v, 0.4f) * std::pow(1 - v, 1.09f);
-    else if (range == ToneRange::Highlights && at(0.5f)) out = v / (1 - e / 2);
-    else return std::nullopt;
+    else if (range == ToneRange::Shadows) out = v + e / 2 * (1 - v);
+    else if (range == ToneRange::Midtones) out = v + 0.596f * e * std::pow(v, 0.4f) * std::pow(1 - v, 1.09f);
+    else out = v / (1 - e / 2);
     return std::clamp(out, 0.0f, 1.0f);
 }
 
@@ -901,6 +913,8 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         const auto curve = [&](float* t, float e, bool swap) {
             if (swap)
                 for (int c = 0; c < 3; ++c) t[c] = altSwapToneCurve(t[c], e, s_.range, burn).value_or(t[c]);
+            else if (!burn && !s_.protectTones && !s_.singleChannel)
+                for (int c = 0; c < 3; ++c) t[c] = dodgeCurve(t[c], e, s_.range);
             else dodgeBurn(t, e, s_.range, burn, s_.protectTones, byLuma);
         };
         const auto toned = [&](float* t) {

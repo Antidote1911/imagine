@@ -417,7 +417,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         syncTextOptions();
         syncShapeOptions();
         // Pinceau de réglage : la liste suit le calque de réglage devenu actif
-        if (tools_.tool == Tool::AdjustmentBrush && followAdjustmentLayer(tools_, canvas->session()->doc().activeLayer())) optionsBar_->refresh();
+        if (tools_.tool == Tool::AdjustmentBrush && followAdjustmentLayer(tools_, canvas->session()->doc().activeLayer(), canvas->session()->doc().color.format)) optionsBar_->refresh();
     });
     connect(canvas, &CanvasWidget::layerOpacityTyped, layersPanel_, &LayersPanel::typeOpacity);
     connect(canvas, &CanvasWidget::toolColorsChanged, this, &MainWindow::colorsChanged);

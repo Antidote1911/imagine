@@ -75,9 +75,12 @@ float toneCurve(float v, float e, ToneRange range, bool burn);
 // Sans « Protéger les tons », Densité + suit ses propres courbes, couche par couche (PhotoCraft #12659)
 // Avec, l'une et l'autre suivent les leurs en RVB 8 et 16 bits, et la teinte reste (PhotoCraft #12663, #12680) ; byLuma :
 // ailleurs, où ce n'est pas mesuré, la luminance bouge
+// Un tampon de Densité − sans « Protéger les tons », en RVB 8 bits seulement : les mesures à 50 et 100 % d'exposition, à deux
+// niveaux près (PhotoCraft #12679)
+float dodgeCurve(float v, float e, ToneRange range);
 void dodgeBurn(float c[3], float e, ToneRange range, bool burn, bool protectTones, bool byLuma = false);
-// Densité − ou + obtenue par Alt depuis l'autre outil, sans « Protéger les tons », en RVB 8 bits (PhotoCraft #12676) : rien pour
-// une gamme ou une exposition non mesurée, qui garde la courbe de l'outil
+// Densité − ou + obtenue par Alt depuis l'autre outil, sans « Protéger les tons », en RVB 8 bits (PhotoCraft #12676, #12679) : rien pour
+// une gamme non mesurée, qui garde la courbe de l'outil
 std::optional<float> altSwapToneCurve(float v, float e, ToneRange range, bool burn);
 void spongeRgb(float c[3], float coverage, float spacing, bool saturate, bool vibrance);
 float singleChannelMidtones(float v, bool burn);

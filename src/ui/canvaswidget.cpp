@@ -2485,6 +2485,8 @@ bool CanvasWidget::strokeContinues() const { return lineStart().has_value(); }
 std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
 {
     if (!strokeEnd_ || strokeBreaks_ != tools_->lineBreaks) return std::nullopt;
+    // Sur un calque ajouté depuis le dernier trait, le Pinceau pose un seul tampon (PhotoCraft #32202)
+    if (const img::Layer* active = session_->doc().activeLayer(); active && tools_->tool == Tool::Brush && active->uid > strokeLayers_) return std::nullopt;
     const img::History& h = session_->history();
     if (strokeStepsBack_ == h.stepsBack()) return strokeEnd_;
     if (tools_->tool == Tool::Pencil || tools_->tool == Tool::Eraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge ||
@@ -4862,7 +4864,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                             "l'image en mode RVB ou dans un autre mode pris en charge avant de l'utiliser."));
             return;
         }
-        if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
+        if (followAdjustmentLayer(*tools_, session_->doc().activeLayer(), session_->doc().color.format)) emit toolOptionsChanged();
         if (const auto& entries = adjustmentBrushEntries(); tools_->adjustmentBrush.entry >= 0 && tools_->adjustmentBrush.entry < static_cast<int>(entries.size()) &&
                                                             adjustmentBrushUnavailable(entries[static_cast<size_t>(tools_->adjustmentBrush.entry)], session_->doc().color.format)) {
             emit refused(tr("Impossible de terminer votre requête, car le type de réglage sélectionné pour l'outil n'est pas disponible dans le mode d'image actuel."));
@@ -5551,6 +5553,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         return;
     }
     strokeEnd_ = StrokePoint{docPos, pressure, pose_.tiltX, pose_.tiltY};
+    strokeLayers_ = img::newLayerUid();
     strokeStepsBack_ = session_->history().stepsBack();
     strokeBreaks_ = tools_->lineBreaks;
     if (tools_->retouching() && !eraserTip) {
@@ -5813,7 +5816,7 @@ QString numberedLayerName(const img::Document& doc, const QString& base)
 bool CanvasWidget::adjustmentBrushPrepare()
 {
     auto& ab = tools_->adjustmentBrush;
-    if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
+    if (followAdjustmentLayer(*tools_, session_->doc().activeLayer(), session_->doc().color.format)) emit toolOptionsChanged();
     const auto& entries = adjustmentBrushEntries();
     // Un choix grisé dans ce mode reste le choix : le trait prend la première entrée proposée (PhotoCraft, offered_kind)
     const int used = adjustmentBrushEntryIn(ab.entry, session_->doc().color.format);
@@ -5875,7 +5878,7 @@ bool CanvasWidget::addAdjustmentBrushLayer(int entry)
 void CanvasWidget::finishAdjustObject()
 {
     auto& ab = tools_->adjustmentBrush;
-    if (followAdjustmentLayer(*tools_, session_->doc().activeLayer())) emit toolOptionsChanged();
+    if (followAdjustmentLayer(*tools_, session_->doc().activeLayer(), session_->doc().color.format)) emit toolOptionsChanged();
     const auto& entries = adjustmentBrushEntries();
     const int used = adjustmentBrushEntryIn(ab.entry, session_->doc().color.format);
     if (used < 0 || used >= static_cast<int>(entries.size()) || !entries[static_cast<size_t>(used)].kind) return;

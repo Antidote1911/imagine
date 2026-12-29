@@ -7370,8 +7370,9 @@ private slots:
         QTest::keyClick(&w, Qt::Key_X);
         QCOMPARE(w.tools().foreground, black);
         QVERIFY(w.tools().adjustmentBrush.subtract);
-        // Un autre calque fait par Soustraire commence bien en noir, et le mode reste
+        // Sur un calque sans masque de réglage, le trait en créerait un : retour à Ajouter (PhotoCraft #31618)
         s->setActiveLayer(0);
+        QVERIFY(!w.tools().adjustmentBrush.subtract);
         QCOMPARE(w.tools().foreground, green);
         w.setTool(Tool::Brush);
         QCOMPARE(w.tools().foreground, green);

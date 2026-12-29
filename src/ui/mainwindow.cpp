@@ -1740,6 +1740,7 @@ void MainWindow::createDocks()
     paragraphDock->toggleView(false);
     // Glyphes : panneau flottant, fermé par défaut
     glyphsPanel_ = new GlyphsPanel;
+    panelRows_.insert(QStringLiteral("glyphs"), [this](QMenu& m) { glyphsPanel_->fillMenu(m); });
     connect(glyphsPanel_, &GlyphsPanel::refused, this, [this](const QString& message) { statusBar()->showMessage(message, 8000); });
     connect(glyphsPanel_, &GlyphsPanel::faceChosen, this, [this](const QString& family, const QString& style) {
         if (family.isEmpty()) tools_.setTextStyle(style);

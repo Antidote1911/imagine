@@ -324,6 +324,7 @@ public:
     int textCaret() const { return text_ ? text_->caret : -1; }
     void setTextCaret(int index) { textCaretTo(index, false); }
     void cancelText();  // Échap, bouton d'annulation
+    bool dropEmptiedText(); // un calque dont la saisie a effacé tout le texte le retrouve ; faux : rien à rendre
     // Les réglages choisis dans la barre ou un panneau : aux caractères sélectionnés du texte en cours, sinon aux calques de texte choisis
     void applyTextOptions(const QString& label = {});
     void refreshSpelling();
@@ -1124,6 +1125,7 @@ private:
         int layer = -1;       // calque de texte modifié ; -1 pour un masque de texte
         bool isNew = false;   // calque créé par ce clic : supprimé si le texte reste vide
         bool stepped = false; // modifié depuis son ouverture
+        bool had = false;     // il y avait du texte à son ouverture
         bool mask = false;    // Masque de texte : la sélection prendra la forme du texte
         img::TextContent t;
         QString s;
@@ -1897,6 +1899,7 @@ private:
     std::optional<StrokePoint> strokeEnd_; // fin du dernier trait peint
     uint64_t strokeStepsBack_ = 0; // History::stepsBack au départ de ce trait
     quint64 strokeBreaks_ = 0;     // ToolState::lineBreaks au départ de ce trait
+    uint64_t strokeLayers_ = 0;    // un calque de rang plus grand est né après ce trait
     // Tout ce qu'un trait change, d'avant l'appui : Échap le rend
     struct StrokeUndo {
         Session::StrokeMark mark;
