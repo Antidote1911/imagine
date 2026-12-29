@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] OpenEXR : images profondes ouvertes, échantillons fondus selon la profondeur ; une partie à plat du même fichier passe
+      devant (écart voulu), série 439 (`testDeepExr`).
+- [x] Bouton du panneau Annotations accordé au volet (#26223) ; fenêtre rattachée à son lanceur sous X11 (`StartupWMClass`), série
+      439.
 - [x] Peinture, panneaux et réglages, série 438 (`test_433_peinture.cpp`, `testMergedTilesMatchTheView`) : menus de la barre de
       titre d'une fenêtre flottante, du vide des rangées d'onglets et des groupes d'icônes (#27778, #27813, #27814, #27822,
       #27828) ; rangées du bas redimensionnées ensemble (#28300) ; Aplatir, Fusionner et Tampon sur tous les cœurs, 0,2 à 0,4 s à
@@ -136,8 +140,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Déformer un grand calque : calculé à part, avec progression et Échap (#1015).
 - [x] Rotation, Perspective, Échelle, Inclinaison et Torsion d'un grand calque de pixels : calculées à part, avec progression et
       Échap. Série 437.
-- [ ] Encore calculés sur place : transformation de plusieurs calques, d'un texte ou d'un objet dynamique, Marionnette,
-      Déformation de perspective.
+- [x] Grandes transformations de plusieurs calques, d'un texte ou d'un objet dynamique, Marionnette et Déformation de perspective
+      calculées à part, série 439 (`test_438_objetsb.cpp`).
+- [ ] Encore calculés sur place : Échelle basée sur le contenu, transformation du masque seul, d'une sélection, d'un tracé, d'une
+      forme, d'une copie, d'un fichier importé ou rejouée par une action.
 - [x] Palier de zoom animé (#18683), raison d'une commande grisée au raccourci (#7107), chiffres arabes, hindi et farsi et romain
       vertical (#32323, #32326) ; pipette du sélecteur (#1232) : sans objet.
 - [x] Déformation ou transformation ouverte à la fermeture d'une fenêtre : le filtre des touches ne lit plus une vue en cours de

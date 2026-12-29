@@ -652,7 +652,8 @@ bool decodeExrDeep(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
             }
             total += last;
         }
-        if (total * sampleBytes != size || !unpacked(f.data() + c + packedCounts, packedData, size, raw)) return invalid();
+        // Par division : le produit déborderait avec des comptes fabriqués
+        if (size % sampleBytes || total != size / sampleBytes || !unpacked(f.data() + c + packedCounts, packedData, size, raw)) return invalid();
         size_t from = 0; // le début de la rangée : ses échantillons, couche par couche
         for (int y = 0; y < ch; ++y) {
             uint8_t* const line = rows.row(stage.y + static_cast<int>(y0) + y);
