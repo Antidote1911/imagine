@@ -373,31 +373,32 @@ int Document::groupSelected(std::string name, bool keepLocks)
 
 namespace {
 // Place d'un nouveau calque : au-dessus du calque actif, ou en haut du groupe actif s'il est ouvert.
-std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active, bool group, bool closedBoard)
+std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active, bool group, unsigned place)
 {
     if (layers.empty()) return {0, 0};
     // Un calque pris dans un cadre compte pour son cadre : le nouveau calque va au-dessus du cadre
     for (int k = active + 1; k < static_cast<int>(layers.size()) && layers[static_cast<size_t>(active)].depth > 0; ++k)
         if (layers[static_cast<size_t>(k)].depth < layers[static_cast<size_t>(active)].depth) {
-            if (layers[static_cast<size_t>(k)].frame) return insertionPoint(layers, k, group, closedBoard);
+            if (layers[static_cast<size_t>(k)].frame) return insertionPoint(layers, k, group, place);
             break;
         }
     const Layer& a = layers[static_cast<size_t>(active)];
-    if (a.group && (a.expanded || (closedBoard && a.artboard)) && !a.frame && (!group || a.artboard)) return {active, a.depth + 1};
+    const bool above = (place & Document::Above) || ((place & Document::Edited) && (a.locks & (LockAll | LockPixels | LockTransparency | LockPosition)));
+    if (!above && a.group && (a.expanded || ((place & Document::ClosedBoard) && a.artboard)) && !a.frame && (!group || a.artboard)) return {active, a.depth + 1};
     return {active + 1, a.depth};
 }
 
 } // namespace
 
-int Document::addLayer(std::string name, std::shared_ptr<const FilterLayer> filter, bool closedBoard)
+int Document::addLayer(std::string name, std::shared_ptr<const FilterLayer> filter, unsigned place)
 {
     Layer l;
     l.name = std::move(name);
     l.filterLayer = std::move(filter);
-    return insertNewLayer(std::move(l), closedBoard);
+    return insertNewLayer(std::move(l), place);
 }
 
-int Document::insertNewLayer(Layer l, bool closedBoard)
+int Document::insertNewLayer(Layer l, unsigned place)
 {
     int anchor = activeOrNone();
     if (l.group && anchor >= 0) {
@@ -405,7 +406,7 @@ int Document::insertNewLayer(Layer l, bool closedBoard)
         for (int i = siblingAbove(anchor); i >= 0; i = siblingAbove(i))
             if (isSelected(i)) anchor = i;
     }
-    auto [at, depth] = anchor >= 0 ? insertionPoint(layers_, anchor, l.group, closedBoard) : std::pair<int, int>{layerCount(), 0};
+    auto [at, depth] = anchor >= 0 ? insertionPoint(layers_, anchor, l.group, place) : std::pair<int, int>{layerCount(), 0};
     if (l.filterLayer || l.group) at = aboveClipping(layers_, at, depth);
     l.depth = depth;
     clearSelected();
@@ -584,7 +585,7 @@ int Document::addGroup(std::string name, bool below)
     g.name = std::move(name);
     g.group = true;
     g.blend = BlendMode::PassThrough;
-    return below ? insertLayerBelow(std::move(g)) : insertNewLayer(std::move(g), true);
+    return below ? insertLayerBelow(std::move(g)) : insertNewLayer(std::move(g), ClosedBoard);
 }
 
 int Document::insertLayerBelow(Layer l)
@@ -1567,7 +1568,7 @@ bool Document::stampVisible(std::string name)
     if (!any) return false;
     TileBuffer image = visiblePixels(false);
     const int empty = emptyPixelLayer();
-    const int at = empty >= 0 ? empty : addLayer(std::move(name));
+    const int at = empty >= 0 ? empty : addLayer(std::move(name), {}, Above);
     Layer& to = layer(at);
     to.x = to.y = 0;
     to.pixels = std::move(image);

@@ -257,9 +257,14 @@ public:
 
     // Nouveau calque transparent au-dessus du calque actif (en haut du groupe si c'est un groupe ; en haut de la pile
     // sans calque actif) ; il devient actif. Renvoie son index.
-    // closedBoard : un plan de travail actif le prend aussi replié (réglage, remplissage, groupe ; PhotoCraft #9147)
-    int addLayer(std::string name, std::shared_ptr<const FilterLayer> filter = {}, bool closedBoard = false);
-    int insertNewLayer(Layer layer, bool closedBoard = false); // au-dessus du calque actif, dans le groupe ouvert actif
+    enum Place : unsigned {
+        InGroup = 0,
+        ClosedBoard = 1, // un plan de travail actif le prend aussi replié (réglage, remplissage, groupe ; PhotoCraft #9147)
+        Edited = 2,      // retouché dès sa création (texte, forme, collage) : au-dessus d'un groupe qui a son propre verrou (PhotoCraft #4329)
+        Above = 4,       // jamais dans le groupe actif, même ouvert (tampon ; PhotoCraft #4329)
+    };
+    int addLayer(std::string name, std::shared_ptr<const FilterLayer> filter = {}, unsigned place = InGroup);
+    int insertNewLayer(Layer layer, unsigned place = InGroup); // au-dessus du calque actif, dans le groupe ouvert actif
     int insertLayerBelow(Layer layer); // sous lui, au-dessus de l'arrière-plan
     // Groupe vide au-dessus de la sélection, sans couper le masque d'écrêtage.
     int addGroup(std::string name, bool below = false); // below : sous le calque actif, sauf l'arrière-plan
