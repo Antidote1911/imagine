@@ -40,6 +40,7 @@ struct PsdWriteOptions {
     } thumbnail;
     std::string xmp; // Fichier › Informations ; vide : celui du fichier d'origine
     int depth = 0;
+    bool* merged = nullptr; // rend vrai si le fichier écrit a la vraie image fusionnée : un document aplati l'a toujours
     uint64_t* reopening = nullptr; // rend le PsdReadOptions::pixelBudget qu'il faudra pour rouvrir le fichier écrit
 };
 

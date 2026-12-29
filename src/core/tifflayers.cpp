@@ -932,6 +932,7 @@ bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std
                                    return stack ? stack->read(at - begin, to) : layers.file->read(layers.at + 36 + (at - begin), to);
                                }};
         if (!(inFile ? readPsdFile(whole, doc, error, &warnings, options) : readPsd(w.out, doc, error, &warnings, options))) return fallback();
+        doc.psdMerged.reset(); // cet en-tête de PSD est le nôtre, pas celui du fichier
         doc.resolution = flat.resolution;
         doc.channels = std::move(flat.channels);
         if (flat.color.profile) doc.color.setProfile(flat.color.profile);

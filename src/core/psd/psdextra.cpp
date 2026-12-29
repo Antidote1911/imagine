@@ -1633,6 +1633,7 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
         Writer w;
         w.u32(1);
         w.u8(merged.real);
+        if (out.options.merged) *out.options.merged = merged.real;
         writeUnicode(w, "Adobe Photoshop"); // la version que les lecteurs attendent
         writeUnicode(w, "Adobe Photoshop 2026");
         w.u32(1);

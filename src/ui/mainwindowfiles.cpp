@@ -755,11 +755,14 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     const img::Document& doc = lighter ? *lighter : s->doc();
     std::optional<bool> preview, maximize;
     const bool psd = psdfiles::isSuffix(suffix);
-    const bool native = suffix == QLatin1String(kNativeSuffix);
+    const bool native = suffix == QLatin1String(kNativeSuffix), own = isOwnFile(s, path);
+    // Enregistrer, et Enregistrer et fermer d'un lot, gardent l'image fusionnée du PSD ou s'en passent comme lui ; Enregistrer sous et
+    // une copie suivent la préférence (PhotoCraft #28449)
+    if (psd && own && !copy && (!options || options->inPlace)) maximize = s->doc().psdMerged;
     if (!failure && (psd || native)) {
         const auto prefs = Preferences::load();
         const bool askPreview = prefs.imagePreviews == 2 && (psd || s->canSavePreview());
-        const bool askMerged = psd && prefs.maximizePsd == 2;
+        const bool askMerged = psd && prefs.maximizePsd == 2 && !maximize;
         const QPointer<Session> target(s);
         if (askMerged && askPreview) {
             // Un seul dialogue pour deux préférences indépendantes.
@@ -803,10 +806,13 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     if (psd || orafile::isSuffix(suffix)) {
         QString error;
         QStringList notes;
+        bool merged = true;
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = psd ? psdfiles::write(path, doc, error, &notes, maximize, true, preview) : orafile::write(path, s->doc(), error, &notes);
+        const bool ok = psd ? psdfiles::write(path, doc, error, &notes, maximize, true, preview, std::nullopt, &merged) : orafile::write(path, s->doc(), error, &notes);
         QApplication::restoreOverrideCursor();
         if (!ok) return refuse(error);
+        // Ce que le fichier du document a maintenant, même par une copie posée dessus ; ce n'est pas un état de l'historique
+        if (psd && (!copy || own)) s->doc().psdMerged = suffix == QLatin1String("psb") ? std::nullopt : std::optional(merged);
         // Les avertissements d'écriture OpenRaster signalent des données que l'archive ne garde pas.
         if (orafile::isSuffix(suffix) && !notes.isEmpty()) copy = true;
         if (!copy) s->markSaved(path);
@@ -1143,6 +1149,7 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     // Le fichier du document lui-même demande aussi ses options (PhotoCraft save_flat_in_place, #2223, #3531)
     imageio::WriteOptions options;
     if (!askSaveOptions(canvas->session(), path, options)) return false;
+    options.inPlace = true;
     const QPointer<Session> session = canvas->session();
     const bool copy = savesCopy(session, path, options);
     return writeFile(canvas, path, copy, failure, &options) && !copy && session && !session->isModified();

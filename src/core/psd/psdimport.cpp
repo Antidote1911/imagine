@@ -1000,6 +1000,9 @@ template <class Data> static bool readDocument(const Data& data, Document& doc, 
         if (d.layerCount() == 0) throw PsdError(translate("core", "le fichier n'a ni calque ni image lisible"));
         readTimeline(in);
         reading.keepMerged();
+        // Un fichier sans calque n'a que son image fusionnée, quoi qu'en dise sa déclaration ; un PSB suit la préférence (PhotoCraft #28449)
+        if (const Resource* version = file.resource(1057); !file.header.big && version && version->data->size() >= 5)
+            d.psdMerged = (*version->data)[4] != 0 || file.layers.empty();
         doc = std::move(d);
         if (warnings) {
             for (std::string& s : notes)

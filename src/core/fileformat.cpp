@@ -1471,6 +1471,11 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         w.u8(static_cast<uint8_t>(doc.sourceWebpQuality));
         w.endChunk(c);
     }
+    if (doc.psdMerged) {
+        c = w.beginChunk("PSDM");
+        w.u8(*doc.psdMerged);
+        w.endChunk(c);
+    }
     if (!(doc.color == DocumentColor{})) { // une ancienne version ignore le bloc : elle lit l'image 8 bits
         c = w.beginChunk("COLR");
         writeColor(w, doc.color);
@@ -2370,6 +2375,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     std::shared_ptr<const std::vector<uint8_t>> exif;
     std::string xmp;
     int sourceJpegQuality = 0, sourceWebpQuality = -1, pngStereo = -1;
+    std::optional<bool> psdMerged;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
     int64_t clipRead = -1; // tracé de détourage
@@ -2461,6 +2467,8 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         } else if (is("WEBQ") && c.left()) {
             const int quality = c.u8();
             if (quality <= 100) sourceWebpQuality = quality;
+        } else if (is("PSDM") && c.left()) {
+            psdMerged = c.u8() != 0;
         } else if (is("COLR")) {
             if (!readColor(c, color)) return fail(img::translate("core", "Le fichier est endommagé (mode de couleur illisible)."));
         } else if (is("LNAT")) {
@@ -3478,6 +3486,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     doc.xmp = xmp.empty() && doc.psd ? doc.psd->xmp : std::move(xmp);
     doc.sourceJpegQuality = sourceJpegQuality;
     doc.sourceWebpQuality = sourceWebpQuality;
+    doc.psdMerged = psdMerged;
     doc.pngStereo = pngStereo;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);

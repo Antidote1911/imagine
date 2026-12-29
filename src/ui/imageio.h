@@ -66,6 +66,7 @@ struct WriteOptions {
     int jxlQuality = 100; // JPEG XL : 100 sans perte, 1 à 99 avec perte
     // Enregistrer une copie › Calques et Couches alpha (PhotoCraft layers et alphaChannels, #19865) ; l'étape les garde à part
     bool copyLayers = true, copyAlpha = true;
+    bool inPlace = false; // Fichier › Enregistrer : un PSD garde son choix d'image fusionnée
     std::optional<img::PdfXOptions> pdfX; // PDF : la norme demandée par l'imprimeur ; vide : un PDF ordinaire
 };
 bool tiffCanKeepLayers(const img::Document& doc);

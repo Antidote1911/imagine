@@ -167,13 +167,14 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
 }
 
 bool write(const QString& path, const img::Document& doc, QString& error, QStringList* notes, std::optional<bool> maximize, bool embedProfile,
-           std::optional<bool> preview, std::optional<bool> big)
+           std::optional<bool> preview, std::optional<bool> big, bool* merged)
 {
     img::PsdWriteOptions options;
     options.big = big.value_or(QFileInfo(path).suffix().toLower() == QLatin1String("psb"));
     const Preferences prefs = Preferences::load();
     options.embedProfile = embedProfile;
     options.maximizeCompatibility = maximize.value_or(prefs.maximizePsd != 1);
+    options.merged = merged;
     if (preview.value_or(prefs.imagePreviews != 1)) options.thumbnail = thumbnail(doc);
     // Le paquet du fichier d'origine, avec les seuls champs que Fichier › Informations a changés
     options.xmp = img::documentXmp(doc);

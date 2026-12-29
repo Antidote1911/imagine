@@ -21,9 +21,9 @@ void setReadBudget(uint64_t bytes); // la même, fixée pour les essais ; 0 : d'
 img::PsdReadOptions layerReadOptions(); // contenu des objets dynamiques dans un PSD ou un TIFF à calques
 bool read(const QString& path, img::Document& doc, QString& error, QStringList* notes = nullptr);
 // Écrit dans un fichier temporaire puis remplace. PSB si le nom finit par .psb, ou si big le dit ; maximize : image fusionnée véritable
-// (Préférences › Gestion des fichiers, si rien n'est demandé)
+// (Préférences › Gestion des fichiers, si rien n'est demandé) ; merged : rend si le fichier l'a
 bool write(const QString& path, const img::Document& doc, QString& error, QStringList* notes = nullptr, std::optional<bool> maximize = std::nullopt,
-           bool embedProfile = true, std::optional<bool> preview = std::nullopt, std::optional<bool> big = std::nullopt);
+           bool embedProfile = true, std::optional<bool> preview = std::nullopt, std::optional<bool> big = std::nullopt, bool* merged = nullptr);
 
 // Le calque seul, dans ses groupes, tous visibles ; trim : le canevas réduit à ses pixels (PhotoCraft, Calques vers
 // fichiers). Vide si le calque ne montre rien et que trim est demandé
