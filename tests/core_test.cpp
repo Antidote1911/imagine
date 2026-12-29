@@ -1205,6 +1205,67 @@ static void testDngCorrections451()
     }
 }
 
+// Hautes lumières saturées d'un RAW : la couleur manquante revient d'après les autres, le reste ne change pas (PhotoCraft #16532)
+static void testRawHighlights456()
+{
+    // Un disque sur un fond ; niveaux du capteur en fractions du blanc, balance ×2 pour le rouge et le bleu
+    const auto disc = [](unsigned x, unsigned y) { return (x - 64.) * (x - 64.) + (y - 48.) * (y - 48.) < 400; };
+    const auto color = [](unsigned x, unsigned y) { return x % 2 != y % 2 ? 1 : x % 2 ? 2 : 0; };
+    using Levels = std::array<double, 3>;
+    const auto shot = [&](Levels in, Levels out, double white = 1, const std::vector<uint8_t>& list2 = {}) {
+        return bayerDng(list2, {}, {[=](unsigned x, unsigned y) { return unsigned((disc(x, y) ? in : out)[size_t(color(x, y))] * white * 65535 + .5); }, {.5, 1, .5}, -2});
+    };
+    const auto at = [](const std::vector<uint8_t>& dng, RawDemosaic method, int x, int y) {
+        FlatImage image;
+        std::string error;
+        std::array<double, 3> v{-1, -1, -1};
+        if (decodeRaw(dng, image, method, error))
+            for (int c = 0; c < 3; ++c) v[size_t(c)] = std::pow(readSample(image.at(y * image.width + x), SampleType::U16, c), 1.8);
+        return v;
+    };
+    const auto spread = [](const std::array<double, 3>& v) { return (std::ranges::max(v) - std::ranges::min(v)) / std::ranges::max(v); };
+    const Levels around{.2, .4, .2};
+    for (const RawDemosaic method : {RawDemosaic::Ahd, RawDemosaic::Bilinear}) {
+        // Le vert seul saturé, puis avec un blanc annoncé trop haut : le disque est neutre, au niveau du rouge et du bleu
+        for (const double white : {1., .85}) {
+            const auto green = at(shot({.6, 1, .6}, around, white), method, 64, 48);
+            CHECK(spread(green) < .03 && std::abs(std::ranges::max(green) - .3) < .015);
+        }
+        // Un capteur qui sature à quelques niveaux près, bien au-dessous du blanc annoncé
+        const auto noisy = bayerDng({}, {}, {[=](unsigned x, unsigned y) {
+            const double level = (disc(x, y) ? Levels{.6, 1, .6} : around)[size_t(color(x, y))];
+            return unsigned(level * .85 * 65535 * (1 - (x == 64 && y == 49 ? 0 : 1 + (x * 7 + y * 13) % 11) * .0004));
+        }, {.5, 1, .5}, -2});
+        CHECK(spread(at(noisy, method, 64, 48)) < .03);
+        // Tout saturé : blanc, au plus haut de la balance
+        const auto all = at(shot({1, 1, 1}, around), method, 64, 48);
+        CHECK(spread(all) < .01 && std::abs(all[1] - .5) < .01);
+        // Un rouge que la balance pousse au-delà du blanc garde son niveau quand un autre photosite est saturé
+        const auto red = [&](double level) {
+            return bayerDng({}, {}, {[=](unsigned x, unsigned y) { return x < 8 && y < 8 ? 65535u : unsigned((color(x, y) ? .2 : level) * 65535); }, {.5, 1, .5}, -2});
+        };
+        CHECK(at(red(.8), method, 64, 48)[0] > at(red(.5), method, 64, 48)[0] * 1.3);
+        // Le fond, loin du disque, est celui d'un cliché sans saturation
+        const auto far = at(shot({.6, 1, .6}, around), method, 8, 8), same = at(shot({.35, .7, .35}, around), method, 8, 8);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::abs(far[c] - same[c]) < .0005);
+    }
+}
+
+// Trois épingles du même flou : un seul niveau, le résultat exact d'une épingle (PhotoCraft #22245)
+static void testFieldBlurLevels456()
+{
+    const int w = 160, h = 120;
+    FloatImage base(size_t(w) * h * 4, 1.f);
+    for (int i = 0; i < w * h; ++i)
+        for (int c = 0; c < 3; ++c) base[size_t(i) * 4 + size_t(c)] = float((i * 37 + i / w * 91 + c * 50) % 256) / 255;
+    for (const float blur : {15.f, 23.f, 40.f}) {
+        FloatImage one = base, three = base;
+        fieldBlur(one, w, h, {{.5f, .5f, blur}});
+        fieldBlur(three, w, h, {{.1f, .2f, blur}, {.83f, .37f, blur}, {.41f, .9f, blur}});
+        CHECK(one == three && one != base);
+    }
+}
+
 static void testRawFiles()
 {
     const auto dng = bayerDng();
@@ -60063,6 +60124,8 @@ static void testEllipseEdge()
     X(testRawFiles) \
     X(testDngCorrections451) \
     X(testSmartBlurRuns451) \
+    X(testRawHighlights456) \
+    X(testFieldBlurLevels456) \
     X(testCameraLook) \
     X(testCameraRaw) \
     X(testRasterCodecs) \
