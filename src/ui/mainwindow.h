@@ -557,6 +557,7 @@ public:
     void updateAdjustmentButtons();
     void showProperties(); // montre le panneau Propriétés (lignes « Propriétés » des barres des tâches)
     void turnLayerOrBox(img::Turn turn); // Edition › Transformation › Rotation et Symétrie
+    bool againNeedsPixels() const;       // À nouveau refusé : perspective ou torsion, et du texte modifiable parmi les cibles
     bool refusesHiddenTransform();       // le calque visé est masqué : le dit dans la barre d'état
 private:
     ContextTaskBar* buildTaskBar(const QString& kind, CanvasWidget* c);

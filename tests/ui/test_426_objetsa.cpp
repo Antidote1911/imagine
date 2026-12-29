@@ -311,6 +311,51 @@ private slots:
         c->cancelTransform();
     }
 
+    // Une torsion ou une perspective ne se répète pas sur du texte modifiable, même au fond d'un groupe (PhotoCraft #19416)
+    void againRefusesProjectiveOnType426()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::Move);
+        Session* s = c->session();
+        const int text = addText(s, content("Texte"));
+        block(s, QStringLiteral("Bloc"), {100, 60, 100, 80});
+        const int pixels = s->doc().active();
+        QAction* again = cmd(w, "edit.transform.again");
+        const auto shape = [&](QPointF corner) {
+            s->setLayerSelection({pixels}, pixels);
+            QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Distort));
+            QVERIFY(w.tools().transform.quad);
+            (*w.tools().transform.quad)[1] += corner;
+            if (corner.x() == 0) (*w.tools().transform.quad)[2] += corner; // un parallélogramme
+            c->commitTransform();
+            QCoreApplication::processEvents();
+        };
+        shape({-20, 10});
+        QTRY_VERIFY(again->isEnabled());
+        s->setLayerSelection({text}, text);
+        QTRY_VERIFY(!again->isEnabled());
+        s->setLayerSelection({text, pixels}, pixels);
+        QTRY_VERIFY(!again->isEnabled());
+        const int step = s->history().index();
+        w.findChild<QAction*>(QStringLiteral("transformAgainCopy"))->trigger(); // sur une copie, non plus
+        QCOMPARE(s->history().index(), step);
+        cmd(w, "layer.groupLayers")->trigger();
+        QVERIFY(s->doc().activeLayer()->group);
+        QTRY_VERIFY(!again->isEnabled());
+        s->undo();
+        // Une rotation faite depuis se répète, elle
+        s->setLayerSelection({text, pixels}, pixels);
+        cmd(w, "edit.transform.rotate180")->trigger();
+        QTRY_VERIFY(again->isEnabled());
+        s->undo();
+        // Une torsion qui reste un parallélogramme aussi
+        shape({0, 12});
+        s->setLayerSelection({text, pixels}, pixels);
+        QTRY_VERIFY(again->isEnabled());
+    }
+
     // Une étape d'action Transformation manuelle, jouée sur plusieurs calques avec une sélection, tourne autour du centre de la
     // boîte : les calques entiers. PhotoCraft prend le centre de leurs seuls pixels choisis.
     void actionStepTurnsAboutTheBox426()

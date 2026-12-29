@@ -1068,6 +1068,21 @@ bool MainWindow::pasteboardMenuAt(QPointF docPos) const
     }
 }
 
+bool MainWindow::againNeedsPixels() const
+{
+    const CanvasWidget* c = currentCanvas();
+    const auto& last = tools_.lastTransform;
+    if (!c || !last || !last->quad || last->warp) return false;
+    const Session* s = c->session();
+    if (tools_.turnFor(s, s->docRect().size()) || c->pathTransformTarget() || s->maskTransformTarget() || s->alphaTarget() >= 0 || s->inQuickMask() || s->editingVectorMask())
+        return false;
+    const auto h = last->docProjection();
+    if (!h || std::hypot(h->m[6], h->m[7]) < 1e-9) return false;
+    std::vector<int> targets = s->transformMembers();
+    if (targets.empty() && s->doc().activeLayer()) targets.push_back(s->doc().active());
+    return std::ranges::any_of(targets, [s](int i) { return bool(s->doc().layer(i).text); });
+}
+
 bool MainWindow::refusesHiddenTransform()
 {
     const Session* s = idleSession();
@@ -1131,7 +1146,10 @@ void MainWindow::turnLayerOrBox(img::Turn turn)
                                                                              : tr("Symétrie impossible : des calques liés sont verrouillés."));
         return;
     }
-    if (const auto about = s->turnLayer(turn)) tools_.rememberTurn(turn, about->first, about->second, s, s->docRect().size());
+    if (const auto about = s->turnLayer(turn)) {
+        tools_.rememberTurn(turn, about->first, about->second, s, s->docRect().size());
+        updateActions(); // À nouveau reprend cette rotation, même là où une perspective ne se répète pas
+    }
 }
 
 Session* MainWindow::idleSession() const
@@ -1348,7 +1366,7 @@ void MainWindow::repeatTransformCopy()
     Session* s = idleSession();
     if (!c || !s || c->isStroking() || c->isTransforming() || !s->doc().hasActive() || c->pathTransformTarget()) return;
     const bool turned = tools_.turnFor(s, s->docRect().size()).has_value();
-    if ((!turned && !tools_.lastTransform) || refusesHiddenTransform() || !s->stageCopy(true)) return;
+    if ((!turned && !tools_.lastTransform) || againNeedsPixels() || refusesHiddenTransform() || !s->stageCopy(true)) return;
     if (!canTransform(s, true)) return s->finishPlacement(false);
     if (turned ? c->repeatTurn() : c->repeatTransform(*tools_.lastTransform)) return;
     s->finishPlacement(false);

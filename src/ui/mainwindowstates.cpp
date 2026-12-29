@@ -1314,6 +1314,8 @@ void MainWindow::updateActions()
                                "edit.transform.splitWarpVertically", "edit.transform.splitWarpCrosswise", "edit.transform.removeWarpSplit"})
             commands_[QLatin1String(id)]->setEnabled(false);
     if (manyText) commands_[QStringLiteral("edit.transform.warp")]->setEnabled(false);
+    // À nouveau : une perspective ou une torsion ne se répète pas sur du texte modifiable, même au fond d'un groupe (PhotoCraft #19416)
+    if (againNeedsPixels()) commands_[QStringLiteral("edit.transform.again")]->setEnabled(false);
     {
         // Coché tant que l'objet dynamique actif est déformé, ou que sa grille est ouverte : la choisir la modifie (PhotoCraft #9798)
         QAction* warp = commands_[QStringLiteral("edit.transform.warp")];
