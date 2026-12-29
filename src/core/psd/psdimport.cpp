@@ -449,6 +449,12 @@ Layer Reading::layer(const LayerRecord& r)
         }
         vectorMask(l, r);
         if (rendered && l.vmask) l.mask.reset();
+        // Le fichier mesure la phase d'un motif sans le masque de fusion, le calque depuis son coin (PhotoCraft #19990)
+        if (const auto phase = maskPhaseShift(l, in_.doc.bounds()); phase[0] != 0 || phase[1] != 0) {
+            FillContent moved = *l.fill;
+            moved.patternX -= phase[0], moved.patternY -= phase[1];
+            l.fill = std::make_shared<const FillContent>(std::move(moved));
+        }
         return l;
     }
     vectorMask(l, r);

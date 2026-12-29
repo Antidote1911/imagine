@@ -3584,20 +3584,26 @@ void keepPatternTiles(Layer& l, std::optional<std::array<int, 2>> before, Rect c
     l.fill = std::make_shared<const FillContent>(std::move(f));
 }
 
-Rect fillFrame(const Layer& l, Rect canvas)
+// pixelMask faux : sans le masque de fusion ; snap : un bord de tracé à moins de 1/64 px d'un pixel entier est dessus, car un
+// PSD arrondit ses points
+static Rect frameOf(const Layer& l, Rect canvas, bool pixelMask, bool snap)
 {
     // « Aligner sur le calque » : la zone que montre un masque qui cache tout le reste (PhotoCraft, fill_frame)
     if (!l.fill || !l.fill->align) return canvas;
     // et le cadre du tracé d'un masque vectoriel ou d'une forme
-    const auto withPath = [&l](Rect frame) {
+    const auto withPath = [&l, snap](Rect frame) {
         if (!l.vmask || !l.vmask->enabled || l.vmask->inverted) return frame;
         const auto c = l.vmask->path.controlBounds();
         if (!c) return frame;
-        const int x0 = static_cast<int>(std::floor((*c)[0])), y0 = static_cast<int>(std::floor((*c)[1]));
-        const Rect b = Rect{x0, y0, static_cast<int>(std::ceil((*c)[2])) - x0, static_cast<int>(std::ceil((*c)[3])) - y0}.intersected(frame);
+        const auto edge = [snap](double v, bool far) {
+            const double near = std::round(v);
+            return static_cast<int>(snap && std::abs(v - near) < 1.0 / 64 ? near : far ? std::ceil(v) : std::floor(v));
+        };
+        const int x0 = edge((*c)[0], false), y0 = edge((*c)[1], false);
+        const Rect b = Rect{x0, y0, edge((*c)[2], true) - x0, edge((*c)[3], true) - y0}.intersected(frame);
         return b.empty() ? frame : b;
     };
-    if (!l.mask || !l.mask->shown()) return withPath(canvas);
+    if (!pixelMask || !l.mask || !l.mask->shown()) return withPath(canvas);
     if (l.mask->composed() || l.mask->inverted) {
         const Rect shown = maskShapeBounds(*l.mask).value_or(canvas).intersected(canvas);
         return withPath(shown.empty() ? canvas : shown);
@@ -3622,6 +3628,15 @@ Rect fillFrame(const Layer& l, Rect canvas)
     }
     b = b.intersected(canvas);
     return withPath(b.empty() ? canvas : b);
+}
+
+Rect fillFrame(const Layer& l, Rect canvas) { return frameOf(l, canvas, true, false); }
+
+std::array<float, 2> maskPhaseShift(const Layer& l, Rect canvas)
+{
+    if (!l.fill || l.shape || l.fill->kind != FillContent::Kind::Pattern || !l.fill->align || !l.mask) return {};
+    const Rect masked = frameOf(l, canvas, true, true), bare = frameOf(l, canvas, false, true);
+    return {static_cast<float>(masked.x - bare.x), static_cast<float>(masked.y - bare.y)};
 }
 
 void rasterizeShapeStroke(Layer& l, Rect canvas)

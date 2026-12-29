@@ -43,6 +43,9 @@ Rect fillFrame(const Layer& l, Rect canvas);
 // Calque de remplissage Motif : le coin d'où partent ses carreaux (celui du cadre avec « Lier au calque », sinon
 // l'origine du document) ; vide pour un autre calque
 std::optional<std::array<int, 2>> patternAnchor(const Layer& l, Rect canvas);
+// Ce que le masque de fusion qui cache tout ailleurs déplace le coin du cadre d'un remplissage de motif lié : un PSD mesure
+// la phase sans ce masque (PhotoCraft #19990)
+std::array<float, 2> maskPhaseShift(const Layer& l, Rect canvas);
 // Après un changement du cadre sans déplacement (masque supprimé, désactivé ou réactivé, « Lier au calque »), la phase
 // passe de l'ancien coin before au nouveau : les carreaux restent en place (PhotoCraft #19912)
 void keepPatternTiles(Layer& l, std::optional<std::array<int, 2>> before, Rect canvas);

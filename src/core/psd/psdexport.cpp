@@ -342,15 +342,19 @@ std::vector<Block> Writing::content(const Layer& l)
         if (l.style && !l.style->items.empty()) made.push_back({"8BIM", l.group ? "lfxs" : "lfx2", share(writeEffects(*l.style, out_.ctx))});
     }
 
+    const std::array<float, 2> phase = maskPhaseShift(l, doc_.bounds()); // la phase du fichier part de l'origine, pas du masque (PhotoCraft #19990)
     const auto fillUnchanged = [&](View data, std::string_view key) {
-        const auto old = parseFill(key, data, ctx);
+        auto old = parseFill(key, data, ctx);
+        if (old) old->patternX -= phase[0], old->patternY -= phase[1];
         return old && encodeFill(*old) == encodeFill(*l.fill);
     };
     const auto fillBlock = [&] {
         for (const std::string_view k : kFillKeys)
             if (const Block* b = find(k); b && fillUnchanged(*b->data, k)) return;
         dropBlocks(raw, [](std::string_view k) { return holds(kFillKeys, k); });
-        auto [key, desc] = fillToDesc(*l.fill, out_.ctx);
+        FillContent written = *l.fill;
+        written.patternX += phase[0], written.patternY += phase[1];
+        auto [key, desc] = fillToDesc(written, out_.ctx);
         Bytes data = versionedBytes(desc);
         while (data.size() % 4) data.push_back(0);
         made.push_back({"8BIM", key, share(std::move(data))});
