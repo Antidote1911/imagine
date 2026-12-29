@@ -28,6 +28,7 @@ bool CanvasWidget::gesturePress(QPointF pos, Qt::MouseButton button, Qt::Keyboar
     const Tool t = tools_->tool;
     if ((button == Qt::RightButton && !shift) || (button == Qt::LeftButton && ctrl)) {
         if (!showsBrush()) return false;
+        if (t == Tool::Remove && button == Qt::LeftButton) return false; // Alt y soustrait de la zone peinte, avec Ctrl aussi (PhotoCraft #25462)
         rightTaken_ = button == Qt::RightButton;
         if (t == Tool::Eraser && tools_->eraserMode == EraserMode::Block) return true; // un pavé n'a ni taille ni dureté
         const img::BrushSettings& b = tools_->activeBrush();

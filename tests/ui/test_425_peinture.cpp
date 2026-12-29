@@ -137,6 +137,33 @@ private slots:
         QTRY_COMPARE(greyed(), 0);
     }
 
+    // Retirer : Ctrl + Alt + glisser soustrait de la zone peinte, sans régler la taille ni copier le calque (PhotoCraft #25462)
+    void removeSubtractsWithCtrlAlt()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 200, 120);
+        QVERIFY(canvas);
+        w.setTool(Tool::Remove);
+        ToolState& t = w.tools();
+        t.remove.afterEach = false;
+        t.remove.brush.size = 30;
+        const auto drag = [&](Qt::KeyboardModifiers mods, QPointF from, QPointF to) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, canvas->fromDoc(from).toPoint());
+            QMouseEvent move(QEvent::MouseMove, canvas->fromDoc(to), canvas->mapToGlobal(canvas->fromDoc(to)), Qt::NoButton, Qt::LeftButton, mods);
+            QCoreApplication::sendEvent(canvas, &move);
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, canvas->fromDoc(to).toPoint());
+        };
+        drag({}, {60, 60}, {120, 60});
+        QCOMPARE(canvas->removeWaiting(), 1);
+        const size_t layers = canvas->session()->doc().layerCount();
+        drag(Qt::ControlModifier | Qt::AltModifier, {80, 60}, {100, 60});
+        QCOMPARE(canvas->removeWaiting(), 2);
+        QCOMPARE(t.remove.brush.size, 30.f);
+        QCOMPARE(canvas->session()->doc().layerCount(), layers);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(canvas->removeWaiting(), 0);
+    }
+
     // Effacement automatique décoché puis recoché : la suite de Maj + clics repart de la couleur sous le clic (PhotoCraft #20512)
     void switchingAutoEraseEndsTheChain()
     {
