@@ -45,8 +45,8 @@ QString lossyNotice();
 // Les images qu'un traitement ouvre dans un dossier, dans l'ordre de leurs noms
 QStringList imagesIn(const QString& dir);
 // Écrit doc (son format : format, sinon l'extension de path) d'un coup ; les dossiers qui manquent sont créés. Rend ce que
-// le fichier ne garde pas
-QStringList save(const img::Document& doc, const QString& path, const QString& format, const Args& args);
+// le fichier ne garde pas, et l'avis d'un dossier non mis sur disque (PhotoCraft #5420), que folder reçoit à part s'il est donné
+QStringList save(const img::Document& doc, const QString& path, const QString& format, const Args& args, QString* folder = nullptr);
 
 // Le même fichier, quel que soit le chemin (relatif, lien symbolique ou physique)
 bool sameFile(const QString& a, const QString& b);

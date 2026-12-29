@@ -30,7 +30,8 @@ public:
     Value open(const Value& params);
     Value save(const Value& params);
     QByteArray preview(const Value& params, const char* side = "maxSide") const; // PNG
-    void writePng(const QString& path, const QByteArray& png) const;
+    // Remplit aussi answer : path, bytes, et warnings si le dossier n'a pas pu être mis sur disque
+    void writePng(const QString& path, const QByteArray& png, img::json::Value& answer) const;
     // Les commandes ouvertes au pilotage ; id seule : avec les champs de sa boîte
     Value commands(const QString& filter, const QString& id = {}, bool compact = false, bool enabledOnly = false);
 

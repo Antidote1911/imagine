@@ -179,9 +179,7 @@ Value AppControl::screenshot(const Value& params)
         v.set("mime", "image/png");
         v.set("base64", png.toBase64().toStdString());
     } else {
-        desk_->writePng(path, png);
-        v.set("path", path.toStdString());
-        v.set("bytes", static_cast<double>(png.size()));
+        desk_->writePng(path, png, v);
     }
     return v;
 }

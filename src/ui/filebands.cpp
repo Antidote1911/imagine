@@ -119,7 +119,7 @@ void exported(const QString& path)
     folders.insert(QFileInfo(path).absolutePath());
     if (!first) return;
     QMetaObject::invokeMethod(qApp, [] {
-        QThreadPool::globalInstance()->start([] {
+        const auto sync = [] {
             QSet<QString> now;
             {
                 const std::lock_guard taken(mutex);
@@ -127,7 +127,9 @@ void exported(const QString& path)
             }
             for (const QString& dir : std::as_const(now))
                 if (const QString notice = folderNotice(dir + QStringLiteral("/x")); !notice.isEmpty()) return exportNoticed(notice);
-        });
+        };
+        if (noticesAtOnce) sync();
+        else QThreadPool::globalInstance()->start(sync);
     }, Qt::QueuedConnection);
 }
 

@@ -104,6 +104,90 @@ private slots:
         QSettings().clear();
     }
 
+    // La ligne de commande dit l'avis du dossier comme un avertissement, le fichier étant écrit (PhotoCraft #5420)
+    void commandLineTellsTheFolderNotice()
+    {
+        QTemporaryDir dir;
+        const img::Document doc = Session::documentFromImage(noise(12, 8, 40));
+        filebands::syncFolder = [](const QString&) { return EIO; };
+        for (const QString suffix : {QStringLiteral("imagine"), QStringLiteral("psd"), QStringLiteral("ora"), QStringLiteral("pdf"), QStringLiteral("png")}) {
+            const QString path = dir.filePath(QStringLiteral("a.") + suffix);
+            const QStringList said = cli::save(doc, path, {}, {});
+            QCOMPARE(said.filter(kNotice).size(), 1);
+            QVERIFY(QFileInfo(path).size() > 0);
+            QString folder;
+            QVERIFY(cli::save(doc, path, {}, {}, &folder).filter(kNotice).isEmpty() && folder.contains(kNotice));
+        }
+        filebands::syncFolder = [](const QString&) { return 0; };
+        QVERIFY(cli::save(doc, dir.filePath(QStringLiteral("b.png")), {}, {}).filter(kNotice).isEmpty());
+#ifndef Q_OS_WIN
+        // Un lot : une fois pour tous ses fichiers, sans échec
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("entree")));
+        for (const char* n : {"entree/un.png", "entree/deux.png"}) QVERIFY(noise(12, 8, 40).save(dir.filePath(QLatin1String(n))));
+        img::ActionSet set{.name = "S"};
+        set.actions.push_back({.name = "A", .steps = {{.command = "image.adjustments.invert", .label = "x"}}});
+        QFile atn(dir.filePath(QStringLiteral("a.atn")));
+        img::atn::Report report;
+        const auto bytes = img::atn::write({set}, report);
+        QVERIFY(atn.open(QIODevice::WriteOnly) && atn.write(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())) > 0);
+        atn.close();
+        cli::Args args;
+        args.values = {{QStringLiteral("in"), dir.filePath(QStringLiteral("entree"))}, {QStringLiteral("out"), dir.filePath(QStringLiteral("sortie"))},
+                       {QStringLiteral("actions"), atn.fileName()}, {QStringLiteral("action"), QStringLiteral("A")}, {QStringLiteral("error-log"), dir.filePath(QStringLiteral("bilan.txt"))}};
+        filebands::syncFolder = [](const QString&) { return EIO; };
+        const QString said = complaints([&] { cli::batch(args); });
+        QCOMPARE(said.count(kNotice), 1);
+        QVERIFY(said.contains(QStringLiteral("warning: ")) && !said.contains(QStringLiteral("FAIL")));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("sortie/deux.png"))) && QFileInfo::exists(dir.filePath(QStringLiteral("bilan.txt"))));
+#endif
+    }
+
+    // Une commande jouée sans fenêtre répond aussi cet avis, même quand l'exportation met son dossier sur disque après coup
+    void playedExportTellsTheFolderNotice()
+    {
+        QTemporaryDir dir;
+        cli::Player player;
+        player.window().newDocument(20, 10, true);
+        filebands::syncFolder = [](const QString&) { return EIO; };
+        const auto shown = [&] { return bool(filebands::showExportNotice); };
+        const bool before = shown();
+        const cli::Outcome o = player.guarded([&] { player.window().quickExportPng(player.window().currentCanvas(), dir.filePath(QStringLiteral("a.png"))); });
+        QVERIFY(o.ok && QFileInfo::exists(dir.filePath(QStringLiteral("a.png"))));
+        QCOMPARE(o.warnings.filter(kNotice).size(), 1);
+        QVERIFY(!filebands::noticesAtOnce && shown() == before);
+    }
+
+    // Le pilotage le met dans « warnings », et un document enregistré l'est (PhotoCraft #5420)
+    void remoteTellsTheFolderNotice()
+    {
+        QTemporaryDir dir;
+        cli::Player player;
+        remote::Workspace files;
+        QString error;
+        QVERIFY(files.setRoots({dir.path()}, dir.path(), error));
+        remote::Desk desk(player, files);
+        player.window().newDocument(20, 10, true);
+        Session* s = player.window().currentSession();
+        s->editLayers([](img::Document& d) { return d.addLayer("un") >= 0; }, QStringLiteral("Calque"));
+        const auto params = [](std::initializer_list<std::pair<const char*, const char*>> list) {
+            img::json::Value v = img::json::Value::object();
+            for (const auto& [k, x] : list) v.set(k, x);
+            return v;
+        };
+        for (const int code : {EIO, 0}) {
+            filebands::syncFolder = [code](const QString&) { return code; };
+            const qsizetype told = code ? 1 : 0;
+            for (const char* name : {"a.imagine", "a.psd"}) {
+                s->noteStep(QStringLiteral("Retouche"));
+                QCOMPARE(notices(desk.handle("doc.save", params({{"path", name}}))), told);
+                QVERIFY(!s->isModified());
+            }
+            QCOMPARE(notices(desk.handle("doc.save", {})), told); // sans chemin : le même fichier, l'avis n'étant pas une perte
+            QCOMPARE(notices(desk.handle("doc.render", params({{"path", "vue.png"}}))), told);
+            QCOMPARE(notices(desk.handle("doc.exportLayers", params({{"dir", code ? "x" : "y"}}))), told);
+        }
+    }
+
     // Un second lancement donne ses fichiers au premier et s'arrête ; le premier fermé, le suivant prend sa place (PhotoCraft #3708)
     void secondLaunchHandsItsFiles()
     {

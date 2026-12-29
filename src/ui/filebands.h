@@ -59,6 +59,7 @@ img::FileSink memorySink(QByteArray& to);
 class HeadEditor {
 public:
     HeadEditor(const img::FileSink& to, qsizetype size, std::function<QByteArray(const QByteArray&)> edit) : to_(to), size_(size), edit_(std::move(edit)) {}
+inline bool noticesAtOnce = false; // ligne de commande et pilotage : les dossiers d'exported passent avant la réponse
     img::FileSink sink();
     bool finish() { return done_ || flush(); } // après la dernière écriture
 
