@@ -796,9 +796,21 @@ QVariantList MainWindow::captureIconColumns() const
     for (const IconStrip& s : strips_) {
         QVariantList groups;
         for (const QStringList& g : s.icons->groups()) groups << QVariant(g);
-        out << QVariantMap{{QStringLiteral("groups"), groups}, {QStringLiteral("memo"), s.memo}};
+        out << QVariantMap{{QStringLiteral("groups"), groups}, {QStringLiteral("memo"), s.memo}, {QStringLiteral("closed"), s.icons->closedPanels()}};
     }
     return out;
+}
+
+// À appeler après syncIconPanels et PanelIcons::setShown, qui remontre les groupes entiers : les icônes fermées une à une le restent
+void MainWindow::closeSavedIcons(const QVariantList& state)
+{
+    for (size_t i = 0; i < strips_.size(); ++i) {
+        const QStringList ids = state.value(static_cast<qsizetype>(i)).toMap().value(QStringLiteral("closed")).toStringList();
+        if (ids.isEmpty()) continue;
+        strips_[i].icons->closePanels(ids);
+        for (const QString& id : ids)
+            if (docks_.contains(id)) updateIconPanelAction(id);
+    }
 }
 
 // À appeler avant dm_->restoreState : chaque panneau réduit va dans sa colonne. Une liste vide (disposition gardée

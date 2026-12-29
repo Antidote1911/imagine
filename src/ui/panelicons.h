@@ -68,6 +68,7 @@ public:
     bool isRevealed(const QString& id) const; // son icône est montrée
     // Ferme ces panneaux : leurs icônes disparaissent jusqu'à ce que reveal ou l'espace de travail les ramène
     void closePanels(const QStringList& ids);
+    QStringList closedPanels() const; // les panneaux dont l'icône n'est pas montrée, hors de ceux qui sont sortis de la colonne
     // Colonne du côté gauche de la fenêtre : le volet s'ouvre à sa droite
     void setLeftSide(bool left);
     QToolButton* expandButton() const { return expand_; }

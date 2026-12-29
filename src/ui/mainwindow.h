@@ -957,6 +957,7 @@ private:
     void closeEmptyStrips();
     QVariantList captureIconColumns() const;
     void restoreIconColumns(const QVariantList& state);
+    void closeSavedIcons(const QVariantList& state);
     void syncIconPanel(const QString& id);
     void giveIconToGlyphs(const QString& id);
     void updateIconPanelAction(const QString& id);

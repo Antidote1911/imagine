@@ -391,6 +391,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         layoutRestored_ = !layout.isEmpty() && dm_->restoreState(layout);
         syncIconPanels();
         if (settings.contains(QStringLiteral("window/icons"))) panelIcons_->setShown(settings.value(QStringLiteral("window/icons")).toStringList());
+        closeSavedIcons(settings.value(QStringLiteral("window/iconColumns")).toList());
         workspace_ = settings.value(QStringLiteral("workspace/current"), workspace_).toString();
     } else {
         // Ancienne disposition ignorée : les espaces gardés avec elle aussi
@@ -2058,6 +2059,7 @@ void MainWindow::applyWorkspaceState(const QVariantList& state)
     layoutRestored_ = dm_->restoreState(state[0].toByteArray());
     syncIconPanels();
     panelIcons_->setShown(state[1].toStringList());
+    closeSavedIcons(state.value(3).toList());
     fitIconColumn();
 
     const auto options = state.value(2).toMap();

@@ -429,6 +429,15 @@ void PanelIcons::closePanels(const QStringList& ids)
     updateVisibility();
 }
 
+QStringList PanelIcons::closedPanels() const
+{
+    QStringList out;
+    for (const Group& g : groups_)
+        for (const Entry& e : g.entries)
+            if (!e.detached && (e.closed || !g.shown)) out << e.panel.id;
+    return out;
+}
+
 bool PanelIcons::isRevealed(const QString& id) const
 {
     int group = -1;
