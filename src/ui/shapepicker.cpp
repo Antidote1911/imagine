@@ -491,18 +491,24 @@ void ShapePicker::rebuild()
     const bool first = topLevelItemCount() == 0;
     clear();
     const auto& groups = ShapeLibrary::instance().groups();
+    std::vector<QTreeWidgetItem*> mine;
     for (size_t g = 0; g < groups.size(); ++g) {
-        auto* group = new QTreeWidgetItem(this, {QString::fromStdString(groups[g].name)});
-        group->setFlags(dragEnabled() ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled : Qt::ItemFlags(Qt::ItemIsEnabled));
+        // Barre d'options : les formes créées, après le dernier groupe et hors d'un groupe ; le panneau Formes garde le leur
+        // (PhotoCraft #14296)
+        const bool loose = foldedAtFirst_ && !dragEnabled() && groups[g].name == mineName().toStdString();
+        auto* group = loose ? nullptr : new QTreeWidgetItem(this, {QString::fromStdString(groups[g].name)});
+        if (group) group->setFlags(dragEnabled() ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled : Qt::ItemFlags(Qt::ItemIsEnabled));
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::ShapePreset& s = groups[g].items[i];
             auto* item = new QTreeWidgetItem(group, {QString::fromStdString(s.name)});
             if (dragEnabled()) item->setFlags(item->flags() | Qt::ItemIsEditable);
             item->setIcon(0, shapeIcon(s.path, iconSize()));
             item->setData(0, Qt::UserRole, QPoint(static_cast<int>(g), static_cast<int>(i)));
+            if (loose) mine.push_back(item);
         }
-        group->setExpanded(first ? (foldedAtFirst_ ? false : g == 0) : open.contains(group->text(0)) || (!foldedAtFirst_ && g + 1 == groups.size()));
+        if (group) group->setExpanded(first ? (foldedAtFirst_ ? false : g == 0) : open.contains(group->text(0)) || (!foldedAtFirst_ && g + 1 == groups.size()));
     }
+    for (QTreeWidgetItem* item : mine) addTopLevelItem(item);
 }
 
 void ShapePicker::choose(int group, int index)
