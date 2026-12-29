@@ -67,7 +67,8 @@ std::optional<float> pencilDocumentGray(const DocumentColor& c, const ToolColor&
 // Ce que le Crayon écrit dans la seule couche de couleur ciblée, component, d'un document CMJN ou Lab, en valeur du document :
 // le gris de pencilMaskGray en encre, par pas de 1/255 à toute profondeur, en CMJN ; en Lab, celui du RVB, tel quel dans L,
 // et à l'échelle de 65280 dans a et b en 16 bits (PhotoCraft #28557). Vide ailleurs, et en 32 bits, non mesuré
-std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColor& color, int component);
+// factor : en Produit, le niveau multiplie et ne passe pas à l'échelle de a et b en 16 bits (#32735)
+std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColor& color, int component, bool factor = false);
 // La couleur d'arrière-plan telle que la Gomme la peint là où elle ne peut pas retirer d'opacité : dans un document 8 bits en
 // gris, ou bichromie d'une ou deux encres, son gris dans le profil du document (0, 200, 0 : 171 en Gamma 2,2, 153 en Dot Gain
 // 20 % ; PhotoCraft #28504, #28503). Vide ailleurs : la couleur de swatchInDocument
@@ -79,8 +80,8 @@ std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color);
 // 0 à 32768 (mesuré) ; le rouge pur y vaut 9830/32768, un peu sous 76,5/255, et sélectionne 76 (PhotoCraft #28220)
 float quickMaskGray16(const std::array<float, 3>& srgb);
 // Toutes les encres d'un document Multicouche ensemble. Edition › Remplir y écrit un seul gris, celui de la couleur dans l'espace de
-// gris des Couleurs (200, 30, 30 donne 82 ; PhotoCraft #17479, #25358) ; le Pinceau, le Crayon et la Gomme, celui de Gain de
-// points 20 %, en 8 bits (#17684, #27178). Rien : la conversion a échoué
+// gris des Couleurs (200, 30, 30 donne 82 ; PhotoCraft #17479, #25358) ; le Pinceau, le Crayon et la Gomme aussi, en 8 bits
+// (#17684, #27178, #28467). Rien : la conversion a échoué
 std::optional<float> inkFillGray(Rgba8 color);
 // Le ton (0 à 1) qu'une couleur pose sur un ton direct ou sur une encre Multicouche : les poids du RVB dans un document RVB ou en
 // Couleurs indexées, l'espace de gris des Couleurs dans les autres modes (PhotoCraft #28466, #28467). Vide où ce n'est pas mesuré :

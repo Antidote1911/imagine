@@ -582,7 +582,7 @@ std::optional<float> pencilDocumentGray(const DocumentColor& c, const ToolColor&
     return std::isfinite(out[0]) ? std::optional(std::clamp(out[0], 0.f, 1.f)) : std::nullopt;
 }
 
-std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColor& color, int component)
+std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColor& color, int component, bool factor)
 {
     if (c.format.sample == SampleType::F32) return {};
     if (c.format.mode == ColorMode::Cmyk) {
@@ -593,7 +593,7 @@ std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColo
     DocumentColor rgb;
     rgb.format = {ColorMode::Rgb, c.format.sample};
     const std::optional<float> luma = pencilMaskGray(rgb, color);
-    if (!luma || component == 0 || c.format.sample == SampleType::U8) return luma;
+    if (!luma || component == 0 || factor || c.format.sample == SampleType::U8) return luma;
     return std::min(*luma * (65535.f / 65280.f), 1.f);
 }
 

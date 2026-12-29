@@ -5470,13 +5470,13 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     plan.keepAlpha = keepAlpha;
     plan.ink = session_->spotTarget();
     plan.lab8 = pencil && !mask && session_->allColorsTargeted();
-    plan.channelMultiply = pencil && !mask && !session_->allColorsTargeted() && std::popcount(session_->colorTarget()) > 1 && (dc.format.mode == img::ColorMode::Cmyk || dc.format.mode == img::ColorMode::Lab) &&
+    plan.channelMultiply = pencil && !mask && (dc.format.mode == img::ColorMode::Cmyk || dc.format.mode == img::ColorMode::Lab) &&
                            dc.format.sample != img::SampleType::F32;
     if (dynamicGray) plan.target = componentGray ? session_->pencilComponentColors() : session_->pencilMaskColors();
     if (component >= 0 && !componentGray) {
         const QColor chosen = toBackground ? tools_->background : tools_->foreground;
-        plan.level = [color = dc, component, raw = toToolColor(chosen), one = !brush.colorDynamics.enabled](const img::ToolColor& c) {
-            return img::pencilComponentLevel(color, one ? raw : c, component);
+        plan.level = [color = dc, component, raw = toToolColor(chosen), one = !brush.colorDynamics.enabled, factor = brush.mode == img::BlendMode::Multiply](const img::ToolColor& c) {
+            return img::pencilComponentLevel(color, one ? raw : c, component, factor);
         };
         plan.sourceKey = QStringLiteral("couche %1 %2").arg(component).arg(chosen.name());
     }

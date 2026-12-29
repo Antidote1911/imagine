@@ -262,15 +262,18 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
     px[a] = o[3];
 }
 
-void paintPixelMultiply(const DocumentColor& c, float* px, const PaintColor& color, float k, bool keepAlpha)
+void paintPixelMultiply(const DocumentColor& c, float* px, const PaintColor& color, float k, bool keepAlpha, bool one)
 {
     if (keepAlpha && px[c.format.colors()] <= 0.f) return;
     if (c.format.mode == ColorMode::Cmyk) return paintInks(c, px, color.native.data(), k, BlendMode::Multiply, keepAlpha);
     const float as = color.native[3] * k, ab = px[3];
     if (as <= 0.f) return;
     const float ao = keepAlpha ? ab : as + ab * (1.f - as);
-    for (size_t i = 0; i < 3; ++i) { // L est le simple produit ; a et b, neutres au milieu, s'incrustent
-        const float d = px[i], s = color.native[i], b = i == 0 ? d * s : d <= 0.5f ? 2 * d * s : 1.f - 2 * (1.f - d) * (1.f - s);
+    // a et b, neutres à 128/255, s'incrustent à l'échelle où le neutre vaut juste un demi : une couleur neutre les garde
+    constexpr float kNeutral = 255.f / 256.f;
+    const auto overlay = [](float d, float s) { return std::min((d <= 0.5f ? 2 * d * s : 1.f - 2 * (1.f - d) * (1.f - s)) / kNeutral, 1.f); };
+    for (size_t i = 0; i < 3; ++i) { // L est le simple produit
+        const float d = px[i], s = color.native[i], b = i == 0 || one ? d * s : overlay(d * kNeutral, s * kNeutral);
         px[i] = std::clamp(keepAlpha ? (1.f - as) * d + as * b : ((1.f - as) * ab * d + (1.f - ab) * as * s + as * ab * b) / ao, 0.f, 1.f);
     }
     px[3] = ao;

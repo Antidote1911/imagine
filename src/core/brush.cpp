@@ -1049,7 +1049,7 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const PaintColor&
     } else if (replace_ && source_ && !preserve_ && s_.mode == BlendMode::Normal) {
         mixPixel(*exact_, px, color.native.data(), k);
     } else if (channelMultiply_ && s_.mode == BlendMode::Multiply) {
-        paintPixelMultiply(*exact_, px, color, k, preserve_);
+        paintPixelMultiply(*exact_, px, color, k, preserve_, componentLevel_ != nullptr);
     } else {
         // Sous la pleine force, les huit modes à règle de Fond dosent la couleur avant la fusion ; un document 32 bits, et
         // Différence en 16 bits, estompent la fusion finie (PhotoCraft #31888, #34331)
@@ -1163,7 +1163,7 @@ void BrushStroke::convertColor(const ToolColor& color)
     if (!exact_ || (painted_ && *painted_ == color)) return;
     painted_ = color;
     paint_ = dabPaint(*exact_, color);
-    if (componentLevel_ && (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Dissolve))
+    if (componentLevel_ && (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Dissolve || (channelMultiply_ && s_.mode == BlendMode::Multiply)))
         if (const std::optional<float> level = componentLevel_(color)) std::fill_n(paint_.native.begin(), exact_->format.colors(), *level);
     if (lab8_ && s_.mode == BlendMode::Normal && !mixing_) lab8Levels(*exact_, paint_);
 }

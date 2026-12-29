@@ -389,7 +389,7 @@ public:
     void setPreserveTransparency(bool on) { preserve_ = on; }
     // Crayon sur les pixels d'un document Lab 8 bits : ceux qu'il couvre en entier prennent les niveaux de lab8Levels
     void setLab8Levels(bool on) { lab8_ = on; }
-    // Crayon sur plusieurs couches, pas toutes, d'un document CMJN ou Lab de 8 ou 16 bits : Produit mélange leurs valeurs mêmes
+    // Crayon dans un document CMJN ou Lab de 8 ou 16 bits : Produit mélange les valeurs mêmes des couches (PhotoCraft #32735)
     void setChannelMultiply(bool on) { channelMultiply_ = on; }
     // Un ton direct ou une encre Multicouche garde l'encre : les modes de fusion se posent sur son ton. La couleur donnée est déjà
     // de l'encre ; toneSource : la source (un motif) est, elle, un ton (PhotoCraft #28466)
@@ -398,7 +398,7 @@ public:
     // écrit sur un masque
     void setTargetColor(std::function<ToolColor(const ToolColor&)> target) { targetColor_ = std::move(target); }
     // Crayon sur une seule couche de couleur : la valeur que toutes les couches prennent à la place de la couleur, en Normal
-    // et en Fondu (pencilComponentLevel) ; l'appelant rend ensuite les autres couches
+    // et en Fondu, et en Produit avec setChannelMultiply (pencilComponentLevel) ; l'appelant rend ensuite les autres couches
     void setComponentLevel(std::function<std::optional<float>(const ToolColor&)> level) { componentLevel_ = std::move(level); }
     // Tampon de duplication, Forme d'historique : la couleur de chaque pixel vient de source (RGBA prémultiplié,
     // lu aux coordonnées du document du pixel peint) au lieu de la couleur donnée au constructeur

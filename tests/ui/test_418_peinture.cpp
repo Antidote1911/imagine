@@ -122,6 +122,78 @@ private slots:
         for (int k = 0; k < 3; ++k) QVERIFY2(std::abs(255 - s->doc().channels[size_t(k)].plane.value(30, 30) - 114) <= 1, qPrintable(QString::number(k)));
         s->markSaved({});
     }
+
+    // Crayon en Produit : une seule couche et l'image entière d'un document CMJN ou Lab se mélangent aussi en valeurs du
+    // document (PhotoCraft #32735)
+    void pencilMultipliesStoredValues()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        using enum img::ColorMode;
+        using enum img::SampleType;
+        const QColor warm(200, 100, 50), red(220, 30, 30);
+        struct Case {
+            img::ColorMode mode;
+            img::SampleType sample;
+            QColor fill, color;
+            int target; // -1 : l'image
+            int clicks;
+            std::vector<double> want; // sur 255 ; vide : le produit par ce que pose un clic en Normal
+            double tolerance;
+        };
+        const double ab = 255 / 65280.; // a et b comptent jusqu'à 65280 en 16 bits
+        for (const Case& k : {Case{Lab, U8, warm, red, 0, 1, {47}, 2}, Case{Lab, U8, warm, red, 1, 1, {57}, 2}, Case{Lab, U8, warm, red, 2, 1, {59}, 2},
+                              Case{Lab, U16, warm, red, 0, 1, {12124 / 257.}, .2}, Case{Lab, U16, warm, red, 1, 1, {14516 * ab}, .5}, Case{Lab, U16, warm, red, 2, 1, {15220 * ab}, .5},
+                              Case{Lab, U8, warm, red, -1, 1, {67, 215, 208}, 2}, Case{Lab, U16, warm, red, -1, 1, {17118 / 257., 54969 / 257., 53157 / 257.}, 1.5},
+                              Case{Cmyk, U8, warm, red, 0, 2, {}, 1.5}, Case{Cmyk, U16, warm, red, 0, 2, {}, 1.5}, Case{Cmyk, U8, warm, red, -1, 2, {}, 1.5},
+                              Case{Cmyk, U16, warm, red, -1, 2, {}, 1.5}, Case{Lab, U16, QColor(128, 128, 128), QColor(0, 0, 0), -1, 10, {0, 128, 128}, .1},
+                              Case{Lab, U16, QColor(128, 128, 128), QColor(Qt::white), -1, 10, {-1, 128, 128}, .1}}) {
+            CanvasWidget* canvas = w.newDocument(40, 40, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            Session* s = canvas->session();
+            img::Document& d = s->doc();
+            QVERIFY(convert(s, k.mode, k.sample));
+            const auto now = [&] {
+                std::array<float, 5> v{};
+                img::readNative(d.layer(0).pixels, d.color, {20, 20, 1, 1}, v.data());
+                return v;
+            };
+            const auto put = [&](const QColor& c) {
+                s->selectChannel(-1, false);
+                s->fill(s->docColor(toToolColor(c)), {}, QStringLiteral("Remplir"));
+                if (k.target >= 0) s->selectChannel(k.target, false);
+                return now();
+            };
+            const auto click = [&](img::BlendMode mode) {
+                w.setTool(Tool::Pencil);
+                w.tools().pencil = {.size = 9, .hardness = 1};
+                w.tools().pencil.smoothing.amount = 0;
+                w.tools().pencil.mode = mode;
+                w.tools().foreground = k.color;
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({20.5, 20.5}).toPoint());
+            };
+            put(k.fill);
+            click(img::BlendMode::Normal);
+            const auto color = now(), was = put(k.fill);
+            for (int i = 0; i < k.clicks; ++i) click(img::BlendMode::Multiply);
+            const auto after = now();
+            for (int c = 0; c < d.color.format.colors(); ++c) {
+                const auto at = static_cast<size_t>(c);
+                if (k.target >= 0 && c != k.target) {
+                    QCOMPARE(after[at], was[at]);
+                    continue;
+                }
+                const double want = k.want.empty() ? 255 * (1 - (1 - was[at]) * std::pow(1 - color[at], k.clicks)) : k.want[k.target >= 0 ? 0 : at];
+                if (want < 0) continue;
+                QVERIFY2(std::abs(after[at] * 255 - want) <= k.tolerance, qPrintable(QStringLiteral("mode %1, %2 bits, cible %3, couche %4 : %5 au lieu de %6")
+                                                                                        .arg(int(k.mode)).arg(k.sample == U8 ? 8 : 16).arg(k.target).arg(c).arg(after[at] * 255).arg(want)));
+            }
+            s->markSaved({});
+        }
+        w.tools().pencil.mode = img::BlendMode::Normal;
+    }
 };
 
 static const UiTestsIn<UiTest418Peinture> registered;
