@@ -29,6 +29,7 @@
 #include "rawopen.h"
 #include "startfolder.h"
 
+#include <QElapsedTimer>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDesktopServices>
@@ -55,6 +56,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <climits>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -190,14 +192,17 @@ bool MainWindow::awaitAside(const QString& label, const std::function<void()>& w
     worker->setStackSize(64u << 20); // des groupes et des objets imbriqués
     worker->start();
     std::unique_ptr<QProgressDialog> waiting;
+    QElapsedTimer clock;
+    clock.start();
     while (!worker->wait(30)) {
         if (stop) continue;
         if (!waiting) {
             waiting = std::make_unique<QProgressDialog>(label, tr("Annuler"), 0, 0, this);
             waiting->setObjectName(QStringLiteral("asideDialog"));
             waiting->setWindowModality(Qt::WindowModal);
-            waiting->setMinimumDuration(500);
+            waiting->setMinimumDuration(INT_MAX); // montrée ici, sa barre n'ayant pas de fin
         }
+        if (!waiting->isVisible() && clock.elapsed() >= 500) waiting->show();
         QApplication::processEvents(waiting->isVisible() ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
         stop = waiting->wasCanceled();
     }
@@ -454,6 +459,31 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     return true;
 }
 
+bool MainWindow::editLayersAside(Session* s, const QString& waiting, const std::function<bool(img::Document&)>& edit, const QString& label)
+{
+    const QPointer<Session> alive(s);
+    s->finishLate();
+    img::Document made = s->doc();
+    if (!s->readyApart(made)) return s->editLayers(edit, label); // un filtre dynamique que seul ce fil sait refaire
+    const uint64_t state = s->history().currentId();
+    bool changed = false, cancelled = false;
+    QString error;
+    if (!awaitAside(waiting, [&] { changed = edit(made); }, cancelled, error)) {
+        statusBar()->showMessage(cancelled ? tr("Opération annulée.") : error, 10000);
+        return false;
+    }
+    if (!alive || idleSession() != s || s->history().currentId() != state) {
+        statusBar()->showMessage(tr("Le document a changé pendant le calcul : rien n'est modifié."), 10000);
+        return false;
+    }
+    return changed && s->editLayers(
+                          [&](img::Document& d) {
+                              d.restore(std::vector<img::Layer>(made.layers()), d.activeOrNone(), d.selection(), false);
+                              return true;
+                          },
+                          label);
+}
+
 // L'étape d'action d'une commande qui prend un fichier
 static recorder::Op smartFile(recorder::Op::SmartFileAction action, const QString& path)
 {
@@ -462,24 +492,32 @@ static recorder::Op smartFile(recorder::Op::SmartFileAction action, const QStrin
 
 bool MainWindow::replaceSmartContents(const QString& given)
 {
-    Session* s = idleSession();
+    const QPointer<Session> s = idleSession();
     const img::Layer* l = activeSmart(s);
     if (!l || s->doc().selectedLayers().size() > 1) return false; // un seul objet à la fois (PhotoCraft #31773)
+    const auto object = l->smart;
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Remplacer le fichier"), lastDir(), openFilters()) : given;
     if (path.isEmpty()) return false;
     QString why;
-    const auto c = readContents(path, &why);
+    bool cancelled = false;
+    const auto c = readContents(path, &why, &cancelled);
+    if (cancelled) {
+        statusBar()->showMessage(tr("Opération annulée."), 6000);
+        return false;
+    }
     if (!c) {
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
     }
-    const uint64_t id = l->smart->contentsId;
-    const bool linked = l->smart->linked();
+    if (!s || idleSession() != s || !(l = activeSmart(s)) || l->smart != object) return false; // fermé, ou changé pendant la lecture
+    const uint64_t id = object->contentsId;
+    const bool linked = object->linked();
     const std::string fileName = QFileInfo(path).fileName().toStdString(),
                       linkedPath = linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string();
     const auto stamp = linked ? linkedFileStamp(path) : img::LinkedFileStamp{};
     const auto stem = [](const std::string& file) { return QFileInfo(QString::fromStdString(file)).completeBaseName().toStdString(); };
-    const bool replaced = s->editLayers(
+    const bool replaced = editLayersAside(
+        s, tr("Mise à jour de l'objet dynamique…"),
         [&](img::Document& d) {
             // Un calque nommé d'après l'ancien fichier prend le nom du nouveau, suite comprise : « a copie » → « b copie » (PhotoCraft #31772)
             for (int i = 0; i < d.layerCount(); ++i) {
@@ -964,7 +1002,11 @@ void MainWindow::openAsSmartObject(const QString& given)
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     } else {
         raw.close();
-        const auto c = readContents(path, &why);
+        auto c = readContents(path, &why);
+        if (c && !prefs_.ignoreExifProfile) { // comme Ouvrir (PhotoCraft #204)
+            img::Document tagged = *c;
+            if (img::tagExifSrgb(tagged)) c = std::make_shared<const img::Document>(std::move(tagged));
+        }
         if (!c) {
             QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
             return;
@@ -977,6 +1019,7 @@ void MainWindow::openAsSmartObject(const QString& given)
         if (const ColorMode m = c->color.format.mode; m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale) doc.color = c->color;
         doc.guides = c->guides; // ses repères viennent avec lui (PhotoCraft #28388)
         doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
+        if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return; // les règles de Couleurs, comme Ouvrir
     }
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
@@ -1019,6 +1062,7 @@ void MainWindow::updateLinkedContent(bool all)
         if (all && std::ranges::any_of(s->doc().layers(), [](const img::Layer& l) { return l.smart != nullptr; })) s->noteStep(label);
         return;
     }
+    const QPointer<Session> alive(s);
     std::vector<std::tuple<std::string, std::shared_ptr<const img::Document>, img::LinkedFileStamp>> read;
     for (const QString& p : paths) {
         QString why;
@@ -1026,14 +1070,18 @@ void MainWindow::updateLinkedContent(bool all)
             QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » est introuvable.").arg(p));
             return;
         }
-        const auto c = readContents(p, &why);
+        bool cancelled = false;
+        const auto c = readContents(p, &why, &cancelled);
+        if (cancelled) return statusBar()->showMessage(tr("Opération annulée."), 6000);
         if (!c) {
             QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » n'a pas pu être lu :\n%2").arg(p, why));
             return;
         }
+        if (!alive || idleSession() != s) return; // fermé, ou un autre document pendant la lecture
         read.emplace_back(p.toStdString(), c, linkedFileStamp(p));
     }
-    s->editLayers(
+    editLayersAside(
+        s, paths.size() == 1 ? tr("Mise à jour de l'objet dynamique…") : tr("Mise à jour des objets dynamiques…"),
         [&](img::Document& d) {
             int n = 0;
             for (const auto& [p, c, stamp] : read) n += img::relinkSmartObjects(d, p, c, stamp);
@@ -1044,19 +1092,24 @@ void MainWindow::updateLinkedContent(bool all)
 
 bool MainWindow::relinkSmartObject(const QString& given)
 {
-    Session* s = idleSession();
+    const QPointer<Session> s = idleSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     if (!l || (!l->smart && img::psd::cachedSmartSource(*l) != img::psd::SmartSource::Linked)) return false;
     const auto uid = l->uid;
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Rééditer le lien au fichier"), lastDir(), openFilters()) : given;
     if (path.isEmpty()) return false;
     QString why;
-    const auto c = readContents(path, &why);
+    bool cancelled = false;
+    const auto c = readContents(path, &why, &cancelled);
+    if (cancelled) {
+        statusBar()->showMessage(tr("Opération annulée."), 6000);
+        return false;
+    }
     if (!c) {
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return false;
     }
-    if (idleSession() != s || !(l = s->doc().activeLayer()) || l->uid != uid) return false;
+    if (!s || idleSession() != s || !(l = s->doc().activeLayer()) || l->uid != uid) return false;
     const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
     const auto stamp = linkedFileStamp(path);
     if (!l->smart) {
@@ -1067,7 +1120,8 @@ bool MainWindow::relinkSmartObject(const QString& given)
         return done;
     }
     const uint64_t id = l->smart->contentsId;
-    const bool relinked = s->editLayers(
+    const bool relinked = editLayersAside(
+        s, tr("Mise à jour de l'objet dynamique…"),
         [&](img::Document& d) {
             return editInstances(
                 d, id,

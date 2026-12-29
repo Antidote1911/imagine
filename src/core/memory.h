@@ -16,4 +16,7 @@ MemorySample measureMemory();
 // moins 256 Mio) restent toujours à l'ordinateur. 0 si la mémoire est inconnue
 uint64_t memoryCeiling(const MemorySample& m, int percent);
 
+// Le plus que les pixels d'une seule image rééchantillonnée peuvent prendre : 8 Gio, ou toute la mémoire vive quand il y en a plus
+uint64_t rasterBudget(const MemorySample& m);
+
 } // namespace img

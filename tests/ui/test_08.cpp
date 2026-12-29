@@ -9493,7 +9493,9 @@ private slots:
         QVERIFY(s->doc().layer(frame).frame && img::frameContent(s->doc(), frame) == -1);
 
         // Le choix du calque de pixels reste indépendant de la transformation et du redimensionnement.
-        prefs.alwaysCreateSmartObjectsWhenPlacing = false;
+        prefs = Preferences::load(); // ce que la boîte a enregistré
+        prefs.resizeImageDuringPlace = true;
+        prefs.alwaysCreateSmartObjectsWhenPlacing = prefs.skipTransformWhenPlacing = false;
         prefs.save();
         MainWindow pixels;
         pixels.show();

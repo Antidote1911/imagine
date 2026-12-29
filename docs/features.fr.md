@@ -2623,6 +2623,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Une fenêtre flottante de panneaux se réduit en icônes, par le menu de son onglet.
 - **Appliquer une image** accepte un calque dont les pixels sont verrouillés et garde sa transparence.
 - Préférences › Outils : chaque réglage s'explique au survol.
+- **Remplacer le contenu**, **Rééditer le lien** et **Mettre à jour** ne figent plus la fenêtre et peuvent s'annuler.
+- Ctrl + Inser copie et Maj + Inser colle.
+- Sous Windows, un droplet se lance par un raccourci : enregistrez de nouveau vos anciens droplets.
+- Deux fenêtres d'Imagine gardent chacune leurs réglages.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

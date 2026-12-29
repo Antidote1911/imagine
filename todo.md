@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Fichiers, série 443 : préférences de deux fenêtres (#475), taille d'image refusée faute de mémoire (#1544), Ctrl+Inser et
+      Maj+Inser (#531), droplets par raccourci `.lnk` et lisibles du seul propriétaire (#13718, #8870).
+- [ ] Droplet `.lnk` jamais ouvert sur un vrai Windows.
+- [ ] Encore sur le fil principal : interpolation des objets dynamiques, relecture des liens après un enregistrement, surveillance
+      automatique des liens, objets PSD gardés en cache.
 - [x] Liste des polices : l'exemple ne touche plus la dernière ligne (« Bitstream Vera Sans », Très grande), série 443. Vu par la
       vérification sur une autre machine ; l'essai parcourt toutes les polices installées.
 - [x] Appliquer une image sur un calque verrouillé (#14476), info-bulles de Préférences › Outils (#19008), série 443.
@@ -62,7 +67,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       EXIF sRVB (#204), Ctrl+Z dans les boîtes de filtre et de réglage simple (#4697), pipette précise des boîtes (#9836), alerte
       d'alignement (#16708), mode Bitmap (#10484, #17702), opacités tapées de suite (#20305), moyenne de la Pipette au zoom de la
       vue (#11751).
-- [ ] Balise EXIF et règles de couleur pour Ouvrir en tant qu'objet dynamique (#204).
+- [x] Balise EXIF et règles de couleur pour Ouvrir en tant qu'objet dynamique (#204), série 443.
 - [x] Ctrl+Z dans Courbes, Niveaux, Teinte/Saturation et les autres boîtes de réglage (#4697), série 442
       (`test_448_peinture.cpp`). L'état gardé hors des champs revient par `AdjustDialog::setRestore`.
 - [ ] Ctrl+Z dans la boîte Correspondance des couleurs.
@@ -89,10 +94,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       limite de taille nommée (#19829).
 - [x] Importer lit et met à l'échelle le fichier dans un autre fil, avec Annuler (#10147), série 441 (`test_444_fichiers.cpp`).
       JPEG 2000, JPEG XL et HEIF vont au bout du décodage avant de s'arrêter.
-- [ ] Remplacer le contenu, Rééditer le lien et Mettre à jour lisent encore le fichier sur le fil principal ; la comparaison avec
-      un autre document ouvert à l'enregistrement aussi (#32920).
+- [x] Remplacer le contenu, Rééditer le lien, Mettre à jour et la comparaison avec un autre document ouvert passent dans un
+      autre fil, avec Annuler (#32920), série 443.
 - [x] Galerie de filtres : elle avait déjà ses Ctrl+Z, Maj+Ctrl+Z et Ctrl+Y (#18553).
-- [ ] Enregistrement : l'échec de la mise sur disque du dossier n'est pas signalé (#5420).
+- [x] Enregistrement : l'échec de la mise sur disque du dossier est signalé (#5420, #9440), série 443.
+- [ ] Exportations : cet échec n'est pas encore signalé (#5420).
 - [ ] Remplissage d'après le contenu : aperçu réduit au-delà de 4096 px (#6530).
 - [x] Fondu sous Verrouiller la transparence avec la Forme d'historique (#19483), série 442 (`testDissolveHistoryLock`).
 - [x] Texte, série 439 (`test_439_objetsa.cpp`) : mot surligné par l'orthographe (#14188), glyphes récents (#30333), pointeur au
@@ -158,8 +164,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       rang, série 435.
 - [ ] Barre de titre du système : à voir sous un vrai bureau (X11, Wayland, Windows).
 - [ ] Rendu vidéo en GIF, WebP ou avec alpha (#3061) : non porté.
-- [ ] Anciens numéros PhotoCraft du domaine fichiers et boîtes : 409 titres pas encore comparés au code, et 371 écartés d'après
-      leur seul titre.
+- [ ] Anciens numéros PhotoCraft du domaine fichiers et boîtes : 143 titres écartés relus en série 443, environ 230 à relire et
+      13 lus sans comparaison. Relevé d'origine : 409 titres à comparer, et 371 écartés sur leur seul titre.
 - [x] Peinture, série 434 (`test_431_peinture.cpp`) : Tampon des calques visibles, Estampiller vers le bas et Estampiller les
       calques (#217, #6999) ; « Afficher les couches en couleur » (#2385) ; tuiles 32 bits deux fois plus rapides.
 - [ ] Ctrl + Alt + E sur un groupe seul : à vérifier dans Photoshop. Il va dans le calque du dessous, comme dans PhotoCraft.

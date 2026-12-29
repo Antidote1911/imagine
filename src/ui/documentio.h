@@ -52,5 +52,7 @@ inline std::function<void()> beforeOverwrite;
 QString keptOriginal(const Session* s, const QString& path);
 // De même pour le seul fichier d'un document ouvert, sauf s
 QString keptOpen(const Session* s, const QString& path);
+// Appelée dans le fil de cette comparaison, avant elle : pour les essais
+inline std::function<void()> comparing;
 
 } // namespace documentio

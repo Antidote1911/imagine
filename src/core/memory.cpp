@@ -85,4 +85,6 @@ uint64_t memoryCeiling(const MemorySample& m, int percent)
     return std::max(std::min(ceiling, reachable - std::min(reachable, headroom)), mib);
 }
 
+uint64_t rasterBudget(const MemorySample& m) { return std::max(m.total, uint64_t(8) << 30); }
+
 } // namespace img

@@ -11,6 +11,7 @@
 #include <QString>
 #include <QColor>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <array>
 #include <utility>
@@ -249,6 +250,13 @@ struct Preferences {
 
     static Preferences load();
     void save() const;
+    QVariantMap values() const; // chaque réglage, sous sa clé
+    // Les réglages tels que lus ou enregistrés la dernière fois ; ils ne comptent pas dans la comparaison
+    struct Stored : QVariantMap {
+        using QVariantMap::operator=;
+        bool operator==(const Stored&) const { return true; }
+    };
+    mutable Stored stored;
     bool operator==(const Preferences&) const = default;
 };
 

@@ -861,6 +861,30 @@ static void testExif()
     const CameraInfo j = readCameraInfo(jpg);
     CHECK(j.lensMake == "Canon" && j.lensModel == "24-105");
     CHECK(j.focal35 == 38 && std::abs(j.focal - 24) < 1e-9);
+    {
+        // Des milliers d'entrées sur les mêmes octets : un répertoire EXIF qui se désigne lui-même, un texte énorme (PhotoCraft #3683, #5982)
+        const auto many = [](uint16_t tag, uint16_t type, uint32_t count, uint32_t at) {
+            std::vector<uint8_t> f{'I', 'I', 42, 0, 8, 0, 0, 0, 0xff, 0xff};
+            for (int i = 0; i < 0xffff; ++i)
+                for (const uint32_t v : {uint32_t(tag) | uint32_t(type) << 16, count, at})
+                    for (int k = 0; k < 32; k += 8) f.push_back(static_cast<uint8_t>(v >> k));
+            f.resize(f.size() + 16);
+            return f;
+        };
+        const auto began = std::chrono::steady_clock::now();
+        CHECK(readCameraInfo(many(0x8769, 4, 1, 8)).make.empty());
+        CHECK(readCameraInfo(many(0x010F, 2, 700000, 10)).make.size() <= 700000);
+        CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(5));
+        std::vector<uint8_t> notes = many(0x927C, 7, 700000, 10);
+        const std::vector<uint8_t> main{1, 0, 0x69, 0x87, 4, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0}; // un IFD0 à la fin
+        const uint32_t end = static_cast<uint32_t>(notes.size());
+        for (int k = 0; k < 4; ++k) notes[4 + static_cast<size_t>(k)] = static_cast<uint8_t>(end >> 8 * k);
+        notes.insert(notes.end(), main.begin(), main.end());
+        size_t copied = 0;
+        const ExifFields fields = exifFields(notes);
+        for (const ExifField& one : fields.photo) copied += one.value.size();
+        CHECK(!fields.photo.empty() && copied <= notes.size());
+    }
     // Rien d'EXIF : tout à zéro ; données tronquées : pas de lecture hors du tampon
     CHECK(readCameraInfo(std::vector<uint8_t>{0xFF, 0xD8, 0xFF, 0xD9}).bestFocal() == 0);
 
@@ -2026,6 +2050,13 @@ static void testRasterPnm()
         for (int k = 0; k < 32; k += 8) pfm.push_back(static_cast<uint8_t>(u >> k));
     }
     CHECK(decodePnm(pfm, t, err) && t.sample == S::F32 && t.f32(0) == 2.f && t.f32(1) == 0.25f); // de bas en haut
+    // Un en-tête seul : refusé avant de réserver l'image (PhotoCraft #1110)
+    for (const char* head : {"P1 9000 9000 ", "P2 9000 9000 255 ", "P3 9000 9000 65535 ", "P4 9000 9000\n", "P5 9000 9000 255\n", "P6 9000 9000 65535\n",
+                             "P7\nWIDTH 9000\nHEIGHT 9000\nDEPTH 4\nMAXVAL 255\nENDHDR\n", "PF\n9000 9000\n-1.0\n"}) {
+        RasterImage none;
+        CHECK(!decodePnm(bytes(head), none, err) && none.data.empty() && err == "Netpbm : données tronquées.");
+    }
+    CHECK(decodePnm(bytes("P2 2 2 9 1 2 3 4"), t, err) && decodePnm(bytes("P1 3 1 010"), t, err));
     CHECK(!decodePnm(bytes("P2 1 1 255 300"), t, err) && !decodePnm(bytes("P6 2 2 255\n12"), t, err) && !decodePnm(bytes("P7\nWIDTH 1\nENDHDR\n"), t, err));
     // L'encodeur choisit P5, P6, P7 ou PFM d'après l'image
     for (L l : {L::Gray, L::Rgb, L::GrayA, L::Rgba, L::Cmyk, L::CmykA})
@@ -3365,6 +3396,14 @@ static void testZip()
     const auto zb = ZipReader::open(broken);
     why.clear();
     CHECK(zb && !zb->read("stack.xml", 1 << 20, &why) && !why.empty());
+    // Une taille que Deflate ne peut pas donner : refusée sans réserver la mémoire (PhotoCraft #1956)
+    std::vector<uint8_t> forged = bytes;
+    const std::string entry = "stack.xml";
+    const auto last = std::find_end(forged.begin(), forged.end(), entry.begin(), entry.end()); // dans le répertoire central
+    for (int k = 0; k < 4; ++k) *(last - 46 + 24 + k) = k == 3 ? 0x7f : 0xff;
+    const auto zf = ZipReader::open(forged);
+    why.clear();
+    CHECK(zf && !zf->read("stack.xml", SIZE_MAX, &why) && why == "stack.xml : taille incohérente");
     CHECK(!ZipReader::open(std::vector<uint8_t>(100, 0)));
     CHECK(!zipMimetype(std::vector<uint8_t>(100, 0)));
 }

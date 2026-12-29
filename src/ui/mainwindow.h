@@ -186,6 +186,9 @@ public:
     // Fait work, qui ne touche pas à l'interface, dans un autre fil ; une boîte label paraît si c'est long, et l'arrête. Faux :
     // annulé (cancelled), ou la mémoire a manqué et error le dit
     bool awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error);
+    // Session::editLayers, dont edit travaille dans un autre fil sur une copie du document ; faux aussi, avec un message, si l'attente
+    // est annulée ou si le document a changé entre-temps. edit ne touche qu'aux calques
+    bool editLayersAside(Session* s, const QString& waiting, const std::function<bool(img::Document&)>& edit, const QString& label);
     // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
     std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
     // Filtres dynamiques (smartfilters.cpp)

@@ -775,7 +775,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     s->writeLogToMetadata();
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QLatin1String("pdf")) {
-        const PdfSaveResult pdf = options && options->pdfX ? documentToPdfX(s->doc(), *options->pdfX, QFileInfo(s->path().isEmpty() ? path : s->title()).completeBaseName())
+        PdfSaveResult pdf = options && options->pdfX ? documentToPdfX(s->doc(), *options->pdfX, QFileInfo(s->path().isEmpty() ? path : s->title()).completeBaseName())
                                                            : documentToPdf(s->doc());
         if (pdf.bytes.isEmpty()) return refuse(pdf.error);
         QString error;
@@ -787,6 +787,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
             fileWritten(s, path);
             afterSave(s, path, copy);
         }
+        if (!error.isEmpty()) pdf.warnings << error; // le dossier, pas sur disque
         statusBar()->showMessage(pdf.warnings.join(QLatin1Char(' ')), 10000);
         return true;
     }
@@ -892,6 +893,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
                                         : tr("Enregistré.");
             if (!w.notes.isEmpty()) message += QLatin1Char(' ') + w.notes.join(QLatin1Char(' ')), time = 10000;
         }
+        if (!w.error.isEmpty()) message += QLatin1Char(' ') + w.error, time = 15000; // le dossier, pas sur disque (filebands::save)
         // Ce que le fichier du document a maintenant, même par une copie posée dessus ; ce n'est pas un état de l'historique
         if (to && psd && (!asCopy || own)) to->doc().psdMerged = saving->doc.psdMerged = suffix == QLatin1String("psb") ? std::nullopt : std::optional(w.merged);
         if (to && !asCopy) to->markSaved(path, *saving);

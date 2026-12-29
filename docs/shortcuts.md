@@ -149,6 +149,7 @@ and the state you reached.
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | Ctrl+Alt+Z | toggle the last history state |
 | Ctrl+X, Ctrl+C, Ctrl+Shift+C, Ctrl+V, Ctrl+Shift+V, Del | cut, copy, copy merged, paste, paste in place, clear |
+| Ctrl+Insert, Shift+Insert | copy, paste |
 | Arrows (move) | 1 px; with Shift: 10 px |
 | Ctrl+arrows (tools that Ctrl turns into Move) | move the layer by 1 px; with Shift: 10 px |
 | Right-click far from the box (Free Transform) | apply the transformation |

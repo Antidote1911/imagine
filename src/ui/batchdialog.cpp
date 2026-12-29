@@ -462,6 +462,33 @@ QString execLine(const QString& program, const QString& droplet)
 #endif
 } // namespace
 
+QByteArray shellLink(const QString& target, const QString& arguments)
+{
+    constexpr qsizetype kTarget = 260;
+    if (target.isEmpty() || target.size() >= kTarget || arguments.size() > 0xffff) return {};
+    QByteArray out;
+    const auto put = [&](uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) out += static_cast<char>(v >> (8 * i));
+    };
+    // En-tête : sa taille, son identifiant, les options (arguments, Unicode, cible dans un bloc d'environnement), puis des zéros autour
+    // de l'affichage normal
+    put(0x4c, 4);
+    out += QByteArray::fromHex("0114020000000000c000000000000046");
+    put(0x20 | 0x80 | 0x200, 4);
+    out += QByteArray(4 + 3 * 8 + 4 + 4, '\0');
+    put(1, 4);
+    out += QByteArray(2 + 2 + 4 + 4, '\0');
+    put(static_cast<uint32_t>(arguments.size()), 2);
+    for (const QChar c : arguments) put(c.unicode(), 2);
+    // La cible : 260 octets ASCII, que l'Explorateur ne lit pas, puis 260 unités UTF-16
+    put(0x314, 4);
+    put(0xa0000001, 4);
+    for (qsizetype i = 0; i < kTarget; ++i) put(i >= target.size() ? 0 : target[i].unicode() < 128 ? target[i].unicode() : '?', 1);
+    for (qsizetype i = 0; i < kTarget; ++i) put(i < target.size() ? target[i].unicode() : 0, 2);
+    put(0, 4);
+    return out;
+}
+
 bool writeDroplet(const BatchSettings& s, const img::Action& action, const QString& program, QString& launcher, QString& error, const std::vector<img::ActionSet>& library)
 {
     QString path = s.dropletPath;
@@ -501,13 +528,17 @@ bool writeDroplet(const BatchSettings& s, const img::Action& action, const QStri
     }
     // Le lanceur : y déposer des fichiers lance Imagine sur eux
     const QString absolute = QFileInfo(path).absoluteFilePath();
-    const QString stem = absolute.chopped(QFileInfo(absolute).suffix().size() + 1);
+    [[maybe_unused]] const QString stem = absolute.chopped(QFileInfo(absolute).suffix().size() + 1);
     QByteArray text;
 #if defined(Q_OS_WIN)
-    launcher = stem + QStringLiteral(".cmd");
-    text = QStringLiteral("@echo off\r\nrem Droplet d'Imagine : exécute l'action sur les fichiers déposés.\r\n\"%1\" --droplet \"%2\" %*\r\n")
-               .arg(QDir::toNativeSeparators(program), QDir::toNativeSeparators(absolute))
-               .toLocal8Bit();
+    // Un raccourci reçoit les fichiers déposés tels quels ; dans un .cmd, « a&calc&b.png » lançait calc (PhotoCraft #13718)
+    launcher = absolute + QStringLiteral(".lnk");
+    text = shellLink(QDir::toNativeSeparators(program), QStringLiteral("--droplet \"%1\"").arg(QDir::toNativeSeparators(absolute)));
+    if (text.isEmpty()) {
+        error = QObject::tr("Le droplet est enregistré, mais son lanceur n'a pas pu être écrit : %1").arg(QObject::tr("le chemin est trop long pour un raccourci."));
+        launcher.clear();
+        return true;
+    }
 #elif defined(Q_OS_MACOS)
     launcher = stem + QStringLiteral(".command");
     text = QStringLiteral("#!/bin/sh\n# Droplet d'Imagine : exécute l'action sur les fichiers déposés.\nexec %1 --droplet %2 \"$@\"\n").arg(shellQuote(program), shellQuote(absolute)).toUtf8();
@@ -525,7 +556,7 @@ bool writeDroplet(const BatchSettings& s, const img::Action& action, const QStri
         return true;
     }
     shim.close();
-    shim.setPermissions(shim.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup | QFileDevice::ExeOther);
+    shim.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); // pour soi seul (PhotoCraft #8870)
     return true;
 }
 

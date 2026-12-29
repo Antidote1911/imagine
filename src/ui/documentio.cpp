@@ -23,6 +23,7 @@
 #include "rawopen.h"
 #include "session.h"
 
+#include <QElapsedTimer>
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
@@ -30,15 +31,21 @@
 #include <QGlyphRun>
 #include <QImageReader>
 #include <QPainterPath>
+#include <QProgressDialog>
 #include <QRawFont>
 #include <QSaveFile>
 #include <QTextLayout>
 #include <QThread>
 #include <QTransform>
 
+#include <climits>
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <map>
 #include <memory>
+#include <system_error>
+#include <thread>
 
 namespace documentio {
 
@@ -260,7 +267,10 @@ bool writeBytes(const QString& path, const QByteArray& bytes, QString& error)
     QSaveFile out(path);
     if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) {
         filebands::keepAttributes(path, out.handle());
-        if (out.commit()) return true;
+        if (out.commit()) {
+            error = filebands::folderNotice(path);
+            return true;
+        }
     }
     error = out.errorString();
     return false;
@@ -292,12 +302,43 @@ QString keptOriginal(const Session* s, const QString& path)
 
 QString keptOpen(const Session* s, const QString& path)
 {
-    const QFileInfo file(path);
-    if (!file.exists()) return {};
+    const QString name = QFileInfo(path).fileName(), other = QCoreApplication::translate("MainWindow", "« %1 » est le fichier d'un autre document ouvert : fermez-le ou choisissez un autre dossier.").arg(name);
+    QStringList open;
     for (const QWidget* w : QApplication::allWidgets()) // sans parent, une vue fermée qui attend sa suppression
-        if (const auto* c = qobject_cast<const CanvasWidget*>(w); c && c->parentWidget() && c->session() && c->session() != s && !c->session()->path().isEmpty() && file == QFileInfo(c->session()->path()))
-            return QCoreApplication::translate("MainWindow", "« %1 » est le fichier d'un autre document ouvert : fermez-le ou choisissez un autre dossier.").arg(file.fileName());
-    return {};
+        if (const auto* c = qobject_cast<const CanvasWidget*>(w); c && c->parentWidget() && c->session() && c->session() != s && !c->session()->path().isEmpty() && !open.contains(c->session()->path()))
+            open << c->session()->path();
+    if (open.isEmpty()) return {};
+    const auto same = [path, open, before = comparing] {
+        if (before) before();
+        const QFileInfo file(path);
+        return file.exists() && std::ranges::any_of(open, [&](const QString& p) { return file == QFileInfo(p); });
+    };
+    if (!QThread::isMainThread()) return same() ? other : QString();
+    // Un partage de réseau éteint peut mettre des dizaines de secondes à répondre : la question est posée à part, et la fenêtre
+    // répond. Annuler n'attend pas la réponse, et n'écrit rien (PhotoCraft #32920)
+    auto answer = std::make_shared<std::promise<bool>>();
+    std::future<bool> answered = answer->get_future();
+    try {
+        std::thread([answer, same] { answer->set_value(same()); }).detach();
+    } catch (const std::system_error&) { // plus de fil disponible
+        return same() ? other : QString();
+    }
+    std::unique_ptr<QProgressDialog> waiting;
+    QElapsedTimer clock;
+    clock.start();
+    while (answered.wait_for(std::chrono::milliseconds(30)) != std::future_status::ready) {
+        if (!waiting) {
+            waiting = std::make_unique<QProgressDialog>(QCoreApplication::translate("MainWindow", "Comparaison de « %1 » avec les documents ouverts…").arg(name),
+                                                        QCoreApplication::translate("MainWindow", "Annuler"), 0, 0, QApplication::activeModalWidget() ? QApplication::activeModalWidget() : QApplication::activeWindow());
+            waiting->setObjectName(QStringLiteral("comparingDialog"));
+            waiting->setWindowModality(Qt::ApplicationModal);
+            waiting->setMinimumDuration(INT_MAX); // montrée ici, sa barre n'ayant pas de fin
+        }
+        if (!waiting->isVisible() && clock.elapsed() >= 500) waiting->show();
+        QApplication::processEvents(waiting->isVisible() ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
+        if (waiting->wasCanceled()) return QCoreApplication::translate("MainWindow", "« %1 » n'a pas pu être comparé aux documents ouverts : rien n'est écrit.").arg(name);
+    }
+    return answered.get() ? other : QString();
 }
 
 } // namespace documentio

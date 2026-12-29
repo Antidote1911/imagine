@@ -12551,6 +12551,34 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Le fichier est enregistré, mais le système n&apos;a pas pu mettre son dossier sur disque (%1) : une coupure de courant maintenant pourrait rendre l&apos;ancien.</source>
+        <translation>The file is saved, but the system could not flush its folder to disk (%1): a power cut now could bring the old file back.</translation>
+    </message>
+    <message>
+        <source>Comparaison de « %1 » avec les documents ouverts…</source>
+        <translation>Comparing “%1” with the open documents…</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être comparé aux documents ouverts : rien n&apos;est écrit.</source>
+        <translation>“%1” could not be compared with the open documents, so nothing was written.</translation>
+    </message>
+    <message>
+        <source>Opération annulée.</source>
+        <translation>Operation canceled.</translation>
+    </message>
+    <message>
+        <source>Le document a changé pendant le calcul : rien n&apos;est modifié.</source>
+        <translation>The document changed during the calculation, so nothing was modified.</translation>
+    </message>
+    <message>
+        <source>Mise à jour de l&apos;objet dynamique…</source>
+        <translation>Updating the Smart Object…</translation>
+    </message>
+    <message>
+        <source>Mise à jour des objets dynamiques…</source>
+        <translation>Updating the Smart Objects…</translation>
+    </message>
+    <message>
         <source>Mémoire insuffisante.</source>
         <translation>Not enough memory.</translation>
     </message>
@@ -29002,6 +29030,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>The droplet was saved, but its launcher could not be written: %1</translation>
     </message>
     <message>
+        <source>le chemin est trop long pour un raccourci.</source>
+        <translation>the path is too long for a shortcut.</translation>
+    </message>
+    <message>
         <source>« %1 » n&apos;est pas un droplet d&apos;Imagine.</source>
         <translation>&quot;%1&quot; is not an Imagine droplet.</translation>
     </message>
@@ -31108,6 +31140,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Impossible de coller : le groupe du calque est verrouillé.</source>
         <translation>Could not paste: the layer’s group is locked.</translation>
+    </message>
+    <message>
+        <source>Une image de %1 × %2 pixels prendrait %3, et cet ordinateur ne peut en tenir que %4 : choisissez une taille plus petite.</source>
+        <translation>A %1 × %2 pixel image would take %3, and this computer can only hold %4: choose a smaller size.</translation>
     </message>
     <message>
         <source>Impossible de coller : la copie et la cible doivent avoir le même nombre de couches de couleur.</source>
