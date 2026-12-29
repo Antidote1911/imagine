@@ -440,6 +440,11 @@ void MainWindow::createHome()
         toolBox_->setScreenMode(screenMode_); // le plein écran a pu être refusé
     });
     connect(optionsBar_, &OptionsBar::homeRequested, command(QStringLiteral("window.home")), &QAction::trigger);
+    connect(optionsBar_, &OptionsBar::searchRequested, this, [this] {
+        command(QStringLiteral("edit.search"))->trigger();
+        optionsBar_->searchButton()->setChecked(searchOpen_);
+    });
+    connect(optionsBar_->workspaceButton()->menu(), &QMenu::aboutToShow, this, &MainWindow::fillWorkspaceButton);
     connect(area_, &DocumentArea::openRequested, command(QStringLiteral("file.open")), &QAction::trigger);
     for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
         if (it.key().startsWith(QLatin1String("window.panel.")))
@@ -2268,7 +2273,7 @@ void MainWindow::refreshWorkspaceMenu()
     if (!first) return;
     QMenu* menu = nullptr; // le sous-menu Espace de travail, où l'action est placée
     for (QObject* o : first->associatedObjects())
-        if (auto* m = qobject_cast<QMenu*>(o)) menu = m;
+        if (auto* m = qobject_cast<QMenu*>(o); m && m != optionsBar_->workspaceButton()->menu()) menu = m;
     QStringList names = customWorkspaces();
     std::ranges::stable_sort(names, {}, [](const QString& n) { return n.toLower(); });
     QStringList present;
@@ -2309,6 +2314,27 @@ void MainWindow::refreshWorkspaceMenu()
         }
     for (QAction* a : customWorkspaceActions_) a->setChecked(QStringLiteral("custom:") + a->text() == workspace_);
     if (QAction* reset = commands_.value(QStringLiteral("workspace.reset"))) reset->setText(tr("Réinitialiser %1").arg(workspaceTitle(workspace_)));
+}
+
+// Le menu du bouton au bout de la barre d'options : les espaces prédéfinis par nom, ceux de l'utilisateur, puis Réinitialiser,
+// Nouvel espace et Supprimer (PhotoCraft #16799). Les commandes sont celles de Fenêtre › Espace de travail
+void MainWindow::fillWorkspaceButton()
+{
+    refreshWorkspaceMenu();
+    QMenu* menu = optionsBar_->workspaceButton()->menu();
+    menu->clear();
+    QList<QAction*> builtin;
+    for (const QString& id : kBuiltinWorkspaces)
+        if (QAction* a = commands_.value(QStringLiteral("window.workspace.") + id); a && a->isVisible()) builtin << a;
+    std::ranges::stable_sort(builtin, [](QAction* a, QAction* b) { return QString::localeAwareCompare(a->text(), b->text()) < 0; });
+    menu->addActions(builtin);
+    if (!customWorkspaceActions_.isEmpty()) {
+        menu->addSeparator();
+        menu->addActions(customWorkspaceActions_);
+    }
+    menu->addSeparator();
+    for (const char* id : {"workspace.reset", "workspace.new", "workspace.delete"})
+        if (QAction* a = commands_.value(QLatin1String(id))) menu->addAction(a);
 }
 
 void MainWindow::askDeleteNote(int index)

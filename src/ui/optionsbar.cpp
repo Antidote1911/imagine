@@ -932,7 +932,52 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     connect(stack_, &QStackedWidget::currentChanged, this, fit);
     fit(stack_->currentIndex());
     addWidget(stack_);
+    // Au bout de la barre, pour tous les outils : Rechercher, puis l'espace de travail (PhotoCraft #16799, #16800)
+    end_ = new QWidget(this);
+    end_->setObjectName(QStringLiteral("optionsEnd"));
+    auto* row = new QHBoxLayout(end_);
+    row->setContentsMargins(4, 0, 6, 0);
+    row->setSpacing(2);
+    search_ = iconButton("search", tr("Rechercher des outils, de l'aide et plus"), true);
+    search_->setObjectName(QStringLiteral("optionsSearch"));
+    search_->setAccessibleName(tr("Rechercher"));
+    search_->setCheckable(true);
+    connect(search_, &QToolButton::clicked, this, &OptionsBar::searchRequested);
+    workspaces_ = iconButton("app-window", tr("Choisir un espace de travail"), true);
+    workspaces_->setObjectName(QStringLiteral("optionsWorkspace"));
+    workspaces_->setAccessibleName(workspaces_->toolTip());
+    workspaces_->setPopupMode(QToolButton::InstantPopup);
+    workspaces_->setMenu(new QMenu(workspaces_));
+    row->addWidget(search_);
+    row->addWidget(workspaces_);
     refresh();
+}
+
+bool OptionsBar::event(QEvent* event)
+{
+    const bool done = QToolBar::event(event);
+    if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show) placeEnd();
+    return done;
+}
+
+// Le bout de la barre ne prend que la place que la page de l'outil laisse : dans une fenêtre étroite, il se cache
+void OptionsBar::placeEnd()
+{
+    if (!end_ || !stack_ || !stack_->currentWidget()) return;
+    constexpr int kEdge = 16; // les marges de QToolBar et de la rangée : au plus juste, la page défilerait
+    const int w = end_->sizeHint().width();
+    const bool rtl = isRightToLeft();
+    const int before = rtl ? width() - stack_->geometry().right() - 1 : stack_->x();
+    // Une page qui défile demande ce que prend sa rangée entière
+    const QWidget* page = stack_->currentWidget();
+    const auto* view = page->findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly);
+    const int wanted = (view && view->widget() ? view->widget() : page)->sizeHint().width();
+    const bool fits = !stack_->isHidden() && before + wanted + kEdge + w <= width();
+    const QMargins room = !fits ? QMargins() : rtl ? QMargins(w, 0, 0, 0) : QMargins(0, 0, w, 0);
+    if (contentsMargins() != room) setContentsMargins(room);
+    end_->setGeometry(rtl ? 0 : width() - w, 0, w, height());
+    end_->setVisible(fits);
+    if (fits) end_->raise();
 }
 
 QToolButton* OptionsBar::brushSettingsButton()

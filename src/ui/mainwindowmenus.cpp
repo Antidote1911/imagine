@@ -1317,6 +1317,7 @@ void MainWindow::showSearch(bool open)
         addDockWidget(Qt::RightDockWidgetArea, searchDock_);
     }
     searchOpen_ = open;
+    optionsBar_->searchButton()->setChecked(open);
     if (!searchDock_) return;
     const bool shown = open && pages_->currentWidget() != home_, focused = searchDock_->isAncestorOf(QApplication::focusWidget());
     searchDock_->setVisible(shown);

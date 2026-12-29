@@ -972,6 +972,7 @@ private:
     void switchToolbar(const QString& left, const QString& id);
     void applyWorkspace(const QString& id);         // l'état modifié s'il y en a un, sinon l'original
     void storeWorkspaceChanges();                   // garde les modifications de l'espace actif
+    void fillWorkspaceButton();
     void refreshWorkspaceMenu();
     QString workspaceTitle(const QString& id) const;
     QByteArray defaultDocks_;                       // disposition « Les indispensables », avant toute restauration

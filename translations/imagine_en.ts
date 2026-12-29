@@ -21087,6 +21087,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Remplir la fenêtre active avec l&apos;image</source>
         <translation>Zoom current window to fill the screen</translation>
     </message>
+    <message>
+        <source>Rechercher des outils, de l&apos;aide et plus</source>
+        <translation>Search for tools, help, and more</translation>
+    </message>
+    <message>
+        <source>Rechercher</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>Choisir un espace de travail</source>
+        <translation>Choose a Workspace</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>

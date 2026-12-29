@@ -216,6 +216,87 @@ private slots:
         canvas->session()->setUnsaved(false);
     }
 
+    // Au bout de la barre d'options : la loupe ouvre et ferme la recherche (PhotoCraft #16800)
+    void optionsBarSearchButton()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 100, 80, 1900);
+        QVERIFY(canvas);
+        w.setTool(Tool::Hand);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* loupe = bar->findChild<QToolButton*>(QStringLiteral("optionsSearch"));
+        auto* end = bar->findChild<QWidget*>(QStringLiteral("optionsEnd"));
+        QVERIFY(loupe && end);
+        QTRY_VERIFY(loupe->isVisible());
+        QCOMPARE(end->mapTo(bar, QPoint(end->width(), 0)).x(), bar->width());
+        QTest::mouseClick(loupe, Qt::LeftButton);
+        auto* panel = w.findChild<SearchPanel*>();
+        QVERIFY(panel && panel->isVisible() && loupe->isChecked());
+        QTest::mouseClick(loupe, Qt::LeftButton);
+        QVERIFY(!panel->isVisible() && !loupe->isChecked());
+        // La commande du menu met aussi le bouton à jour
+        w.command(QStringLiteral("edit.search"))->trigger();
+        QVERIFY(loupe->isChecked());
+        w.command(QStringLiteral("edit.search"))->trigger();
+        QVERIFY(!loupe->isChecked());
+        // Une barre trop étroite pour la page de l'outil et ces boutons garde la page
+        w.setTool(Tool::Brush);
+        w.resize(700, 700);
+        QTRY_VERIFY2(!end->isVisible(), qPrintable(QStringLiteral("%1 %2 %3").arg(w.width()).arg(bar->width()).arg(bar->sizeHint().width())));
+        QCOMPARE(bar->contentsMargins(), QMargins());
+        w.resize(1900, 1000);
+        w.setTool(Tool::Hand);
+        QTRY_VERIFY(end->isVisible());
+        canvas->session()->setUnsaved(false);
+    }
+
+    // Puis l'espace de travail : les prédéfinis par nom, ceux de l'utilisateur, Réinitialiser, Nouveau et Supprimer (PhotoCraft #16799)
+    void optionsBarWorkspaceMenu()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 100, 80, 1900);
+        QVERIFY(canvas);
+        w.setTool(Tool::Hand);
+        auto* button = w.findChild<OptionsBar*>()->findChild<QToolButton*>(QStringLiteral("optionsWorkspace"));
+        QVERIFY(button);
+        QTRY_VERIFY(button->isVisible());
+        QMenu* menu = button->menu();
+        emit menu->aboutToShow();
+        const QList<QAction*> first = menu->actions();
+        QStringList names;
+        int checked = 0;
+        for (QAction* a : first) {
+            if (a->isSeparator()) break;
+            names << a->text();
+            checked += a->isChecked();
+        }
+        QVERIFY(names.size() >= 5);
+        QCOMPARE(checked, 1);
+        QStringList sorted = names;
+        std::ranges::stable_sort(sorted, [](const QString& a, const QString& b) { return QString::localeAwareCompare(a, b) < 0; });
+        QCOMPARE(names, sorted);
+        QCOMPARE(first.last(), w.command(QStringLiteral("workspace.delete")));
+        QCOMPARE(first[first.size() - 2], w.command(QStringLiteral("workspace.new")));
+        QCOMPARE(first[first.size() - 3], w.command(QStringLiteral("workspace.reset")));
+        // Rouvrir ne double rien, et le sous-menu Fenêtre › Espace de travail garde ses commandes
+        emit menu->aboutToShow();
+        QCOMPARE(menu->actions(), first);
+        // Choisir un espace : la coche et Réinitialiser suivent
+        QAction* other = nullptr;
+        for (QAction* a : first)
+            if (!a->isSeparator() && a->isCheckable() && !a->isChecked()) other = a;
+        QAction* was = nullptr;
+        for (QAction* a : first)
+            if (a->isChecked()) was = a;
+        QVERIFY(other && was);
+        other->trigger();
+        emit menu->aboutToShow();
+        QVERIFY(other->isChecked() && !was->isChecked());
+        QVERIFY(w.command(QStringLiteral("workspace.reset"))->text().contains(other->text().remove(QLatin1Char('&'))));
+        was->trigger();
+        canvas->session()->setUnsaved(false);
+    }
+
     // Journal de l'historique dans les métadonnées : il suit celui que garde le fichier, et Annuler ne l'efface pas
     void historyLogInMetadata()
     {

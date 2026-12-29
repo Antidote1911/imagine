@@ -115,7 +115,11 @@ public:
     std::function<bool()> componentsChosen; // outil Sélection de tracé : des composants sont-ils choisis ?
     void showCount(const img::Document* doc); // outil Comptage : groupes et nombre du document actif
 
+    QToolButton* searchButton() const { return search_; }
+    QToolButton* workspaceButton() const { return workspaces_; } // MainWindow remplit son menu
+
 protected:
+    bool event(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
@@ -125,6 +129,7 @@ signals:
     void compareViewChosen(int view); // CanvasWidget::CompareView
     void allToolsReset();
     void homeRequested();
+    void searchRequested();
     void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action
     void familyHovered(const QString& family);
     void shapeColorTried(bool stroke, const QColor& color); // de même, le fond ou le contour de la forme
@@ -240,6 +245,10 @@ signals:
     void clearSamplersRequested(); // Échantillonnage de couleur : « Effacer tout » // Rotation de l'affichage : angle tapé, ou 0 (« Réinitialiser la vue »)
 
 private:
+    void placeEnd();
+    QWidget* end_ = nullptr; // Rechercher et l'espace de travail, au bout de la barre
+    QToolButton* search_ = nullptr;
+    QToolButton* workspaces_ = nullptr;
     struct BrushPage {
         img::BrushSettings* settings = nullptr;
         QToolButton* preset = nullptr;
