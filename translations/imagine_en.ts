@@ -283,6 +283,106 @@
         <translation>Comp %1</translation>
     </message>
     <message>
+        <source>Modifier le calque de texte</source>
+        <translation>Edit Type Layer</translation>
+    </message>
+    <message>
+        <source>Définir le style de caractère</source>
+        <translation>Set Character Style</translation>
+    </message>
+    <message>
+        <source>Définir le style de paragraphe</source>
+        <translation>Set Paragraph Style</translation>
+    </message>
+    <message>
+        <source>%1 pt</source>
+        <translation>%1 pt</translation>
+    </message>
+    <message>
+        <source>Police : %1</source>
+        <translation>Font: %1</translation>
+    </message>
+    <message>
+        <source>Style : %1</source>
+        <translation>Style: %1</translation>
+    </message>
+    <message>
+        <source>Corps : %1</source>
+        <translation>Size: %1</translation>
+    </message>
+    <message>
+        <source>Interligne : %1</source>
+        <translation>Leading: %1</translation>
+    </message>
+    <message>
+        <source>automatique</source>
+        <translation>auto</translation>
+    </message>
+    <message>
+        <source>Approche : %1</source>
+        <translation>Tracking: %1</translation>
+    </message>
+    <message>
+        <source>Couleur : %1</source>
+        <translation>Color: %1</translation>
+    </message>
+    <message>
+        <source>Alignement : %1</source>
+        <translation>Alignment: %1</translation>
+    </message>
+    <message>
+        <source>tout justifié</source>
+        <translation>justify all</translation>
+    </message>
+    <message>
+        <source>justifié, dernière ligne à gauche</source>
+        <translation>justify last left</translation>
+    </message>
+    <message>
+        <source>justifié, dernière ligne au centre</source>
+        <translation>justify last centered</translation>
+    </message>
+    <message>
+        <source>justifié, dernière ligne à droite</source>
+        <translation>justify last right</translation>
+    </message>
+    <message>
+        <source>au centre</source>
+        <translation>center</translation>
+    </message>
+    <message>
+        <source>à droite</source>
+        <translation>right</translation>
+    </message>
+    <message>
+        <source>à gauche</source>
+        <translation>left</translation>
+    </message>
+    <message>
+        <source>Retrait à gauche : %1</source>
+        <translation>Left indent: %1</translation>
+    </message>
+    <message>
+        <source>Retrait à droite : %1</source>
+        <translation>Right indent: %1</translation>
+    </message>
+    <message>
+        <source>Retrait de première ligne : %1</source>
+        <translation>First line indent: %1</translation>
+    </message>
+    <message>
+        <source>Espace avant : %1</source>
+        <translation>Space before: %1</translation>
+    </message>
+    <message>
+        <source>Espace après : %1</source>
+        <translation>Space after: %1</translation>
+    </message>
+    <message>
+        <source>Autres réglages de texte</source>
+        <translation>Other text settings</translation>
+    </message>
+    <message>
         <source>Afficher la vidéo modifiée</source>
         <translation>Show Altered Video</translation>
     </message>

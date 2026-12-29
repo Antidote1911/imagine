@@ -1441,6 +1441,19 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         return true;
     }
     case Kind::CollapseGroups: s->collapseAllGroups(); return true;
+    case Kind::TextOptions: { // les réglages posés hors saisie, sur les textes choisis
+        auto o = img::atn::textOptions(op);
+        const std::vector<int> texts = s->selectedTextLayers();
+        if (!o || texts.empty() || !std::ranges::all_of(texts, unlocked)) return false;
+        scaleTextOptions(*o, d.resolution > 0 ? d.resolution / 72 : 1);
+        const bool characters = !o->chars.empty(), paragraphs = o->paras.fields || o->list;
+        s->changeTexts(texts, [&o](const img::TextContent& was) {
+            img::TextContent t = was;
+            ToolState::applyTextOptions(t, 0, t.text.size(), *o);
+            return t;
+        }, characters == paragraphs || o->antialias ? CanvasWidget::tr("Modifier le calque de texte") : characters ? CanvasWidget::tr("Définir le style de caractère") : CanvasWidget::tr("Définir le style de paragraphe"));
+        return true;
+    }
     case Kind::LinkState: return s->linkLayers(op.v[0] != 0);
     case Kind::IndexedExact: {
         img::Document doc = d;

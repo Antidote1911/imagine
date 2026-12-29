@@ -7,6 +7,7 @@
 #include "core/layer.h"
 #include "core/smartobject.h"
 #include "core/shapes.h"
+#include "core/psd/atn.h"
 #include "i18n.h"
 #include "preferences.h"
 #include "shortcutsdialog.h"
@@ -1621,17 +1622,28 @@ void ToolState::previewTextColor(img::TextContent& t, size_t from, size_t to, co
     applyCharChange(t, from, to, patch);
 }
 
-void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const
+img::atn::TextOptions ToolState::chosenTextOptions() const
 {
-    applyCharChange(t, from, to, textChange());
-    img::ParaPatch p = paraChange();
-    p.fields &= ~img::ParaPatch::Sheet;
+    img::atn::TextOptions o{textChange(), paraChange(), {}, {}};
+    o.chars.fields &= ~img::CharPatch::Sheet;
+    o.paras.fields &= ~img::ParaPatch::Sheet;
+    if (listChosen) o.list = textList();
+    if (text.antialias != textShown.antialias) o.antialias = text.antialias;
+    return o;
+}
+
+void ToolState::applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, std::optional<Range> paragraphs)
+{
+    applyCharChange(t, from, to, o.chars);
+    const img::ParaPatch& p = o.paras;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
     if (p.fields) t.restyleParagraphs(pFrom, pTo, [&p](img::ParaStyle& s) { p.apply(s); });
-    if (listChosen)
-        for (auto [i, last] = t.paragraphsIn(pFrom, pTo); i <= last; ++i) t.setList(i, textList());
-    if (text.antialias != textShown.antialias) t.antialias = text.antialias;
+    if (o.list)
+        for (auto [i, last] = t.paragraphsIn(pFrom, pTo); i <= last; ++i) t.setList(i, *o.list);
+    if (o.antialias) t.antialias = *o.antialias;
 }
+
+void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const { applyTextOptions(t, from, to, chosenTextOptions(), paragraphs); }
 
 void ToolState::setTextList(img::TextContent::List list)
 {

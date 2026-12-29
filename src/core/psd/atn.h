@@ -221,7 +221,8 @@ struct Op {
         BoardFromGroup,
         BoardBackground,
         CollapseGroups, // Réduire tous les groupes
-        Last = CollapseGroups
+        TextOptions, // les mêmes calques ; v[0] : la liste, v[1] : le lissage, −1 : gardés ; text : les réglages choisis (textOptions)
+        Last = TextOptions
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
@@ -312,6 +313,17 @@ std::optional<NewText> newText(const Op& o);
 // ne dit pas tout le texte
 Op styleOp(const LayerStyle& s, const std::optional<GlobalLight>& light = {}); // light : l'éclairage global change aussi
 std::optional<Op> newTextOp(const TextContent& t, int width, int height, double resolution);
+// Réglages posés sur tout le texte des calques choisis, hors saisie. Corps et interligne en points : l'appelant les met à la
+// résolution du document. Écrits « set textStyle » ou « set paragraphStyle » quand un de ces évènements les dit tous
+struct TextOptions {
+    CharPatch chars;
+    ParaPatch paras;
+    std::optional<TextContent::List> list;
+    std::optional<TextContent::AntiAlias> antialias;
+    bool empty() const { return chars.empty() && !paras.fields && !list && !antialias; }
+};
+Op textOptionsOp(const TextOptions& t);
+std::optional<TextOptions> textOptions(const Op& o);
 // Le dégradé d'un Op::Gradient enregistré avec ses couleurs
 struct GradientLook {
     FillContent fill; // arrêts, transparence, lissage et méthode

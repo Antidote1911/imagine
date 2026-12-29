@@ -1517,6 +1517,23 @@ void CanvasWidget::applyTextOptions(const QString& label)
     showTextOptions();
 }
 
+// Les réglages posés hors saisie, en une étape (PhotoCraft #26175 pour les listes) ; une liste seule garde la sienne. Corps et
+// interligne en points, pour un document d'une autre résolution
+static void recordTextOptions(img::atn::TextOptions o, double resolution)
+{
+    if (!recorder::on()) return;
+    if (o.list && o.chars.empty() && !o.paras.fields && !o.antialias) return recorder::add({.kind = recorder::Kind::TextList, .v = {double(*o.list)}});
+    scaleTextOptions(o, resolution > 0 ? 72 / resolution : 1);
+    recorder::add(img::atn::textOptionsOp(o), recorder::Merge::Replace); // une valeur glissée ne laisse que la dernière
+}
+
+void scaleTextOptions(img::atn::TextOptions& o, double k)
+{
+    const auto scaled = [k](float v) { return static_cast<float>(std::round(v * k * 1e4) / 1e4); };
+    if (o.chars.fields & img::CharPatch::Size) o.chars.value.size = scaled(o.chars.value.size);
+    if (o.chars.fields & img::CharPatch::Leading) o.chars.value.leading = scaled(o.chars.value.leading);
+}
+
 bool applyLayerTextOptions(const ToolState& tools, Session& session, const QString& label)
 {
     const img::Document& doc = session.doc();
@@ -1539,9 +1556,9 @@ bool applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
         characters |= t.charRuns() != was.charRuns();
         paragraphs |= t.paraStyles() != was.paraStyles() || t.lists != was.lists;
     }
-    const bool lists = tools.listChosen && std::ranges::any_of(changed, [&](const auto& c) { return c.second.lists != doc.layer(c.first).text->lists; });
+    const img::atn::TextOptions chosen = tools.chosenTextOptions(); // le calque changé remet les réglages choisis à zéro
     for (const auto& [i, t] : changed) session.setLayerText(i, t);
-    if (lists) recorder::add({.kind = recorder::Kind::TextList, .v = {double(tools.textList())}}); // (PhotoCraft #26175)
+    recordTextOptions(chosen, doc.resolution);
     session.commitText(!label.isEmpty()            ? label
                        : characters == paragraphs ? CanvasWidget::tr("Modifier le calque de texte")
                        : characters               ? CanvasWidget::tr("Définir le style de caractère")

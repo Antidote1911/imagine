@@ -945,6 +945,15 @@ static bool mergeStep(img::ActionStep& last, const img::ActionStep& step, record
     // Les réglages d'un masque dynamique aussi
     const auto dynamic = [](const img::atn::Op& o) { return o.kind == recorder::Kind::MaskEdit && o.v[0] == recorder::Op::MaskDynamic; };
     if (dynamic(a[0]) != dynamic(b[0])) return false;
+    // Des réglages de texte : les mêmes, avec d'autres valeurs
+    if (b[0].kind == recorder::Kind::TextOptions) {
+        const auto x = img::atn::textOptions(a[0]), y = img::atn::textOptions(b[0]);
+        if (merge != recorder::Merge::Replace || !x || !y || !x->list != !y->list || !x->antialias != !y->antialias) return false;
+        const auto same = [](const img::CharPatch& p, const img::CharPatch& q) { return p.fields == q.fields && p.styles == q.styles && p.openType == q.openType && p.stylisticSets == q.stylisticSets && p.axes == q.axes && p.everyAxis == q.everyAxis; };
+        if (!same(x->chars, y->chars) || x->paras.fields != y->paras.fields) return false;
+        last = step;
+        return true;
+    }
     if (was && now ? was->kind != now->kind : !dynamic(b[0]) && a[0].text != b[0].text) return false;
     img::atn::Op op = b[0];
     if (merge == recorder::Merge::Replace) {

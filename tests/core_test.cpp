@@ -28190,6 +28190,27 @@ static void testActionsAtn()
         o = op(item("setd", object().with("null", ref("prop", {"Clr ", "BckC"})).with("T   ", Value::obj(std::move(Descriptor("RGBC").with("Rd  ", Value::dbl(255)).with("Grn ", Value::dbl(0)).with("Bl  ", Value::dbl(0)))))));
         CHECK(o.kind == Op::Kind::Color && o.v[0] == 1 && o.v[1] == 1 && o.v[2] == 0);
         CHECK(op(item("Rset", object().with("null", ref("prop", {"Clr ", "Clrs"})))).kind == Op::Kind::DefaultColors);
+        // Le corps changé dans Photoshop, avec ce qu'il y ajoute pour lui-même ; un réglage inconnu laisse l'étape telle quelle
+        const auto typed = [&](const char* key, Descriptor d) {
+            Writer w; // la propriété key du calque de texte ciblé
+            const auto id = [&w](std::string_view s) { w.u32(s.size() == 4 ? 0 : static_cast<uint32_t>(s.size())), w.tag(std::string(s).c_str()); };
+            w.u32(2);
+            w.tag("prop");
+            psd::writeUnicode(w, "", true);
+            id("Prpr"), id(key);
+            w.tag("Enmr");
+            psd::writeUnicode(w, "", true);
+            id("TxLr"), id("Ordn"), id("Trgt");
+            Value target;
+            target.type = Value::Type::Reference;
+            target.raw = w.out;
+            return item("setd", object().with("null", std::move(target)).with("T   ", Value::obj(std::move(d))));
+        };
+        const auto sized = atn::textOptions(op(typed("TxtS", std::move(Descriptor("TxtS").with("textOverrideFeatureName", Value::integer(808465458)).with("typeStyleOperationType", Value::integer(3)).with("Sz  ", Value::unit("#Pnt", 24))))));
+        CHECK(sized && sized->chars.fields == CharPatch::Size && sized->chars.value.size == 24 && !sized->paras.fields);
+        CHECK(one(typed("TxtS", std::move(Descriptor("TxtS").with("Autre", Value::boolean(true))))).values.empty());
+        const auto centred = atn::textOptions(op(typed("paragraphStyle", std::move(Descriptor("paragraphStyle").with("textOverrideFeatureName", Value::integer(808464433)).with("Algn", Value::enumeration("Alg ", "Cntr"))))));
+        CHECK(centred && centred->paras.fields == ParaPatch::Alignment && centred->paras.value.align == ParaStyle::Align::Center && centred->chars.empty());
         o = op(item("setd", object().with("null", ref("prop", {"Chnl", "fsel"})).with("T   ", Value::obj(std::move(Descriptor("Rctn").with("Top ", px(1)).with("Left", px(2)).with("Btom", px(5)).with("Rght", px(9)))))));
         CHECK(o.kind == Op::Kind::Select && o.v == (std::array<double, 6>{0, 1, 2, 5, 9, 0}));
         CHECK(op(item("Mk  ", object().with("null", ref("Clss", {"SnpS"})).with("Usng", Value::enumeration("HstS", "MrgL")))).v[0] == 1);
@@ -28870,6 +28891,55 @@ static void testActionsAtn()
         tiled.items[0].pattern.rgba = {1, 2, 3, 255};
         const auto tiles = atn::style(atn::styleOp(tiled));
         CHECK(tiles && encodeStyle(*tiles) == encodeStyle(tiled));
+        // Réglages de texte : « set textStyle » ou « set paragraphStyle » ; les deux ensemble, ou un réglage que ces évènements
+        // n'ont pas, gardent l'étape d'Imagine
+        {
+            atn::TextOptions t;
+            using P = CharPatch;
+            t.chars.fields = P::Family | P::FontStyle | P::Size | P::Leading | P::Tracking | P::Kern | P::HScale | P::VScale | P::Shift | P::Color;
+            t.chars.styles = 0xff;
+            t.chars.openType = CharStyle::Liga | CharStyle::Calt;
+            CharStyle& c = t.chars.value;
+            c.family = "Été", c.style = "Bold", c.size = 36.5f, c.leading = 40.25f, c.tracking = -20, c.kerning = CharStyle::Kerning::Optical, c.hscale = 90, c.vscale = 110, c.baselineShift = -3, c.color = {1, 0.2f, 0};
+            c.styles = CharStyle::FauxBold | CharStyle::SmallCaps | CharStyle::Superscript | CharStyle::Underline;
+            c.openType &= ~uint32_t{CharStyle::Liga};
+            c.charStyle = "Titre"; // jamais dans l'étape
+            played({atn::textOptionsOp(t)}, "setd");
+            const auto back = atn::textOptions(atn::textOptionsOp(t));
+            CHECK(back && back->chars.fields == t.chars.fields && back->chars.value.size == 36.5f && back->chars.value.charStyle.empty() && !back->list && !back->antialias);
+            atn::TextOptions one;
+            one.chars.fields = P::Leading; // automatique
+            one.chars.value.leading = 0;
+            played({atn::textOptionsOp(one)}, "setd");
+            atn::TextOptions p;
+            for (const auto& [align, justify] : {std::pair{ParaStyle::Align::Left, ParaStyle::Justify::None}, {ParaStyle::Align::Center, ParaStyle::Justify::None}, {ParaStyle::Align::Right, ParaStyle::Justify::None},
+                                                 {ParaStyle::Align::Left, ParaStyle::Justify::LastLeft}, {ParaStyle::Align::Center, ParaStyle::Justify::LastCenter}, {ParaStyle::Align::Left, ParaStyle::Justify::All}}) {
+                p.paras.fields = ParaPatch::Alignment;
+                p.paras.value.align = align, p.paras.value.justify = justify;
+                played({atn::textOptionsOp(p)}, "setd");
+            }
+            p.paras.fields = ParaPatch::IndentLeft | ParaPatch::IndentRight | ParaPatch::IndentFirst | ParaPatch::SpaceBefore | ParaPatch::SpaceAfter | ParaPatch::Hyphenate | ParaPatch::AutoLeading;
+            p.paras.value.indentLeft = 12, p.paras.value.indentRight = 1.5f, p.paras.value.indentFirst = -6, p.paras.value.spaceBefore = 3, p.paras.value.spaceAfter = 4, p.paras.value.hyphenate = true, p.paras.value.autoLeading = 140;
+            played({atn::textOptionsOp(p)}, "setd");
+            const auto own = [&](const atn::TextOptions& o) {
+                ActionStep s;
+                s.command = kActionPhotoshopStep;
+                s.values = {atn::value(atn::textOptionsOp(o))};
+                atn::Report written;
+                const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+                return written.own.size() == 1 && back.size() == 1 && back[0].actions[0].steps[0].values == s.values;
+            };
+            atn::TextOptions both = one;
+            both.paras = p.paras;
+            CHECK(own(both));
+            one.list = TextContent::List::Bullet;
+            CHECK(own(one));
+            atn::TextOptions digits;
+            digits.chars.fields = P::Language;
+            digits.chars.value.language = "de";
+            CHECK(own(digits));
+            CHECK(!atn::textOptions({.kind = K::TextOptions, .v = {-1, -1}, .text = "AAAA"}) && !atn::textOptions({.kind = K::TextOptions, .v = {99, -1}, .text = atn::textOptionsOp(p).text}));
+        }
         played({{.kind = K::MoveTo, .v = {3}}}, "move");
         played({{.kind = K::DeleteLayer, .text = "Ciel"}}, "Dlt ");
         played({{.kind = K::Group, .text = "Groupe 1"}}, "Mk  ");

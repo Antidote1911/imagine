@@ -7,6 +7,7 @@
 #include "../json.h"
 #include "../renderart.h"
 #include "../smartadjustment.h"
+#include "../textstyles.h"
 #include "../translate.h"
 #include "psdmap.h"
 #include "psdstyle.h"
@@ -1659,6 +1660,144 @@ Mapped pathSelection(const Descriptor& d, int combine)
     return playable({.kind = Op::Kind::PathSelection, .v = {double(combine), feather, double(d.flag("AntA", true))}});
 }
 
+// « set textStyle » et « set paragraphStyle » du calque de texte ciblé : une seule propriété, ou plusieurs
+constexpr std::pair<const char*, uint8_t> kFontCaps[] = {{"Nrml", 0}, {"allCaps", CharStyle::AllCaps}, {"smallCaps", CharStyle::SmallCaps}};
+constexpr std::pair<const char*, uint8_t> kBaseline[] = {{"Nrml", 0}, {"superScript", CharStyle::Superscript}, {"subScript", CharStyle::Subscript}};
+struct AlignId {
+    const char* id;
+    ParaStyle::Align align;
+    ParaStyle::Justify justify;
+};
+constexpr AlignId kAlign[] = {{"Left", ParaStyle::Align::Left, ParaStyle::Justify::None}, {"Cntr", ParaStyle::Align::Center, ParaStyle::Justify::None},
+                              {"Rght", ParaStyle::Align::Right, ParaStyle::Justify::None}, {"justifyLeft", ParaStyle::Align::Left, ParaStyle::Justify::LastLeft},
+                              {"justifyCenter", ParaStyle::Align::Center, ParaStyle::Justify::LastCenter}, {"justifyRight", ParaStyle::Align::Right, ParaStyle::Justify::LastRight},
+                              {"justifyAll", ParaStyle::Align::Left, ParaStyle::Justify::All}};
+constexpr struct {
+    const char* key;
+    ParaPatch::Field field;
+    float ParaStyle::*at;
+} kParaPoints[] = {{"firstLineIndent", ParaPatch::IndentFirst, &ParaStyle::indentFirst}, {"startIndent", ParaPatch::IndentLeft, &ParaStyle::indentLeft}, {"endIndent", ParaPatch::IndentRight, &ParaStyle::indentRight},
+                   {"spaceBefore", ParaPatch::SpaceBefore, &ParaStyle::spaceBefore}, {"spaceAfter", ParaPatch::SpaceAfter, &ParaStyle::spaceAfter}};
+// Ce que Photoshop y ajoute pour lui-même : le rang du réglage changé et la portée, toujours tout le texte
+constexpr std::string_view kStyleHints[] = {"textOverrideFeatureName", "typeStyleOperationType"};
+
+std::optional<TextOptions> styleChange(const Descriptor& d, bool paragraph)
+{
+    using P = CharPatch;
+    TextOptions out;
+    CharStyle& c = out.chars.value;
+    ParaStyle& p = out.paras.value;
+    std::optional<bool> automatic;
+    for (const auto& [key, v] : d.items) {
+        if (std::ranges::find(kStyleHints, key) != std::end(kStyleHints)) continue;
+        const auto points = [&](double lo, double hi) -> std::optional<float> {
+            if (!v.isNumber() || (v.type == Value::Type::Unit && v.text != "#Pnt") || !(v.number >= lo && v.number <= hi)) return std::nullopt;
+            return static_cast<float>(v.number);
+        };
+        const auto plain = [&](double lo, double hi) -> std::optional<float> {
+            if (!v.isNumber() || (v.type == Value::Type::Unit && v.text != "#Prc") || !(v.number >= lo && v.number <= hi)) return std::nullopt;
+            return static_cast<float>(v.number);
+        };
+        if (paragraph) {
+            if (key == "Algn") {
+                const auto at = std::ranges::find(kAlign, d.enumValue(key), [](const AlignId& a) { return std::string_view(a.id); });
+                if (at == std::end(kAlign)) return std::nullopt;
+                p.align = at->align, p.justify = at->justify;
+                out.paras.fields |= ParaPatch::Alignment;
+            } else if (key == "autoLeadingPercentage") {
+                const double most = double(ParaStyle::kMaxAutoLeading) / 100;
+                const auto n = plain(0, most);
+                if (!n) return std::nullopt;
+                p.autoLeading = static_cast<float>(v.number * 100);
+                out.paras.fields |= ParaPatch::AutoLeading;
+            } else if (key == "hyphenate") {
+                if (v.type != Value::Type::Boolean) return std::nullopt;
+                p.hyphenate = v.number != 0;
+                out.paras.fields |= ParaPatch::Hyphenate;
+            } else {
+                const auto at = std::ranges::find_if(kParaPoints, [&](const auto& k) { return key == k.key; });
+                const auto n = at == std::end(kParaPoints) ? std::nullopt : points(-1296, 1296);
+                if (!n) return std::nullopt;
+                p.*at->at = *n;
+                out.paras.fields |= at->field;
+            }
+            continue;
+        }
+        const auto flag = [&](uint8_t bit) {
+            if (v.type != Value::Type::Boolean) return false;
+            out.chars.styles |= bit;
+            if (v.number != 0) c.styles |= bit;
+            return true;
+        };
+        const auto feature = [&](uint32_t bit) {
+            if (v.type != Value::Type::Boolean) return false;
+            out.chars.openType |= bit;
+            c.openType = v.number != 0 ? c.openType | bit : c.openType & ~bit;
+            return true;
+        };
+        const auto line = [&](uint8_t bit, std::initializer_list<std::string_view> on, std::string_view off) {
+            if (v.type != Value::Type::Enum) return flag(bit);
+            const bool set = std::ranges::find(on, v.id) != on.end();
+            if (!set && v.id != off) return false;
+            out.chars.styles |= bit;
+            if (set) c.styles |= bit;
+            return true;
+        };
+        const auto choice = [&](const auto& ids) {
+            const auto at = std::ranges::find(ids, d.enumValue(key), [](const auto& k) { return std::string_view(k.first); });
+            if (at == std::end(ids)) return false;
+            for (const auto& [id, bit] : ids) out.chars.styles |= bit;
+            c.styles |= at->second;
+            return true;
+        };
+        std::optional<float> n;
+        bool ok = true;
+        const auto number = [&](std::optional<float> read, float& to, P::Field field) {
+            ok = read.has_value();
+            if (ok) to = *read, out.chars.fields |= field;
+        };
+        if (key == "FntN" || key == "FntS") {
+            if (v.type != Value::Type::Text || v.text.empty()) return std::nullopt;
+            (key == "FntN" ? c.family : c.style) = v.text;
+            out.chars.fields |= key == "FntN" ? P::Family : P::FontStyle;
+        } else if (key == "Sz  ") number(points(0.01, 1296), c.size, P::Size);
+        else if (key == "HrzS") number(plain(1, 1000), c.hscale, P::HScale);
+        else if (key == "VrtS") number(plain(1, 1000), c.vscale, P::VScale);
+        else if (key == "Bsln") number(points(-1296, 1296), c.baselineShift, P::Shift);
+        else if (key == "Trck") {
+            const auto t = plain(-1000, 10000);
+            if (!t) return std::nullopt;
+            c.tracking = static_cast<int>(*t);
+            out.chars.fields |= P::Tracking;
+        } else if (key == "autoLeading") {
+            if (v.type != Value::Type::Boolean) return std::nullopt;
+            automatic = v.number != 0;
+        } else if (key == "Ldng") number(points(0, 5000), c.leading, P::Leading);
+        else if (key == "Clr ") {
+            const auto rgb = v.desc() ? colorFromDesc(*v.desc(), nullptr, nullptr) : std::nullopt;
+            if (!rgb) return std::nullopt;
+            c.color = *rgb;
+            out.chars.fields |= P::Color;
+        } else if (key == "syntheticBold") ok = flag(CharStyle::FauxBold);
+        else if (key == "syntheticItalic") ok = flag(CharStyle::FauxItalic);
+        else if (key == "Undl") ok = line(CharStyle::Underline, {"underlineOnLeftInVertical", "underlineOnRightInVertical"}, "underlineOff");
+        else if (key == "strikethrough") ok = line(CharStyle::Strikethrough, {"xHeightStrikethroughOn", "eMBoxStrikethroughOn"}, "strikethroughOff");
+        else if (key == "fontCaps") ok = choice(kFontCaps);
+        else if (key == "baseline") ok = choice(kBaseline);
+        else if (key == "ligature") ok = feature(CharStyle::Liga);
+        else if (key == "contextualLigatures") ok = feature(CharStyle::Calt);
+        else if (key == "AtKr" && v.type == Value::Type::Enum && (v.id == "metricsKern" || v.id == "opticalKern")) {
+            c.kerning = v.id == "opticalKern" ? CharStyle::Kerning::Optical : CharStyle::Kerning::Metrics;
+            out.chars.fields |= P::Kern;
+        } else if (key != "fontPostScriptName" && key != "FntT" && key != "Scrp") return std::nullopt;
+        if (!ok) return std::nullopt;
+    }
+    if (automatic == true) c.leading = 0, out.chars.fields |= P::Leading;
+    if (automatic == false && !(out.chars.fields & P::Leading)) return std::nullopt;
+    if (out.empty()) return std::nullopt;
+    return out;
+}
+
 Mapped setStep(const Descriptor& d)
 {
     const Refs refs = refsOf(d, "null");
@@ -1692,6 +1831,11 @@ Mapped setStep(const Descriptor& d)
         if (!only(*to, {"Vl  ", "Nm  "}) || !Document::PixelAspect::valid(ratio)) return {};
         return playable({.kind = Op::Kind::PixelAspect, .v = {ratio}, .text = to->text("Nm  ").value_or("")});
     }
+    for (const char* key : {"TxtS", "paragraphStyle"})
+        if (to && isPropOf(refs, key, "TxLr")) {
+            const auto t = styleChange(*to, key[0] == 'p');
+            return t ? playable(textOptionsOp(*t)) : Mapped{};
+        }
     if (to && isPropOf(refs, "warp", "TxLr")) {
         static constexpr std::pair<const char*, WarpStyle> styles[] = {
             {"warpNone", WarpStyle::None}, {"warpArc", WarpStyle::Arc}, {"warpArcLower", WarpStyle::ArcLower}, {"warpArcUpper", WarpStyle::ArcUpper}, {"warpArch", WarpStyle::Arch},
@@ -3151,6 +3295,61 @@ struct Event {
     std::optional<Descriptor> descriptor;
 };
 
+// L'évènement ne dit que ce que styleChange relit ; l'appelant compare, et garde l'étape d'Imagine s'il manque quelque chose
+std::optional<Event> styleEvent(const Op& o)
+{
+    using P = CharPatch;
+    const auto t = textOptions(o);
+    if (!t || t->list || t->antialias || t->chars.empty() == !t->paras.fields) return std::nullopt;
+    const bool paragraph = t->paras.fields != 0;
+    Descriptor to(paragraph ? "paragraphStyle" : "TxtS");
+    const auto pt = [](double v) { return Value::unit("#Pnt", v); };
+    if (paragraph) {
+        const ParaStyle& p = t->paras.value;
+        if (t->paras.fields & ParaPatch::Alignment) {
+            const auto at = std::ranges::find_if(kAlign, [&](const AlignId& a) { return a.justify == p.justify && (a.justify != ParaStyle::Justify::None || a.align == p.align); });
+            to.with("Algn", Value::enumeration("Alg ", at->id));
+        }
+        for (const auto& k : kParaPoints)
+            if (t->paras.fields & k.field) to.with(k.key, pt(p.*k.at));
+        if (t->paras.fields & ParaPatch::AutoLeading) to.with("autoLeadingPercentage", Value::dbl(double{p.autoLeading} / 100));
+        if (t->paras.fields & ParaPatch::Hyphenate) to.with("hyphenate", Value::boolean(p.hyphenate));
+    } else {
+        const CharStyle& c = t->chars.value;
+        const uint32_t f = t->chars.fields;
+        const uint8_t styles = t->chars.styles;
+        if (f & P::Family) to.with("FntN", Value::str(c.family));
+        if (f & P::FontStyle) to.with("FntS", Value::str(c.style));
+        if (f & P::Size) to.with("Sz  ", pt(c.size));
+        if (f & P::HScale) to.with("HrzS", Value::dbl(c.hscale));
+        if (f & P::VScale) to.with("VrtS", Value::dbl(c.vscale));
+        if (f & P::Leading) {
+            to.with("autoLeading", Value::boolean(c.leading <= 0));
+            if (c.leading > 0) to.with("Ldng", pt(c.leading));
+        }
+        if (f & P::Tracking) to.with("Trck", Value::integer(c.tracking));
+        if (f & P::Kern) to.with("AtKr", Value::enumeration("AtKr", c.kerning == CharStyle::Kerning::Optical ? "opticalKern" : "metricsKern"));
+        if (f & P::Shift) to.with("Bsln", pt(c.baselineShift));
+        if (f & P::Color) to.with("Clr ", Value::obj(colorToDesc(c.color)));
+        if (styles & CharStyle::FauxBold) to.with("syntheticBold", Value::boolean(c.has(CharStyle::FauxBold)));
+        if (styles & CharStyle::FauxItalic) to.with("syntheticItalic", Value::boolean(c.has(CharStyle::FauxItalic)));
+        const auto choice = [&](const char* key, const auto& ids) {
+            uint8_t all = 0;
+            for (const auto& [id, bit] : ids) all |= bit;
+            if ((styles & all) != all) return;
+            for (const auto& [id, bit] : ids)
+                if ((c.styles & all) == bit) to.with(key, Value::enumeration(key, id));
+        };
+        choice("fontCaps", kFontCaps);
+        choice("baseline", kBaseline);
+        if (styles & CharStyle::Underline) to.with("Undl", Value::enumeration("Undl", c.has(CharStyle::Underline) ? "underlineOnLeftInVertical" : "underlineOff"));
+        if (styles & CharStyle::Strikethrough) to.with("strikethrough", Value::enumeration("strikethrough", c.has(CharStyle::Strikethrough) ? "xHeightStrikethroughOn" : "strikethroughOff"));
+        if (t->chars.openType & CharStyle::Liga) to.with("ligature", Value::boolean(c.hasFeature(CharStyle::Liga)));
+        if (t->chars.openType & CharStyle::Calt) to.with("contextualLigatures", Value::boolean(c.hasFeature(CharStyle::Calt)));
+    }
+    return Event{"setd", "set", "Set", std::move(Descriptor().with("null", reference({{"prop", "Prpr", "", paragraph ? "paragraphStyle" : "TxtS"}, {"Enmr", "TxLr", "Ordn", "Trgt"}})).with("T   ", Value::obj(std::move(to))))};
+}
+
 std::vector<std::string> split(std::string_view s, char by)
 {
     std::vector<std::string> out;
@@ -3553,6 +3752,7 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         auto t = unpacked(o.text);
         return t ? std::optional(Event{"Mk  ", "make", "Make", std::move(Descriptor().with("null", classRef("TxLr")).with("Usng", Value::obj(std::move(*t))))}) : std::nullopt;
     }
+    case K::TextOptions: return styleEvent(o);
     case K::Save: {
         const auto [where, suffix] = parted(o.text);
         const auto format = std::ranges::find_if(kSaveFormats, [&](const SaveFormat& f) { return f.suffixes[0] == suffix; });
@@ -4915,6 +5115,41 @@ std::optional<Op> newTextOp(const TextContent& t, int width, int height, double 
     TextContent same = back->text;
     same.m = t.m;
     return same == t ? std::optional(Op{.kind = Op::Kind::NewText, .text = packed(d)}) : std::nullopt;
+}
+
+Op textOptionsOp(const TextOptions& t)
+{
+    TextStyles all;
+    TextStyle& s = all.basic;
+    s.chars = t.chars;
+    s.chars.fields &= ~(CharPatch::Sheet | CharPatch::Alternate); // ni style nommé, ni glyphe
+    s.paras.fields = t.paras.fields & ParaPatch::kSettings;
+    // Les réglages choisis seuls : deux étapes pareilles s'écrivent pareil
+    s.chars.value = {};
+    s.chars.apply(s.chars.value);
+    CharPatch chosen = s.chars;
+    chosen.value = t.chars.value;
+    s.chars.value = {};
+    chosen.apply(s.chars.value);
+    s.chars.value.openType = (CharStyle{}.openType & ~t.chars.openType) | (t.chars.value.openType & t.chars.openType); // même hors du japonais
+    ParaPatch paras = s.paras;
+    paras.value = t.paras.value;
+    paras.apply(s.paras.value);
+    return {.kind = Op::Kind::TextOptions, .v = {t.list ? double(*t.list) : -1, t.antialias ? double(*t.antialias) : -1}, .text = base64Encode(encodeTextStyles(all))};
+}
+
+std::optional<TextOptions> textOptions(const Op& o)
+{
+    if (o.kind != Op::Kind::TextOptions || o.v[0] < -1 || o.v[0] > double(TextContent::List::Bullet) || o.v[1] < -1 || o.v[1] > double(TextContent::AntiAlias::Windows)) return std::nullopt;
+    const auto bytes = base64Decode(o.text);
+    const auto styles = bytes ? decodeTextStyles(bytes->data(), bytes->size()) : std::nullopt;
+    if (!styles) return std::nullopt;
+    TextOptions t{styles->basic.chars, styles->basic.paras, {}, {}};
+    if (o.v[0] >= 0) t.list = static_cast<TextContent::List>(static_cast<int>(o.v[0]));
+    if (o.v[1] >= 0) t.antialias = static_cast<TextContent::AntiAlias>(static_cast<int>(o.v[1]));
+    // Un corps écrit à la main
+    if ((t.chars.fields & CharPatch::Size) && !(t.chars.value.size > 0 && t.chars.value.size < 1e5f)) return std::nullopt;
+    return t.empty() ? std::nullopt : std::optional(t);
 }
 
 std::string gradientText(const GradientLook& look)
