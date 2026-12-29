@@ -1065,7 +1065,7 @@ void MainWindow::duplicateToNewDocument(Session* s, const QString& name, const Q
     doc.comps = {};
     doc.restore(std::move(kept), top);
     auto* session = new Session(std::move(doc), tr("Dupliquer le calque"));
-    if (!documentName.isEmpty()) session->setUntitledName(documentName);
+    session->setUntitledName(documentName.isEmpty() ? tr("Sans titre %1").arg(++untitledCounter_) : documentName); // (PhotoCraft #14608)
     // Le document neuf n'a jamais été enregistré : le fermer demande de l'enregistrer (PhotoCraft #27844)
     session->setUnsaved(true);
     addCanvas(session);
