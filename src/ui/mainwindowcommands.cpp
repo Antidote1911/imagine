@@ -1764,7 +1764,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (tools_.zoomResizesWindows) fitWindowToZoom(c);
          })}},
         {QStringLiteral("view.fitOnScreen"), {onCanvas([this](CanvasWidget* c) { fitOnScreen(c, false); })}},
-        {QStringLiteral("view.actualPixels"), {onCanvas([](CanvasWidget* c) { c->gliding([c] { c->zoomActual(); }); })}},
+        {QStringLiteral("view.actualPixels"), {onCanvas([this](CanvasWidget* c) {
+             c->gliding([c] { c->zoomActual(); });
+             if (tools_.zoomResizesWindows) fitWindowToZoom(c); // comme Zoom avant et Zoom arrière (PhotoCraft #18194)
+         })}},
         // Taille réelle utilise les dimensions physiques de l'écran. Les coordonnées de Qt sont en
         // pixels logiques. PhotoCraft garde la partie entière des ppp de l'écran, sans toucher au document.
         {QStringLiteral("view.actualSize"), {onCanvas([this](CanvasWidget* c) {
@@ -1775,12 +1778,17 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (mm > 0 && std::isfinite(mm) && px * 25.4 >= mm) ppi = px * 25.4 / mm;
              }
              c->zoomToShown(std::floor(ppi) / std::max(1.0, c->session()->doc().resolution), QRectF(c->viewRect()).center());
+             if (tools_.zoomResizesWindows) fitWindowToZoom(c);
          })}},
         {QStringLiteral("view.printSize"), {onCanvas([this](CanvasWidget* c) {
              c->zoomToShown(std::floor(prefs_.screenPpi()) / std::max(1.0, c->session()->doc().resolution), QRectF(c->viewRect()).center());
+             if (tools_.zoomResizesWindows) fitWindowToZoom(c);
          })}},
         {QStringLiteral("view.fitLayersOnScreen"), {onCanvas([](CanvasWidget* c) { c->fitLayersToWindow(); })}},
-        {QStringLiteral("view.twoHundredPercent"), {onCanvas([](CanvasWidget* c) { c->zoomToShown(2, c->viewRect().center()); })}},
+        {QStringLiteral("view.twoHundredPercent"), {onCanvas([this](CanvasWidget* c) {
+             c->zoomToShown(2, c->viewRect().center());
+             if (tools_.zoomResizesWindows) fitWindowToZoom(c);
+         })}},
     };
     // Fichiers récents, préférences, raccourcis : sans document
     h.insert(QStringLiteral("file.openRecent.clear"), {[this] { storeRecent({}); }, false});

@@ -241,6 +241,33 @@ private slots:
         QCOMPARE(img::colorSettings().policyRgb, img::ColorPolicy::Convert);
         QCOMPARE(img::colorSettings().policyGray, gray);
     }
+
+    // « Le zoom redimensionne les fenêtres » : 100 % et 200 % ajustent la fenêtre flottante comme Zoom avant (PhotoCraft #18194)
+    void zoomFitsWindow447()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        w.newDocument(120, 80, true);
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        auto* area = w.findChild<DocumentArea*>();
+        QVERIFY(area && area->floatingFrame(c));
+        const auto size = [&] { return area->floatingFrame(c)->size(); };
+        c->zoomTo(0.5, QPointF(c->rect().center()));
+        const QSize free = size();
+        w.tools().zoomResizesWindows = false;
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        QCOMPARE(size(), free);
+        w.tools().zoomResizesWindows = true;
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        const QSize whole = size();
+        QVERIFY(whole != free);
+        w.command(QStringLiteral("view.twoHundredPercent"))->trigger();
+        QCOMPARE(c->zoom(), 2.0);
+        QVERIFY(size().width() > whole.width() && size().height() > whole.height());
+        w.tools().zoomResizesWindows = false;
+    }
 };
 
 static const UiTestsIn<UiTest447ObjetsA> registered;
