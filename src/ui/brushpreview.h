@@ -49,6 +49,7 @@ struct PaintPlan {
     img::BrushSettings brush;
     img::ToolColor color;
     bool erase = false, keepAlpha = false, lab8 = false, channelMultiply = false, ink = false, toneSource = false;
+    std::optional<std::array<float, 4>> picked; // BrushStroke::setPicked
     std::optional<img::Symmetry> symmetry;
     std::vector<img::Mirror> copies; // Aperçu du motif : le trait repris à chaque pas de l'image (sourceKey en répond)
     std::function<img::ToolColor(const img::ToolColor&)> target; // BrushStroke::setTargetColor

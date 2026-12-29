@@ -1164,6 +1164,10 @@ void BrushStroke::convertColor(const ToolColor& color)
     if (!exact_ || (painted_ && *painted_ == color)) return;
     painted_ = color;
     paint_ = dabPaint(*exact_, color);
+    if (picked_ && color == color_) {
+        std::copy_n(picked_->begin(), exact_->format.colors(), paint_.native.begin());
+        paint_.picked = true;
+    }
     if (componentLevel_ && (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Dissolve || (channelMultiply_ && s_.mode == BlendMode::Multiply)))
         if (const std::optional<float> level = componentLevel_(color)) std::fill_n(paint_.native.begin(), exact_->format.colors(), *level);
     if (lab8_ && s_.mode == BlendMode::Normal && !mixing_) lab8Levels(*exact_, paint_);

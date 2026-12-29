@@ -5509,6 +5509,10 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     const auto targetOf = [&, plainOf](const QColor& c) { return density ? session_->inkDensity(toToolColor(c)) : plainOf(c); };
     img::ToolColor color = density && erases ? targetOf(tools_->background) : erases && mask ? session_->eraserColor(toToolColor(tools_->background)) : targetOf(tools_->foreground);
     bool toBackground = false;
+    // Le Crayon écrit telle quelle une couleur choisie en Lab, même hors du sRVB, dans l'image Lab 8 ou 16 bits (PhotoCraft #28551)
+    const bool ownLab = pencil && !mask && session_->allColorsTargeted() && session_->doc().color.format.mode == img::ColorMode::Lab &&
+                        session_->doc().color.format.sample != img::SampleType::F32;
+    const auto pickedOf = [&](bool background) { return ownLab ? tools_->pickedValues(background, img::ColorMode::Lab) : std::nullopt; };
     // Crayon, « Effacement automatique » : un trait qui part d'un pixel de la couleur de premier plan peint la
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
     const std::optional<AutoEraseChain> chain = quiet ? autoEraseChain_ : std::exchange(autoEraseChain_, std::nullopt);
@@ -5539,8 +5543,32 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         } else if (levels) {
             std::array<float, 4> px;
             img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
-            const auto level = img::lab8Nearest(img::PaintColor::fromTool(*exact, color));
-            now.background = p.a > 0 && img::lab8Matches(exact->format.sample, px.data(), level);
+            // Une couleur choisie en Lab se reconnaît telle que l'écrit le Crayon et telle que la posent Remplir et le Pinceau ; en
+            // 8 bits, aussi au niveau qu'un pixel couvert en entier en a pris (PhotoCraft #28551)
+            const auto own = pickedOf(false);
+            const auto matches = [&](img::PaintColor wanted) {
+                if (img::lab8Matches(exact->format.sample, px.data(), img::lab8Nearest(wanted))) return true;
+                if (!own) return false;
+                img::lab8Levels(*exact, wanted);
+                if (!wanted.covered) return false;
+                std::array<uint8_t, 3> stored;
+                for (size_t i = 0; i < 3; ++i) stored[i] = static_cast<uint8_t>(std::lround((*wanted.covered)[i] * 255));
+                return img::lab8Matches(exact->format.sample, px.data(), stored);
+            };
+            img::PaintColor wanted = img::PaintColor::fromTool(*exact, color);
+            now.background = p.a > 0 && matches(wanted);
+            if (own && p.a > 0 && !now.background) {
+                std::copy_n(own->begin(), 3, wanted.native.begin());
+                now.background = matches(wanted);
+            }
+        } else if (const auto own = pickedOf(false); own && exact) {
+            // Traits non mesurés en Lab 16 bits : les valeurs mêmes, car hors du sRVB deux couleurs Lab se lisent dans le même RVB
+            std::array<float, 5> px;
+            img::readNative(target.pixels, *exact, {x, y, 1, 1}, px.data());
+            img::PaintColor wanted = img::PaintColor::fromTool(*exact, color);
+            now.background = p.a > 0 && img::componentsMatch(*exact, px.data(), wanted, 7);
+            std::copy_n(own->begin(), 3, wanted.native.begin());
+            now.background = p.a > 0 && (now.background || img::componentsMatch(*exact, px.data(), wanted, 7));
         } else {
             now.background = p.a > 0 && unpremultiply(p.r) == color.r && unpremultiply(p.g) == color.g && unpremultiply(p.b) == color.b;
         }
@@ -5623,6 +5651,7 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     plan.erase = erases && !mask && !keepAlpha && !history;
     plan.keepAlpha = keepAlpha;
     plan.ink = session_->spotTarget();
+    plan.picked = pickedOf(toBackground);
     plan.lab8 = pencil && !mask && session_->allColorsTargeted();
     plan.channelMultiply = pencil && !mask && (dc.format.mode == img::ColorMode::Cmyk || dc.format.mode == img::ColorMode::Lab) &&
                            dc.format.sample != img::SampleType::F32;

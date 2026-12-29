@@ -1,0 +1,99 @@
+#include "common.h"
+
+#include "mainwindow_p.h"
+
+class UiTest425Peinture : public UiTests {
+    Q_OBJECT
+
+    static CanvasWidget* open(MainWindow& w, int width, int height)
+    {
+        w.resize(1700, 1000);
+        w.show();
+        if (!QTest::qWaitForWindowExposed(&w)) return nullptr;
+        CanvasWidget* canvas = w.newDocument(width, height, true);
+        return QTest::qWaitFor([&] { return canvas->width() > 300; }) ? canvas : nullptr;
+    }
+
+    // La liste Mode de l'outil en main, dans la barre d'options
+    static QComboBox* modeList(MainWindow& w)
+    {
+        for (QComboBox* c : w.findChildren<QComboBox*>())
+            if (c->isVisible() && c->findData(int(img::BlendMode::Behind)) >= 0 && c->findData(int(img::BlendMode::Luminosity)) >= 0 && inBar(c)) return c;
+        return nullptr;
+    }
+    static bool inBar(const QWidget* c)
+    {
+        for (; c; c = c->parentWidget())
+            if (qobject_cast<const OptionsBar*>(c)) return true;
+        return false;
+    }
+    static bool offers(QComboBox* c, img::BlendMode m)
+    {
+        const auto* model = qobject_cast<QStandardItemModel*>(c->model());
+        const QStandardItem* item = model ? model->item(c->findData(int(m))) : nullptr;
+        return item && item->isEnabled();
+    }
+
+private slots:
+    // Le Crayon écrit une couleur choisie en Lab telle quelle, même hors du sRVB, en Lab 8 et 16 bits ; Effacement automatique
+    // la reconnaît et peint de même l'arrière-plan (PhotoCraft #28551)
+    void pencilKeepsPickedLab()
+    {
+        for (const img::SampleType sample : {img::SampleType::U8, img::SampleType::U16}) {
+            MainWindow w;
+            CanvasWidget* canvas = open(w, 200, 120);
+            QVERIFY(canvas);
+            Session* s = canvas->session();
+            QVERIFY(img::convertMode(s->doc(), img::ColorMode::Lab, false, "Fond"));
+            if (sample != img::SampleType::U8) QVERIFY(img::convertDepth(s->doc(), sample, false, "Fond", "Fond"));
+            s->commit(QStringLiteral("Lab"));
+            ToolState& t = w.tools();
+            const auto pick = [&](int which, QColor shown, double l, double a, double b) {
+                (which ? t.background : t.foreground) = shown;
+                t.picks[static_cast<size_t>(which)] = ToolState::PickedValues{shown, img::ColorMode::Lab,
+                    {static_cast<float>(l / 100), static_cast<float>((a + 128) / 255), static_cast<float>((b + 128) / 255), 0.f}};
+            };
+            const auto labAt = [&](int x, int y) {
+                const img::Plane& p = *s->paintTarget();
+                std::array<float, 5> px{};
+                img::readNative(p.pixels, *p.pixels.color(), {x - p.x, y - p.y, 1, 1}, px.data());
+                return std::array<double, 3>{px[0] * 100., px[1] * 255. - 128, px[2] * 255. - 128};
+            };
+            const auto near = [](const std::array<double, 3>& v, double l, double a, double b) {
+                return std::abs(v[0] - l) <= 0.5 && std::abs(v[1] - a) <= 1.01 && std::abs(v[2] - b) <= 1.01;
+            };
+            // En 16 bits, la comparaison par niveaux manque certaines couleurs, dont ce rose (#32220) : on part alors du vert
+            const bool wide = sample == img::SampleType::U16;
+            const auto pink = [&](int which) { pick(which, QColor(255, 0, 122), 50, 120, 0); };
+            const auto green = [&](int which) { pick(which, QColor(0, 159, 122), 50, -100, 0); };
+            const double first = wide ? -100 : 120, second = wide ? 120 : -100;
+            wide ? green(0) : pink(0);
+            wide ? pink(1) : green(1);
+            const QPoint at = canvas->fromDoc({50, 50}).toPoint();
+            w.setTool(Tool::Pencil);
+            t.pencil.size = 20;
+            t.autoErase = true;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+            QVERIFY(near(labAt(50, 50), 50, first, 0));
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+            QVERIFY(near(labAt(50, 50), 50, second, 0));
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+            QVERIFY(near(labAt(50, 50), 50, first, 0));
+            // Une autre couleur Lab, de même couleur d'écran, n'est pas reconnue : elle se peint
+            pick(0, t.foreground, 50, wide ? -90 : 108, 0);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at);
+            QVERIFY(near(labAt(50, 50), 50, wide ? -90 : 108, 0));
+            pink(0);
+            t.autoErase = false;
+            // Le Pinceau, lui, garde la couleur d'écran
+            w.setTool(Tool::Brush);
+            t.brush.size = 20;
+            t.brush.hardness = 1;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({120, 50}).toPoint());
+            QVERIFY(labAt(120, 50)[1] > 60 && labAt(120, 50)[1] < 100);
+        }
+    }
+};
+
+static const UiTestsIn<UiTest425Peinture> registered;
+#include "test_425_peinture.moc"

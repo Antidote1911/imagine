@@ -13,6 +13,7 @@
 void PaintPlan::dress(img::BrushStroke& stroke, const img::Rect* reach) const
 {
     stroke.setPreserveTransparency(keepAlpha);
+    stroke.setPicked(picked);
     stroke.setLab8Levels(lab8);
     stroke.setChannelMultiply(channelMultiply);
     stroke.setInk(ink, toneSource);
@@ -29,7 +30,7 @@ void PaintPlan::dress(img::BrushStroke& stroke, const img::Rect* reach) const
 
 bool PaintPlan::same(const PaintPlan& o) const
 {
-    return kind == o.kind && brush == o.brush && color == o.color && erase == o.erase && keepAlpha == o.keepAlpha && lab8 == o.lab8 && channelMultiply == o.channelMultiply && ink == o.ink && toneSource == o.toneSource &&
+    return kind == o.kind && brush == o.brush && color == o.color && erase == o.erase && keepAlpha == o.keepAlpha && picked == o.picked && lab8 == o.lab8 && channelMultiply == o.channelMultiply && ink == o.ink && toneSource == o.toneSource &&
            symmetry == o.symmetry && replace == o.replace && sourceKey == o.sourceKey && retouch == o.retouch && seesAll == o.seesAll && healMode == o.healMode &&
            healReplace == o.healReplace && unlocks == o.unlocks && spot == o.spot && mixer == o.mixer && mixerState == o.mixerState && art == o.art && from == o.from;
 }

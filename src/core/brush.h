@@ -389,6 +389,8 @@ public:
     void setPreserveTransparency(bool on) { preserve_ = on; }
     // Crayon sur les pixels d'un document Lab 8 bits : ceux qu'il couvre en entier prennent les niveaux de lab8Levels
     void setLab8Levels(bool on) { lab8_ = on; }
+    // La couleur donnée au constructeur, telle qu'elle a été choisie dans le mode du document, que le sRVB couperait (PhotoCraft #28551)
+    void setPicked(std::optional<std::array<float, 4>> values) { picked_ = values; }
     // Crayon dans un document CMJN ou Lab de 8 ou 16 bits : Produit mélange les valeurs mêmes des couches (PhotoCraft #32735)
     void setChannelMultiply(bool on) { channelMultiply_ = on; }
     // Un ton direct ou une encre Multicouche garde l'encre : les modes de fusion se posent sur son ton. La couleur donnée est déjà
@@ -484,6 +486,7 @@ private:
     ToolColor color_;
     bool erase_;
     bool lab8_ = false, channelMultiply_ = false, ink_ = false, toneSource_ = false;
+    std::optional<std::array<float, 4>> picked_; // setPicked
     std::function<ToolColor(const ToolColor&)> targetColor_;
     std::function<std::optional<float>(const ToolColor&)> componentLevel_;
     bool preserve_ = false;
