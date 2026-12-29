@@ -1381,25 +1381,49 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
     p.restore();
 }
 
+// Le trait de la grille sur un pixel (RVBA prémultiplié, 0 à 1) : blanc sur un pixel sombre, noir sur un clair, en passant de l'un à
+// l'autre entre deux clartés ; rien sur un pixel vide (PhotoCraft #1491, #2990)
+static QRgb pixelGridInk(const uint8_t* px)
+{
+    if (!px[3]) return 0;
+    const double a = px[3] / 255., shown = (0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2]) / 255 + 0.9 * (1 - a);
+    const double x = std::clamp((shown - 0.35) / 0.4, 0., 1.), light = std::round(x * x * (3 - 2 * x) * 8) / 8;
+    const double white = 0.25 * a * (1 - light), black = 0.16 * a * light;
+    const int w = static_cast<int>(std::lround(white * 255));
+    return qRgba(w, w, w, static_cast<int>(std::lround((white + black) * 255)));
+}
+
 void CanvasWidget::paintPixelGrid(QPainter& p, const QRect& exposed)
 {
-    // Grille de pixels de Photoshop : au-delà de 500 %, un trait gris clair entre les pixels
-    if (!extras_.pixelGrid || zoom_ <= 5) return;
+    // Grille de pixels de Photoshop : au-delà de 500 %, un trait entre les pixels
+    if (!extras_.pixelGrid || zoom_ <= 5 || !gridPicture_) return;
     const img::Document& doc = session_->doc();
     const QRectF area = QRectF(fromDoc(QPointF(0, 0)), fromDoc(QPointF(doc.width(), doc.height()))).intersected(QRectF(exposed));
     if (area.isEmpty()) return;
+    const QPointF a = toDoc(area.topLeft()), b = toDoc(area.bottomRight());
+    const QRect cells = QRect(QPoint(static_cast<int>(std::floor(a.x())), static_cast<int>(std::floor(a.y()))), QPoint(static_cast<int>(std::ceil(b.x())) - 1, static_cast<int>(std::ceil(b.y())) - 1)).intersected(QRect(0, 0, doc.width(), doc.height()));
+    if (cells.isEmpty()) return;
+    QImage ink(cells.size(), QImage::Format_ARGB32_Premultiplied); // un point par pixel du document
+    ink.fill(Qt::transparent);
+    for (const TileQuad& q : gridPicture_->tiles) {
+        if (!q.tile || q.tile->px.empty()) continue;
+        const QPointF at = toDoc(q.target.topLeft()); // une répétition du motif tombe hors du document
+        const QRect part = QRect(QPoint(qRound(at.x()), qRound(at.y())), q.source.size().toSize()), seen = part.intersected(cells);
+        for (int y = seen.top(); y <= seen.bottom(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(ink.scanLine(y - cells.y()));
+            const uint8_t* px = q.tile->px.data() + (static_cast<size_t>(y - part.y()) * img::kTile + static_cast<size_t>(seen.left() - part.x())) * 4;
+            for (int x = seen.left(); x <= seen.right(); ++x, px += 4) row[x - cells.x()] = pixelGridInk(px);
+        }
+    }
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    p.setPen(QPen(QColor(128, 128, 128, 90), 1));
-    const QPointF a = toDoc(area.topLeft()), b = toDoc(area.bottomRight());
-    for (int x = std::max(0, static_cast<int>(std::floor(a.x()))); x <= std::min(doc.width(), static_cast<int>(std::ceil(b.x()))); ++x) {
-        const double sx = std::round(fromDoc(QPointF(x, 0)).x()) + 0.5;
-        p.drawLine(QPointF(sx, area.top()), QPointF(sx, area.bottom()));
-    }
-    for (int y = std::max(0, static_cast<int>(std::floor(a.y()))); y <= std::min(doc.height(), static_cast<int>(std::ceil(b.y()))); ++y) {
-        const double sy = std::round(fromDoc(QPointF(0, y)).y()) + 0.5;
-        p.drawLine(QPointF(area.left(), sy), QPointF(area.right(), sy));
-    }
+    p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+    // Chaque pixel porte son bord gauche et son bord haut
+    const QRectF whole(fromDoc(cells.topLeft()), fromDoc(QPointF(cells.right() + 1, cells.bottom() + 1)));
+    for (int x = 0; x < cells.width(); ++x)
+        p.drawImage(QRectF(std::round(fromDoc(QPointF(cells.x() + x, 0)).x()), whole.top(), 1, whole.height()), ink, QRectF(x, 0, 1, cells.height()));
+    for (int y = 0; y < cells.height(); ++y)
+        p.drawImage(QRectF(whole.left(), std::round(fromDoc(QPointF(0, cells.y() + y)).y()), whole.width(), 1), ink, QRectF(0, y, cells.width(), 1));
     p.restore();
 }
 

@@ -1021,6 +1021,7 @@ private:
     std::vector<QLineF> smartGaps_;   // les intervalles égaux sur chaque axe
     void paintGrid(QPainter& p, const QRect& exposed);
     void paintPixelGrid(QPainter& p, const QRect& exposed);
+    const Frame* gridPicture_ = nullptr; // l'image sous la grille de pixels, le temps d'un dessin
 public:
     // Ce que montrent les repères commentés autour des distances : leurs traits, le cadre commun des calques choisis et
     // celui de ce qui est mesuré (vides : rien)

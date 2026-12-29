@@ -1712,6 +1712,8 @@ void CanvasWidget::setSelectionPreview(const QImage& overlay)
 
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture)
 {
+    gridPicture_ = &picture;
+    const auto done = qScopeGuard([this] { gridPicture_ = nullptr; });
     paintArtboardPasteboard(p, exposed);
     if (border_ == Border::Line && !picture.document.isEmpty() && !hasArtboardPasteboard()) paintBorderLine(p, picture.document);
     if (isTransforming()) {
