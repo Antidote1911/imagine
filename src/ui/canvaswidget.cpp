@@ -890,7 +890,7 @@ bool CanvasWidget::composesApart() const
 void CanvasWidget::composeApart()
 {
     if (apart_ || stopping_.size() > 1) return; // pas plus de deux images à la fois : le dernier arrêté relancera
-    const img::Rect wanted = composedFor(seen(), zoom_, session_->doc().bounds());
+    const img::Rect wanted = composedFor(seen(), zoom_ * devicePixelRatioF(), session_->doc().bounds());
     if (wanted.empty()) return finishPicture();
     apart_ = std::make_unique<Apart>();
     Apart* const job = apart_.get();
@@ -950,7 +950,7 @@ void CanvasWidget::askLive(LiveViews& views)
     refreshDisplay();
     auto p = std::make_shared<LivePicture>();
     p->view = this;
-    p->level = pyramid_.levelFor(zoom_);
+    p->level = pyramid_.levelFor(zoom_ * devicePixelRatioF());
     const int around = 2 << p->level; // pour l'interpolation
     const img::Rect r = patternPreview_ ? session_->doc().bounds() : seen();
     if (r.empty()) return;
@@ -1240,9 +1240,11 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
 
     // Niveau de la pyramide le plus proche du zoom : il reste à l'agrandir de 0,5 à 1 fois (ou plus au niveau 0)
     refreshDisplay();
-    const int level = pyramid_.levelFor(zoom_);
-    const double scale = zoom_ * (1 << level);
-    f.smooth = !pixelArt_ && (!(scale == 1.0 || scale >= 2.0) || viewTransformed());
+    // En pixels de l'écran, dont la densité compte : sinon un écran à 125 ou 200 % agrandit un cran trop réduit (PhotoCraft #8321)
+    const double ratio = devicePixelRatioF();
+    const int level = pyramid_.levelFor(zoom_ * ratio);
+    const double scale = zoom_ * (1 << level), exact = scale * ratio;
+    f.smooth = !pixelArt_ && (!(std::abs(exact - 1) < 1e-6 || exact >= 2) || viewTransformed());
     const std::shared_ptr<const brushpreview::Result> preview = &doc == &session_->doc() ? shownBrushPreview(level) : nullptr;
     for (const QPointF& origin : origins) {
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
@@ -1301,12 +1303,15 @@ void CanvasWidget::refreshGl()
 static void paintTiles(QPainter& p, const CanvasWidget::Frame& f)
 {
     p.setRenderHint(QPainter::SmoothPixmapTransform, f.smooth);
+    const QTransform to = p.deviceTransform(); // compte aussi la densité de l'écran
+    const bool upright = to.type() <= QTransform::TxScale;
+    const QTransform back = to.inverted();
     for (const CanvasWidget::TileQuad& q : f.tiles) {
         const QImage image(q.tile->px.data(), img::kTile, img::kTile, img::kTile * 4, QImage::Format_RGBA8888_Premultiplied);
         // Bords arrondis au pixel de l'écran : deux tuiles voisines se touchent sans trou ni recouvrement
-        const QRectF t(QPointF(std::round(q.target.left()), std::round(q.target.top())),
-                       QPointF(std::round(q.target.right()), std::round(q.target.bottom())));
-        p.drawImage(t, image, q.source);
+        const QRectF at = upright ? to.mapRect(q.target) : q.target;
+        const QRectF t(QPointF(std::round(at.left()), std::round(at.top())), QPointF(std::round(at.right()), std::round(at.bottom())));
+        p.drawImage(upright ? back.mapRect(t) : t, image, q.source);
     }
 }
 
@@ -1494,7 +1499,7 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
     if (painting && o.autoHide) return;
     if (!painting && drag_ != Drag::None) return;
     // L'aperçu du clic montre la même chose, en exact
-    if (!painting && o.clipped && o.opacity == 100 && o.blend == 0 && !o.invert && shownBrushPreview(pyramid_.levelFor(zoom_))) return;
+    if (!painting && o.clipped && o.opacity == 100 && o.blend == 0 && !o.invert && shownBrushPreview(pyramid_.levelFor(zoom_ * devicePixelRatioF()))) return;
     const CloneSample sample = healing ? tools_->heal.sample : c.sample;
     const bool ignore = healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments;
     const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6/%7/%8/%9")
@@ -8730,14 +8735,15 @@ void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
     auto& cache = *cropOutside_;
     cache.tiles.setSampled(pixelArt_);
     if (cache.tiles.levels() > 0) {
-        const int level = cache.tiles.levelFor(zoom_);
+        const int level = cache.tiles.levelFor(zoom_ * devicePixelRatioF());
         const double scale = zoom_ * (1 << level);
         const QPointF origin = fromDoc(cache.origin);
         // Une tuile peut déborder sur deux bandes. La découpe de chaque bande évite de la peindre deux fois.
         const QRegion bands = QRegion(visible.toAlignedRect()).subtracted(QRegion(canvas.toRect()));
         for (const QRect& band : bands) {
             Frame tiles;
-            tiles.smooth = !pixelArt_ && (scale < 1 || viewTransformed());
+            const double exact = scale * devicePixelRatioF();
+            tiles.smooth = !pixelArt_ && (!(std::abs(exact - 1) < 1e-6 || exact >= 2) || viewTransformed());
             appendTiles(tiles, cache.tiles, cache.document, level, scale, origin, band);
             if (tiles.tiles.empty()) continue;
             p.save();

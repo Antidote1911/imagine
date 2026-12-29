@@ -30,8 +30,9 @@ bool darkBrushCursor(const Pyramid& view, int x, int y, double zoom, double chec
             // emplacement dans la réduction affichée donne alors le contraste.
             int level = 0;
             const auto* slot = view.slot(0, tx, ty);
-            if (!slot && shown > 0) {
-                level = shown;
+            // Un écran dense montre un cran moins réduit
+            for (int l = shown; !slot && l > 0; --l) {
+                level = l;
                 slot = view.slot(level, tx >> level, ty >> level);
             }
             if (!slot) {

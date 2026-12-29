@@ -428,7 +428,7 @@ void CanvasWidget::startBrushPreview()
     key.plan = std::move(*plan);
     key.document = changes;
     key.tiles = pyramid_.stamp();
-    key.level = pyramid_.levelFor(zoom_);
+    key.level = pyramid_.levelFor(zoom_ * devicePixelRatioF());
     const img::Rect extent = pyramid_.extent(key.level);
     if (patternPreview_) {
         key.visible = extent;

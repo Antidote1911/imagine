@@ -161,7 +161,7 @@ std::vector<img::Rect> LivePreview::composed() const
     const auto add = [&](const img::Rect& r) {
         if (!r.empty()) all.push_back(r);
     };
-    add(CanvasWidget::composedFor(seen(), canvas_ ? canvas_->zoom() : 1, bounds_));
+    add(CanvasWidget::composedFor(seen(), canvas_ ? canvas_->zoom() * canvas_->devicePixelRatioF() : 1, bounds_));
     if (pane_ && pane_->isVisible()) add(CanvasWidget::composedFor(pane_->seen(), pane_->zoom(), bounds_));
     return all;
 }
