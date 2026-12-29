@@ -2547,6 +2547,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - OpenEXR : les images profondes s'ouvrent, leurs échantillons fusionnés selon la profondeur. Si le fichier contient
   aussi une image plate, c'est elle qui s'ouvre.
 - Linux : sous X11, la fenêtre se rattache à l'icône de son lanceur.
+- Masque de texte : les lettres hors de l'image restent dans la sélection et reviennent quand on la déplace.
+- Options de style de caractère : la page OpenType règle dix fonctions.
+- Vérifier l'orthographe : le mot est surligné dans l'image, même hors de la saisie.
+- Texte : pendant la saisie, Ctrl montre le centre de rotation du cadre, qui se déplace à la souris.
+- Petites capitales : celles de la police quand elle en a.
+- Panneau Glyphes : les glyphes récents gardent leur taille.
+- PSD : le nom de polices comme Arial Rounded MT Bold est bien lu.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
