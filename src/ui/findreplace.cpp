@@ -14,6 +14,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -156,6 +157,10 @@ FindReplaceDialog::FindReplaceDialog(QWidget* parent, Session* session, CanvasWi
     connect(everything_, &QPushButton::clicked, this, [this] { run(Action::ChangeAll); });
     connect(session, &Session::historyChanged, this, &FindReplaceDialog::checkMatch);
     connect(session, &Session::layersChanged, this, &FindReplaceDialog::checkMatch);
+    if (canvas) {
+        connect(canvas, &CanvasWidget::textCaretMoved, this, &FindReplaceDialog::checkMatch);
+        connect(canvas, &CanvasWidget::textEditChanged, this, &FindReplaceDialog::checkMatch);
+    }
     connect(session, &QObject::destroyed, this, &QDialog::reject);
     syncButtons();
     focusFind();
@@ -179,7 +184,7 @@ void FindReplaceDialog::focusFind()
     find_->selectAll();
 }
 
-bool FindReplaceDialog::editing() const { return canvas_ && canvas_->isEditingText(); }
+bool FindReplaceDialog::editing() const { return canvas_ && canvas_->isEditingText() && !canvas_->showsMatchInEdit(); }
 
 int FindReplaceDialog::indexOf(uint64_t uid) const
 {
@@ -195,6 +200,8 @@ bool FindReplaceDialog::matchStands() const
     if (!found_ || !session_) return false;
     const QPair<int, int> here{start_, end_};
     if (editing()) return layer_ == 0 && matches(canvas_->editedText()).contains(here);
+    // Montrée dans une saisie, elle en est toujours la sélection (PhotoCraft has_match)
+    if (inEdit_ && (!canvas_ || !canvas_->showsMatchInEdit() || canvas_->textSelection() != std::pair{start_, end_})) return false;
     const int i = indexOf(layer_);
     return i >= 0 && session_->doc().layer(i).text && matches(i).contains(here);
 }
@@ -220,7 +227,7 @@ void FindReplaceDialog::checkMatch()
     if (working_ || closed_ || !session_) return;
     if (found_ && !matchStands()) {
         found_ = false;
-        show(-1);
+        if (canvas_) canvas_->showTextMatch({}); // la saisie reste ouverte : on y travaille peut-être
     }
     syncButtons();
 }
@@ -362,8 +369,22 @@ bool FindReplaceDialog::passes(const Candidate& c)
 void FindReplaceDialog::show(int layer)
 {
     if (!canvas_ || editing()) return;
-    if (layer < 0) canvas_->showTextMatch({});
-    else canvas_->showTextMatch(CanvasWidget::TextMatch{session_->doc().layer(layer).uid, start_, end_});
+    leaveEdit();
+    if (layer < 0) return canvas_->showTextMatch({});
+    const QScopedValueRollback working(working_, true);
+    canvas_->showTextMatch(CanvasWidget::TextMatch{session_->doc().layer(layer).uid, start_, end_});
+    // Un masque de texte ferait de cette saisie une sélection : l'occurrence y reste seulement surlignée
+    inEdit_ = openEdit ? openEdit(layer) : !canvas_->typeMaskTool() && canvas_->editTextLayer(layer);
+    if (inEdit_) canvas_->showMatchInEdit(start_, end_);
+}
+
+void FindReplaceDialog::leaveEdit()
+{
+    inEdit_ = false;
+    CanvasWidget* view = canvas_ && session_ ? canvas_->textView() : nullptr; // la saisie a pu passer dans une autre vue
+    if (!view || !view->showsMatchInEdit()) return;
+    const QScopedValueRollback working(working_, true);
+    view->commitText(false);
 }
 
 void FindReplaceDialog::endRound()
@@ -404,6 +425,7 @@ bool FindReplaceDialog::findNext()
         const auto [anchor, caret] = canvas_->textSelection();
         return findInEdit(std::min(anchor, caret), std::max(anchor, caret));
     }
+    leaveEdit();
     // Le texte du calque de l'occurrence a changé d'ailleurs, ou ce calque n'est plus là : le parcours recommence
     if (const int i = indexOf(layer_); layer_ && (i < 0 || !session_->doc().layer(i).text || QString::fromStdString(session_->doc().layer(i).text->text) != searched_)) endRound();
     const QList<Candidate> list = layers();
@@ -536,6 +558,7 @@ int FindReplaceDialog::replaceAll()
         status_->setText(tr("Recherche terminée."));
         return int(m.size());
     }
+    leaveEdit();
     int count = 0;
     QList<Candidate> list = layers();
     std::ranges::sort(list, {}, &Candidate::layer);
@@ -574,9 +597,10 @@ void FindReplaceDialog::done(int result)
     QDialog::done(result);
 }
 
-FindReplaceDialog* openFindReplace(QWidget* parent, CanvasWidget* canvas)
+FindReplaceDialog* openFindReplace(QWidget* parent, CanvasWidget* canvas, std::function<bool(int layer)> openEdit)
 {
     auto* dlg = new FindReplaceDialog(parent, canvas->session(), canvas);
+    dlg->openEdit = std::move(openEdit);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->QDialog::show(); // show(int) la cache
     return dlg;

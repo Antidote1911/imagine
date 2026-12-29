@@ -346,6 +346,14 @@ public:
         emit textCaretMoved();
         update();
     }
+    // La saisie vient d'être ouverte par une recherche, pour montrer cette occurrence (PhotoCraft select_find_match)
+    void showMatchInEdit(int start, int end)
+    {
+        if (text_) text_->shown = true;
+        setTextSelection(start, end);
+    }
+    bool showsMatchInEdit() const { return text_ && text_->shown; }
+    CanvasWidget* textView() const; // la vue de ce document où l'on tape, s'il y en a une
     // byUser : validé sur place ; sinon un autre outil, calque ou document y met fin, et un texte resté tel quel ne fait
     // pas d'étape (PhotoCraft #12050)
     void commitText(bool byUser = true); // Ctrl + Entrée, bouton ✓, changement d'outil
@@ -1182,6 +1190,7 @@ private:
         int layer = -1;       // calque de texte modifié ; -1 pour un masque de texte
         bool isNew = false;   // calque créé par ce clic : supprimé si le texte reste vide
         bool stepped = false; // modifié depuis son ouverture
+        bool shown = false;   // ouverte par une recherche : validée telle quelle, elle ne fait jamais d'étape
         bool had = false;     // il y avait du texte à son ouverture
         bool mask = false;    // Masque de texte : la sélection prendra la forme du texte
         img::TextContent t;
@@ -1284,7 +1293,6 @@ private:
     bool textKey(QKeyEvent* e);
     bool textOverride(QKeyEvent* e) const;
     void startText(img::TextContent t, int layer, bool isNew, int caret);
-    CanvasWidget* textView() const; // la vue de ce document où l'on tape, s'il y en a une
     void textEdited(); // après une modification du texte : mise en page et calque
     void pushTextUndo(); // avant une modification
     void nameTextPaste(const QString& label);

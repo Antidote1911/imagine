@@ -819,7 +819,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (findReplace_ && findReplace_->isVisible()) {
                  findReplace_->activateWindow();
                  findReplace_->focusFind();
-             } else findReplace_ = openFindReplace(this, c);
+             } else findReplace_ = openFindReplace(this, c, [this, view = QPointer(c)](int layer) {
+                 if (view) editTextFrom(view, layer);
+                 return view && view->isEditingText();
+             });
          }}},
         {QStringLiteral("file.scripts.imageProcessor"), {[this] {
              if (currentCanvas() && !idleSession()) return;
