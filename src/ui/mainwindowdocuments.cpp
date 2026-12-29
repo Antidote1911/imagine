@@ -1515,14 +1515,16 @@ class EnterHold final : public QObject {
 public:
     // edits : les panneaux dont une action abandonne la boîte de Transformer en cas de dépôt
     EnterHold(CanvasWidget* canvas, PropertiesPanel* panel, std::vector<QPointer<QWidget>> edits, QObject* parent)
-        : QObject(parent), canvas_(canvas), panel_(panel), edits_(std::move(edits)) { qApp->installEventFilter(this); }
-    CanvasWidget* canvas() const { return canvas_; }
+        : QObject(parent), view_(canvas), panel_(panel), edits_(std::move(edits)) { qApp->installEventFilter(this); }
+    // Le filtre voit encore passer les évènements de la vue qui se détruit : elle n'est alors plus qu'un QWidget, et ses membres ont disparu
+    CanvasWidget* canvas() const { return qobject_cast<CanvasWidget*>(view_.data()); }
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override
     {
-        if (!canvas_) return false;
-        if (canvas_->contentMoveBoxUp() && edits(o, e)) canvas_->cancelContentMoveBox(); // rend les pixels d'abord
+        const QPointer<CanvasWidget> shown = canvas();
+        if (!shown) return false;
+        if (shown->contentMoveBoxUp() && edits(o, e)) shown->cancelContentMoveBox(); // rend les pixels d'abord
         if (!panel_) return false;
         switch (e->type()) {
         case QEvent::MouseButtonPress:
@@ -1530,11 +1532,11 @@ protected:
             if (!o->isWidgetType()) return false;
             const auto* press = static_cast<QMouseEvent*>(e);
             if (!panel_->overTransformFields(static_cast<QWidget*>(o), press->globalPosition().toPoint())) {
-                canvas_->holdEnter = false;
+                shown->holdEnter = false;
             } else if (press->button() == Qt::LeftButton) {
-                canvas_->holdEnter = true;
+                shown->holdEnter = true;
                 // Les champs sont grisés : le clavier reste au document, pour Échap
-                QTimer::singleShot(0, canvas_, [c = canvas_] {
+                QTimer::singleShot(0, shown, [c = shown] {
                     if (!c || !c->holdEnter) return;
                     c->activateWindow();
                     c->setFocus();
@@ -1546,7 +1548,7 @@ protected:
         case QEvent::KeyPress: {
             // Ctrl + A, les chiffres et Tab restent aussi au panneau : derrière la boîte, ils sélectionneraient tout, changeraient
             // l'opacité ou cacheraient les panneaux (PhotoCraft #25387)
-            if (o != canvas_ || !canvas_->holdEnter || !canvas_->isTransforming()) return false;
+            if (o != shown || !shown->holdEnter || !shown->isTransforming()) return false;
             const auto* key = static_cast<QKeyEvent*>(e);
             const auto mods = key->modifiers() & ~Qt::KeypadModifier;
             const bool digit = key->key() >= Qt::Key_0 && key->key() <= Qt::Key_9;
@@ -1557,10 +1559,10 @@ protected:
             return true;
         }
         case QEvent::FocusIn:
-            if (o->isWidgetType() && o != canvas_ && !panel_->holdsTransformFields(static_cast<QWidget*>(o))) canvas_->holdEnter = false;
+            if (o->isWidgetType() && o != shown && !panel_->holdsTransformFields(static_cast<QWidget*>(o))) shown->holdEnter = false;
             return false;
         case QEvent::Hide:
-            if (o == panel_) canvas_->holdEnter = false;
+            if (o == panel_) shown->holdEnter = false;
             return false;
         default: return false;
         }
@@ -1592,7 +1594,7 @@ private:
                std::ranges::any_of(edits_, [w](const QPointer<QWidget>& panel) { return panel && (panel == w || panel->isAncestorOf(w)); });
     }
 
-    QPointer<CanvasWidget> canvas_;
+    QPointer<QWidget> view_;
     QPointer<PropertiesPanel> panel_;
     std::vector<QPointer<QWidget>> edits_;
 };
