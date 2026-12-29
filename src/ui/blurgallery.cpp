@@ -398,6 +398,7 @@ private:
         float& (*value)(Gallery&);
     };
     std::vector<Extra> extras_;
+    std::array<std::optional<img::GalleryEffects>, 3> noises_; // les derniers réglages de chaque type de bruit
     void addExtra(QGridLayout* grid, const QString& name, const QString& label, float& (*value)(Gallery&), int minimum, int maximum, const QString& suffix);
 
     Effect& effect() { return gallery_.effects[size_t(kind_)]; }
@@ -696,7 +697,12 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
     connect(editShapes_, &QCheckBox::toggled, this, [this] { sync(false); });
     connect(noiseKind_, &QComboBox::currentIndexChanged, this, [this](int i) {
         if (syncing_ || i < 0) return;
-        gallery_.extra.kind = img::GalleryEffects::Noise(i);
+        // Chaque type retrouve ses réglages tant que la boîte est ouverte
+        img::GalleryEffects& now = gallery_.extra;
+        noises_[size_t(now.kind)] = now;
+        const auto kind = img::GalleryEffects::Noise(i);
+        if (const auto& was = noises_[size_t(kind)]) now.noise = was->noise, now.size = was->size, now.roughness = was->roughness, now.tint = was->tint, now.highlights = was->highlights;
+        now.kind = kind;
         sync(true);
     });
     for (const auto key : {Qt::Key_Delete, Qt::Key_Backspace})

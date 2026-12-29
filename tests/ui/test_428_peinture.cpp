@@ -180,6 +180,42 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Galerie d'effets de flou : chaque type de bruit garde ses réglages tant que la boîte est ouverte
+    void blurNoiseKeepsEachKind()
+    {
+        QSettings().remove(QStringLiteral("filter/blurGallery"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/blurGallery")); });
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 80, 60);
+        QVERIFY(canvas);
+        bool seen = false;
+        QTimer::singleShot(40, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto closeAnyway = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("galleryNoiseKind"));
+            auto* amount = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("galleryNoise"));
+            auto* tint = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("galleryNoiseColor"));
+            QVERIFY(kind && amount && tint);
+            amount->setValue(30);
+            tint->setValue(80);
+            kind->setCurrentIndex(1);
+            QCOMPARE(amount->value(), 30.); // jamais réglé : il part de ceux qu'on quitte
+            amount->setValue(55);
+            tint->setValue(10);
+            kind->setCurrentIndex(0);
+            QCOMPARE(amount->value(), 30.);
+            QCOMPARE(tint->value(), 80.);
+            kind->setCurrentIndex(1);
+            QCOMPARE(amount->value(), 55.);
+            QCOMPARE(tint->value(), 10.);
+            seen = true;
+        });
+        w.command(QStringLiteral("filter.blurGallery.fieldBlur"))->trigger();
+        QVERIFY(seen);
+        canvas->session()->setUnsaved(false);
+    }
+
     // Journal de l'historique dans les métadonnées : il suit celui que garde le fichier, et Annuler ne l'efface pas
     void historyLogInMetadata()
     {
