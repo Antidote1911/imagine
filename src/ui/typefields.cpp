@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace TypeFields {
@@ -104,17 +105,20 @@ double Units::atEnd(double length, double low, double high) const
 
 SizeEntry Units::readSize(const QComboBox* box, bool cents) const
 {
-    auto points = readLength(box);
+    const int listed = box->currentIndex();
+    const auto lead = !cents || (listed >= 0 && box->currentText() == box->itemText(listed)) ? std::nullopt : leadingNumber(box->currentText());
+    auto points = lead ? std::optional(*lead / scale()) : readLength(box);
     if (points && cents && kind == 0) points = std::round(*points * scale() * 100) / 100 / scale();
     if (points) points = atEnd(*points, 0.01, 1296);
-    if (points && *points >= 0.01 && *points <= 1296) return {points, {}};
+    const bool fits = points && *points >= 0.01 && *points <= 1296;
+    if (fits && !lead) return {points, {}};
 
     const QString minimum = format(0.01);
     const QString maximum = format(1296);
-    if (!points) {
+    if (!points || lead) {
         const QString invalid = QCoreApplication::translate(
             "TypeFields", "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
-        return {std::nullopt, invalid.arg(minimum, maximum)};
+        return {fits ? points : std::nullopt, invalid.arg(minimum, maximum)};
     }
     return outOfRange(*points);
 }
@@ -122,6 +126,17 @@ SizeEntry Units::readSize(const QComboBox* box, bool cents) const
 SizeEntry Units::outOfRange(double points, double low, double high) const
 {
     return {std::clamp(points, low, high), rangeWarning(format(low), format(high))};
+}
+
+std::optional<double> leadingNumber(const QString& text)
+{
+    QLocale locale;
+    locale.setNumberOptions(QLocale::RejectGroupSeparator);
+    const qsizetype stop = text.indexOf(locale.decimalPoint() == QLatin1String(",") ? QLatin1Char('.') : QLatin1Char(','));
+    if (stop < 0) return std::nullopt;
+    bool ok = false;
+    const double v = locale.toDouble(text.left(stop).trimmed(), &ok);
+    return ok && std::isfinite(v) ? v : std::numeric_limits<double>::quiet_NaN();
 }
 
 QString rangeWarning(const QString& low, const QString& high)

@@ -883,7 +883,7 @@ private slots:
             return text.contains(QLatin1String(low)) && text.contains(QLatin1String(high)) && text.contains(QStringLiteral("dernière valeur valide")) == restored;
         };
         type(dpi, QStringLiteral("300"), 0);
-        type(width, QStringLiteral("0.001 in"), 1); // un champ vide : un pixel
+        type(width, QStringLiteral("0,001 in"), 1); // un champ vide : un pixel
         QCOMPARE(crop.width, (CropLength{1, 0}));
         QVERIFY(says("1 px", "300000 px", true));
         type(width, QStringLiteral("2000 in"), 1);
@@ -891,16 +891,16 @@ private slots:
         QVERIFY(says(QLocale().decimalPoint() == QLatin1String(",") ? "0,003 in" : "0.003 in", "1000 in", false));
         type(width, QStringLiteral("12,345"), 0);
         QCOMPARE(crop.width, (CropLength{12.345, 1}));
-        type(width, QStringLiteral("0.001"), 1);
+        type(width, QStringLiteral("0,001"), 1);
         QCOMPARE(crop.width, (CropLength{12.345, 1}));
         QVERIFY(says(QLocale().decimalPoint() == QLatin1String(",") ? "0,003 in" : "0.003 in", "1000 in", true));
-        type(width, QStringLiteral("0.003"), 0);
-        type(height, QStringLiteral("25.4 cm"), 0);
+        type(width, QStringLiteral("0,003"), 0);
+        type(height, QStringLiteral("25,4 cm"), 0);
         type(height, QStringLiteral("0,001 cm"), 1);
         QCOMPARE(crop.height, (CropLength{25.4, 2}));
         type(height, QStringLiteral("3000"), 1);
         QCOMPARE(crop.height, (CropLength{2540, 2}));
-        type(height, QStringLiteral("25.4 cm"), 0);
+        type(height, QStringLiteral("25,4 cm"), 0);
         type(height, QStringLiteral("invalide"), 1);
         QCOMPARE(crop.height, (CropLength{25.4, 2}));
         QVERIFY(warnings.join(' ').contains(QStringLiteral("dernière valeur valide")));

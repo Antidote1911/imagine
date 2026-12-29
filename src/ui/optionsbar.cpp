@@ -3344,23 +3344,25 @@ QWidget* OptionsBar::cropPage()
                 CropLength& target = f == cropWidth_ ? c.width : c.height;
                 // Trop longue : la plus grande longueur, dans l'unité tapée. Trop courte ou illisible : celle d'avant, un pixel
                 // dans un champ vide (PhotoCraft #27137)
-                CropLength typed = CropSettings::parseSize(text, target.unit);
+                const auto lead = TypeFields::leadingNumber(text); // dans l'unité du champ
+                CropLength typed = lead ? CropLength{*lead, target.unit} : CropSettings::parseSize(text, target.unit);
                 const auto [least, most] = typed.limits(c.fieldPpi());
-                const bool valid = typed.value >= least || text.isEmpty();
-                const bool clipped = typed.value > most;
+                const bool valid = (typed.value >= least && (!lead || typed.value <= most)) || text.isEmpty();
+                const bool clipped = !lead && typed.value > most;
                 if (clipped) typed.value = most;
                 if (text.isEmpty()) target = {};
                 else if (valid) target = typed;
                 else if (target.value <= 0) target = {1, 0};
-                if (!valid || clipped) {
+                if (!valid || clipped || lead) {
                     const auto [low, high] = target.limits(c.fieldPpi());
-                    warning = cropFieldWarning(valid, low, high, CropSettings::unitSuffix(target.unit));
+                    warning = cropFieldWarning(valid && !lead, low, high, CropSettings::unitSuffix(target.unit));
                 }
             } else {
                 const double low = resolution ? 0 : 1, high = resolution ? 1e9 : 300000;
-                bool ok = false;
-                const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-                const bool valid = text.isEmpty() || (ok && std::isfinite(v));
+                const auto lead = resolution ? std::nullopt : TypeFields::leadingNumber(text); // la Résolution lit les deux marques
+                bool ok = lead.has_value();
+                const double v = lead ? *lead : QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+                const bool valid = text.isEmpty() || (ok && std::isfinite(v) && (!lead || (v >= low && v <= high)));
                 if (valid) {
                     const double value = text.isEmpty() ? 0 : std::clamp(v, low, high);
                     if (resolution) c.resolution = std::round(value * 100) / 100;
@@ -3372,8 +3374,8 @@ QWidget* OptionsBar::cropPage()
                         c.setSide(f == cropWidth_ ? 0 : 1, value);
                     }
                 }
-                if (!valid || (!text.isEmpty() && (v < low || v > high)))
-                    warning = cropFieldWarning(valid, low, high, resolution ? QStringLiteral(" ") + cropUnit_->currentText() : QString());
+                if (!valid || lead || (!text.isEmpty() && (v < low || v > high)))
+                    warning = cropFieldWarning(valid && !lead, low, high, resolution ? QStringLiteral(" ") + cropUnit_->currentText() : QString());
             }
             syncCrop();
             if (cropSelection_ || !before.samePreset(c)) emit cropRefitRequested();
@@ -3628,9 +3630,11 @@ void OptionsBar::syncCrop()
     QSizeF sides(c.sideWidth, c.sideHeight);
     if (c.ratio == CropSettings::Original && cropDocument) sides = cropDocument().first;
     if (selection && (c.ratio != CropSettings::Free || (sides.width() > 0 && sides.height() > 0))) sides = {}; // la proportion gardée ne vaut pas pour elle
-    cropWidth_->setText(sized ? CropSettings::lengthText(c.width) : number(sides.width()));
-    cropHeight_->setText(sized ? CropSettings::lengthText(c.height) : number(sides.height()));
-    cropResolution_->setText(number(c.resolution));
+    // Avec la marque décimale de la région, la seule que L et H relisent (PhotoCraft #19767)
+    const auto written = [](QString text) { return text.replace(QLatin1Char('.'), QLocale().decimalPoint()); };
+    cropWidth_->setText(written(sized ? CropSettings::lengthText(c.width) : number(sides.width())));
+    cropHeight_->setText(written(sized ? CropSettings::lengthText(c.height) : number(sides.height())));
+    cropResolution_->setText(written(number(c.resolution)));
     cropUnit_->setCurrentIndex(c.perCentimeter ? 1 : 0);
     for (QWidget* w : {static_cast<QWidget*>(cropResolution_), static_cast<QWidget*>(cropUnit_)}) w->setVisible(sized);
     cropStraighten_->setChecked(c.straighten && !cropUpright_);

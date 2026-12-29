@@ -323,7 +323,7 @@ private slots:
         QVERIFY(pick(width, 2, 1, 7)); // avec Colonnes
         QVERIFY(crop.width.unit == 2 && std::abs(crop.width.value - 10.16) < 1e-9);
         QVERIFY(crop.height == (CropLength{6, 1}));
-        QCOMPARE(width->text(), QStringLiteral("10.16 cm"));
+        QCOMPARE(width->text(), QStringLiteral("10,16 cm"));
         c->session()->setUnsaved(false);
     }
 
