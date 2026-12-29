@@ -45,6 +45,24 @@ private slots:
         QCOMPARE(Preferences::load().historyStates, states + 1);
     }
 
+    // Une taille démesurée est refusée avant tout calcul ; la résolution seule passe (PhotoCraft #1544)
+    void hugeResampleIsRefused()
+    {
+        MainWindow w;
+        w.show();
+        w.newDocument(64, 48, true);
+        Session* s = w.currentSession();
+        QSignalSpy refused(s, &Session::refused);
+        s->resizeImage(300000, 300000, img::Resample::Bicubic, 0, true, 0);
+        QCOMPARE(refused.size(), 1);
+        QCOMPARE(s->docRect().size(), QSize(64, 48));
+        QVERIFY(!s->isModified());
+        s->resizeImage(64, 48, img::Resample::Bicubic, 300, true, 0);
+        s->resizeImage(32, 24, img::Resample::Bicubic, 0, true, 0);
+        QCOMPARE(refused.size(), 1);
+        QCOMPARE(s->docRect().size(), QSize(32, 24));
+    }
+
     // Le dossier pas mis sur disque : le fichier est enregistré, et la barre d'état le dit (PhotoCraft #5420, #9440)
     void folderNotOnDiskIsTold()
     {

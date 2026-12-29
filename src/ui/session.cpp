@@ -7699,6 +7699,14 @@ void Session::resizeImage(int width, int height, img::Resample method, double re
         commit(tr("Taille de l'image"));
         return;
     }
+    // Une taille que la mémoire ne peut pas tenir ne commence pas (PhotoCraft #1544)
+    const uint64_t pixel = static_cast<uint64_t>(doc_.color.format.colors() + 1) * img::sampleBytes(doc_.color.format.sample);
+    if (const uint64_t bytes = static_cast<uint64_t>(width) * height * pixel, room = img::rasterBudget(img::measureMemory()); bytes > room) {
+        const QLocale locale;
+        const auto size = [&](uint64_t n) { return locale.formattedDataSize(static_cast<qint64>(n)); };
+        return emit refused(tr("Une image de %1 × %2 pixels prendrait %3, et cet ordinateur ne peut en tenir que %4 : choisissez une taille plus petite.")
+                                .arg(width).arg(height).arg(size(bytes), size(room)));
+    }
     // Couleurs indexées et Bitmap ne gardent que leurs couleurs : toujours au plus proche (PhotoCraft #14791)
     if (doc_.color.format.mode == img::ColorMode::Indexed || doc_.color.format.mode == img::ColorMode::Bitmap) method = img::Resample::Nearest;
     changeWhole(tr("Taille de l'image"), [=](img::Document& doc) {
