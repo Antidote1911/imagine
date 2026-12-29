@@ -19,6 +19,7 @@
 #include "core/nativepixels.h"
 #include "core/parallel.h"
 
+#include "core/smartadjustment.h"
 #include "core/smartobject.h"
 #include "core/smartwarp.h"
 #include "core/projection.h"
@@ -2944,11 +2945,22 @@ img::Adjustment autoPlates(const img::Plane& plane, const img::DocumentColor& co
 // Ton et Contraste automatiques prennent un masque, une couche ou les couches de couleur choisies, et n'en changent pas
 // d'autres ; Couleur automatique a besoin du composite. Le masque d'un groupe, d'un réglage ou d'un texte les grise :
 // ces calques n'ont pas de pixels (PhotoCraft #30420)
+// Sur un objet dynamique incorporé, la correction devient un filtre dynamique : le contenu reste intact et tout nouveau rendu
+// la refait. D'autres filtres la refusent (PhotoCraft #30443)
+bool Session::autoAdjustsSmart() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return smartFilterTarget() && !l->pixelsLocked() && !l->smart->linked() && !isTransforming() && !capturing_ && !allInks() && allColorsTargeted() &&
+           std::ranges::all_of(l->smart->filters, [](const img::SmartFilter& f) {
+               return f.command == "image.autoTone" || f.command == "image.autoContrast" || f.command == "image.adjustments.levels";
+           });
+}
+
 bool Session::canAutoAdjust(img::AutoLevels kind) const
 {
     // Toutes les encres ensemble : chacune s'étire à son tour ; la couleur ne se règle pas (PhotoCraft #30437)
     if (allInks() && !inkPass_) return kind != img::AutoLevels::Color && !isTransforming();
-    if (!canAdjust() || editingFilterMask()) return false;
+    if ((!canAdjust() && !autoAdjustsSmart()) || editingFilterMask()) return false;
     if (kind == img::AutoLevels::Color && (grayTarget() || !allColorsTargeted() || doc_.color.format.mode != img::ColorMode::Rgb)) return false; // RVB seul (PhotoCraft #30440)
     if (alphaTarget() >= 0) return true;
     const img::Layer* l = doc_.activeLayer();
@@ -2977,9 +2989,22 @@ bool Session::autoAdjust(img::AutoLevels kind)
         if (doc_.color.format.mode == img::ColorMode::Multichannel && std::ranges::count_if(h[0], [](auto n) { return n > 0; }) < 2) return false;
         adj = img::autoLevels(h, grayTarget() ? img::AutoOptions{.algorithm = kind} : savedAutoOptions(kind));
     }
-    return adjust(adj, kind == img::AutoLevels::Tone       ? tr("Ton automatique")
-                       : kind == img::AutoLevels::Contrast ? tr("Contraste automatique")
-                                                           : tr("Couleur automatique"));
+    const QString label = kind == img::AutoLevels::Tone ? tr("Ton automatique") : kind == img::AutoLevels::Contrast ? tr("Contraste automatique") : tr("Couleur automatique");
+    if (autoAdjustsSmart()) {
+        img::SmartFilter f;
+        f.name = label.toStdString();
+        // Aux réglages d'origine et sur tout l'objet, il se mesure de nouveau à chaque rendu, comme celui d'un PSD ; sinon, les
+        // niveaux mesurés maintenant
+        const bool again = kind != img::AutoLevels::Color && !doc_.hasSelection() && img::encodeAdjustment(adj) == img::encodeAdjustment(img::autoLevels(*target, area, kind));
+        f.command = !again ? "image.adjustments.levels" : kind == img::AutoLevels::Tone ? "image.autoTone" : "image.autoContrast";
+        if (!again) f.values = {"-", img::smartAdjustmentValue(adj)};
+        f.fn = img::recordedAdjustmentFilter(f);
+        return editSmartFilters(doc_.active(), label, [f, selection = doc_.selection()](img::SmartObject& sm) {
+            if (sm.filters.empty() && !sm.filterMask) sm.filterMask = selection.empty() ? img::LayerMask(255) : img::maskFromSelection(selection, true);
+            sm.filters.push_back(f);
+        });
+    }
+    return adjust(adj, label);
 }
 
 bool Session::canMatte() const

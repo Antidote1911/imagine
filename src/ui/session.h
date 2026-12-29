@@ -794,6 +794,7 @@ public:
     void extractChannel(img::Document doc, const QString& label); // comme replaceColors, mais Annuler rend la composite active
     void noteStep(const QString& label); // un état de l'historique, document inchangé : il ne devient pas « modifié »
     bool canAutoAdjust(img::AutoLevels kind) const;
+    bool autoAdjustsSmart() const; // Ton, Contraste et Couleur automatiques en filtre dynamique
     bool allColorsTargeted() const { return alphaTarget() < 0 && colorTarget() + 1 == 1 << img::alphaBase(doc_); }
     // Mémoriser la sélection : nouvelle couche (into −1), ou combinée à la couche into
     bool saveSelection(int into, const QString& name, img::Mask::Op op);
