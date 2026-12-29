@@ -3985,6 +3985,24 @@ bool CanvasWidget::ownPalette() const
     return mine && its && mine->colors == its->colors;
 }
 
+// Remplacement de couleur, en RVB : une cible sans couleurs à remplacer alerte avant le mode, l'œil et les verrous. Le masque d'un
+// texte, d'une forme, d'un remplissage ou d'un objet dynamique garde le refus commun (PhotoCraft #17782, #17783)
+QString CanvasWidget::replacementRefusal(const img::Layer& layer) const
+{
+    if (tools_->tool != Tool::ColorReplacement || session_->doc().color.format.mode != img::ColorMode::Rgb) return {};
+    QString name = toolName(tools_->tool);
+    name[0] = name[0].toLower();
+    const auto because = [&](const QString& reason) { return tr("Impossible d'utiliser l'%1, car %2.").arg(name, reason); };
+    if (session_->alphaTarget() >= 0 || session_->inQuickMask()) return because(tr("il ne fonctionne pas avec les couches alpha"));
+    if (layer.adjustment) return because(tr("la cible est un calque de réglage"));
+    const bool mask = session_->grayTarget() && !session_->editingFilterMask();
+    if (layer.group) return mask ? because(tr("la cible est un groupe")) : QString();
+    if (!layer.hasPixels() || layer.text || layer.smart || layer.shape || layer.fill || session_->editingFilterMask()) return {};
+    const int colors = std::popcount(static_cast<unsigned>(session_->colorTarget()));
+    if (mask || colors == 1) return because(tr("il ne fonctionne que dans les modes à couleurs complètes"));
+    return session_->allColorsTargeted() ? QString() : because(tr("les couches cibles ne couvrent pas l'image composite"));
+}
+
 // Refus de PhotoCraft selon le mode et la profondeur du document ; vide : l'outil travaille
 QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
 {
@@ -5050,6 +5068,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (tools_->tool == Tool::ArtHistoryBrush && !eraserTip && !session_->grayTarget() && art16BeforeLayer(session_->doc(), *layer)) {
         emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
+        return;
+    }
+    if (const QString why = eraserTip ? QString() : replacementRefusal(*layer); !why.isEmpty()) {
+        emit refused(why);
         return;
     }
     if (const QString why = inkRefusal(tools_->tool, mods, eraserTip); !why.isEmpty()) {

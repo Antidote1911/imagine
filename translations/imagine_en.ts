@@ -3796,6 +3796,18 @@
         <translation>the source is a group</translation>
     </message>
     <message>
+        <source>il ne fonctionne pas avec les couches alpha</source>
+        <translation>it does not work with alpha channels</translation>
+    </message>
+    <message>
+        <source>la cible est un calque de réglage</source>
+        <translation>the target is an adjustment layer</translation>
+    </message>
+    <message>
+        <source>les couches cibles ne couvrent pas l&apos;image composite</source>
+        <translation>the target channels do not cover the composite</translation>
+    </message>
+    <message>
         <source>la cible est un groupe</source>
         <translation>the target is a group</translation>
     </message>

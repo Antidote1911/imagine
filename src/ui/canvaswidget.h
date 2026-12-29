@@ -1849,6 +1849,7 @@ private:
     std::optional<img::MixerState> inkLoad_; // la charge du Pinceau mélangeur à l'appui : chaque encre part de la même
     void replayOnInks();
     QString inkRefusal(Tool tool, Qt::KeyboardModifiers mods, bool eraserTip) const;
+    QString replacementRefusal(const img::Layer& layer) const; // Remplacement de couleur : sa cible n'a pas de couleurs à remplacer
     // Un pas du trait, et le même sur cette couche
     template <class F>
     img::Rect eachStroke(F&& step)

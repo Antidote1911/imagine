@@ -150,6 +150,61 @@ private slots:
         QVERIFY(s->allColorsTargeted());
         w.dropDocuments();
     }
+
+    // Remplacement de couleur : l'alerte dit ce que la cible a, avant l'œil et les verrous (PhotoCraft #17782, #17783)
+    void colorReplacementNamesItsTarget()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 100, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 50);
+        w.setTool(Tool::ColorReplacement);
+        const auto press = [&] {
+            const QPoint at = canvas->fromDoc({100, 50}).toPoint();
+            const int step = s->history().index();
+            QString text;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                text = box->text();
+                box->accept();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
+            return s->history().index() == step ? text : QStringLiteral("peint");
+        };
+        const auto alert = [](const char* why) { return QStringLiteral("Impossible d'utiliser l'outil Remplacement de couleur, car %1.").arg(QString::fromUtf8(why)); };
+        const QString full = alert("il ne fonctionne que dans les modes à couleurs complètes"), alpha = alert("il ne fonctionne pas avec les couches alpha");
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 200, 100}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->selectChannel(0, false);
+        QCOMPARE(press(), full);
+        s->selectChannel(1, true);
+        QCOMPARE(press(), alert("les couches cibles ne couvrent pas l'image composite"));
+        s->selectChannel(-1, false);
+        s->toggleQuickMask();
+        QCOMPARE(press(), alpha);
+        s->toggleQuickMask();
+        QVERIFY(s->newChannel(QStringLiteral("A")));
+        s->selectChannel(img::alphaBase(s->doc()), false);
+        QCOMPARE(press(), alpha);
+        s->selectChannel(-1, false);
+        // Le masque d'un calque, même masqué
+        w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
+        QVERIFY(s->editingMask());
+        QCOMPARE(press(), full);
+        s->setLayerVisible(s->doc().active(), false);
+        QCOMPARE(press(), full);
+        s->setLayerVisible(s->doc().active(), true);
+        s->setEditingMask(false);
+        QCOMPARE(press(), QStringLiteral("peint"));
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        QVERIFY(s->doc().activeLayer()->adjustment);
+        QCOMPARE(press(), alert("la cible est un calque de réglage"));
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest431Calques> registered;
