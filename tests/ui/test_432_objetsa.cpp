@@ -1,6 +1,8 @@
 #include "common.h"
 
 #include "psdfiles.h"
+#include "similarfonts.h"
+#include "typefields.h"
 
 class UiTest432ObjetsA : public UiTests {
     Q_OBJECT
@@ -265,6 +267,94 @@ private slots:
         const auto text = img::atn::op(steps[0].values);
         QVERIFY(text && text->kind == Kind::AddText);
         s->setUnsaved(false);
+    }
+
+    // Un texte copié de 72 à 300 ppp garde ses pixels, et ses styles les leurs : le panneau Caractère montre le même corps des deux
+    // côtés et la copie n'a pas de « + ». Un style de même nom garde sa définition, et la copie montre alors le « + », comme dans
+    // PhotoCraft (#10500), qui réduit le texte et ses styles ensemble
+    void copiedTypeAcrossResolutions432()
+    {
+        const auto keep = qScopeGuard([] { QSettings().remove(QStringLiteral("prefs/typeUnit")); });
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().resolution = 72;
+        img::TextStyle title;
+        title.name = "Titre";
+        title.chars.fields = img::CharPatch::Size | img::CharPatch::Leading;
+        title.chars.value.size = 24, title.chars.value.leading = 30;
+        title.paras.fields = img::ParaPatch::IndentLeft;
+        title.paras.value.indentLeft = 12;
+        s->doc().textStyles.paragraph.push_back(title);
+        img::TextContent t = content("Bonjour", 40, 100, 24);
+        t.leading = 30, t.indentLeft = 12, t.paraStyle = "Titre";
+        addText(s, t);
+        for (const bool paragraph : {false, true}) QVERIFY(!img::textStyleOverridden(s->doc().textStyles, *s->doc().activeLayer()->text, paragraph));
+        for (const bool taken : {false, true}) {
+            CanvasWidget* d = w.newDocument(600, 400, true);
+            Session* to = d->session();
+            to->doc().resolution = 300;
+            if (taken) {
+                img::TextStyle own = title;
+                own.chars.value.size = 100;
+                to->doc().textStyles.paragraph.push_back(own);
+            }
+            QVERIFY(to->receiveLayers(s->doc(), s->doc().activeLayer()->name.c_str(), {}, nullptr));
+            const img::TextContent& copy = *to->doc().activeLayer()->text;
+            QCOMPARE(copy.paraStyle, std::string("Titre"));
+            QCOMPARE(copy.size, 24.f);
+            const auto* style = img::findTextStyle(to->doc().textStyles, true, "Titre");
+            QVERIFY(style);
+            QCOMPARE(style->chars.value.size, taken ? 100.f : 24.f);
+            QCOMPARE(img::textStyleOverridden(to->doc().textStyles, copy, false), taken); // le corps est un réglage de caractère
+            // Ce que lit l'utilisateur
+            w.setTool(Tool::Move);
+            w.setTool(Tool::Type);
+            w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(d));
+            if (!w.characterPanel()->isVisible()) w.command(QStringLiteral("window.panel.character"))->trigger();
+            QCOMPARE(w.characterPanel()->sizeBox()->currentText(), QStringLiteral("24 pt"));
+            to->setUnsaved(false);
+        }
+        s->setUnsaved(false);
+    }
+
+    // Afficher les polices similaires : fermer la liste pendant la recherche, ou la rouvrir, ne fige pas la fenêtre
+    void similarFontsCloseWhileSearching432()
+    {
+        const QStringList families = QFontDatabase::families();
+        if (families.size() < 5) QSKIP("trop peu de polices");
+        TypeFields::FamilyBox box;
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        qint64 longest = 0;
+        for (int k = 0; k < 4; ++k) {
+            box.setCurrentFont(QFont(families[families.size() * k / 4]));
+            box.showPopup();
+            auto* similar = box.view()->window()->findChild<QCheckBox*>(QStringLiteral("similarFonts"));
+            QVERIFY(similar);
+            similar->click();
+            QTest::qWait(60);
+            QElapsedTimer clock;
+            clock.start();
+            box.hidePopup();
+            box.showPopup(); // attend la fin du fil
+            const qint64 took = clock.elapsed();
+            longest = std::max(longest, took);
+            QVERIFY(!similar->isChecked() && box.view()->isVisible());
+            box.hidePopup();
+        }
+        QVERIFY2(longest < 1000, qPrintable(QString::number(longest)));
+        if (qEnvironmentVariableIsSet("MESURE432")) {
+            std::atomic<bool> cancel{false};
+            for (const char* f : {"DejaVu Sans", "DejaVu Serif", "DejaVu Sans"}) {
+                QElapsedTimer clock;
+                clock.start();
+                const auto n = similarfonts::nearest(QLatin1String(f), cancel).size();
+                qInfo() << f << n << clock.elapsed() << "ms" << families.size() << "familles";
+            }
+            qInfo() << "fermer et rouvrir" << longest;
+        }
     }
 
     // Le Trait d'un pixel, posé entre deux pixels, remplit une seule rangée ; à 45°, il garde son angle (PhotoCraft #9506)

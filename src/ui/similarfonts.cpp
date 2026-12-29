@@ -27,7 +27,8 @@ struct Face {
     double x = 0;                                 // hauteur d'x, en part de celle des capitales
 };
 
-std::optional<Face> faceOf(const QString& family)
+// Rien pour une police qui n'a pas ces lettres, ni après cancel, relu à chaque lettre : fermer la liste n'attend qu'une d'elles
+std::optional<Face> faceOf(const QString& family, const std::atomic<bool>& cancel)
 {
     const QStringList styles = QFontDatabase::styles(family);
     QString style = styles.value(0);
@@ -46,6 +47,7 @@ std::optional<Face> faceOf(const QString& family)
     out.x = raw.capHeight() > 0 ? raw.xHeight() / raw.capHeight() : 0;
     int drawn = 0;
     for (const QChar c : kLetters) {
+        if (cancel) return std::nullopt;
         const int w = std::clamp(static_cast<int>(std::ceil(fm.horizontalAdvance(c))) + 48, 1, 1024), h = std::clamp(static_cast<int>(std::ceil(fm.height())) + 48, 1, 1024);
         QImage im(w, h, QImage::Format_Alpha8);
         im.fill(0);
@@ -91,13 +93,13 @@ QStringList nearest(const QString& reference, const std::atomic<bool>& cancel)
         if (knownFor != families) known.clear(), knownFor = families;
         if (const auto it = known.find(reference); it != known.end()) return it->second;
     }
-    const auto from = faceOf(reference);
+    const auto from = faceOf(reference, cancel);
     if (!from) return {};
     std::vector<std::pair<double, QString>> scored;
     for (const QString& family : families) {
         if (cancel) return {};
         if (family == reference || QFontDatabase::isPrivateFamily(family)) continue;
-        const auto face = faceOf(family);
+        const auto face = faceOf(family, cancel);
         if (const auto d = face ? distance(*from, *face) : std::nullopt) scored.emplace_back(*d, family);
     }
     std::ranges::stable_sort(scored, {}, &std::pair<double, QString>::first);
