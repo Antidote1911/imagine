@@ -2467,6 +2467,8 @@ void MainWindow::updateIconPanelAction(const QString& id)
     const ads::CDockWidget* d = docks_.value(id);
     const IconStrip* s = stripOf(id);
     a->setChecked(s ? s->icons->openPanel() == id : d && !d->isClosed());
+    // Réduit en icône, c'est son volet qui le montre : le bouton de la barre d'options le suit (PhotoCraft #26223)
+    if (id == QLatin1String("notes") && optionsBar_) optionsBar_->setNotesPanelVisible(s ? a->isChecked() : d && d->isVisible());
 }
 
 // L'icône ou l'onglet du panneau id est tiré hors de la colonne : le panneau passe dans son panneau ADS, dans
