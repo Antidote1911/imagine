@@ -676,6 +676,13 @@ QList<QGlyphRun> runsOf(const QTextLayout& layout)
     return runs;
 }
 
+QList<QGlyphRun> lineRunsOf(const QTextLayout& layout) // chacun d'une seule ligne
+{
+    QList<QGlyphRun> runs;
+    for (int i = 0; i < layout.lineCount(); ++i) runs += runsOf(layout.lineAt(i));
+    return runs;
+}
+
 // Les caractères où commence un dessin : dans une ligature, le premier seul. Indices du texte du paragraphe.
 std::vector<bool> clusterStarts(const QTextLine& line, qsizetype size)
 {
@@ -971,9 +978,11 @@ double stretchLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vec
 }
 
 // Ce que l'espacement d'une ligne justifiée peut perdre ou gagner autour de l'idéal pour remplir le cadre (PhotoCraft #29162) :
-// les mots d'abord, les lettres ensuite. Une ligne serrée jusqu'au minimum prend un mot de plus
+// les mots d'abord, les lettres ensuite, puis la largeur des glyphes. Une ligne serrée jusqu'au minimum prend un mot de plus
 struct Reach {
     double word = 0, letter = 0; // parts de l'espace de la police
+    double glyph = 0;            // part de la largeur de chaque caractère
+    bool none() const { return word == 0 && letter == 0 && glyph == 0; }
 };
 
 Reach reachOf(const img::ParaStyle::Spacing& s, bool least)
@@ -985,16 +994,16 @@ Reach reachOf(const img::ParaStyle::Spacing& s, bool least)
         const double v = std::clamp(end, limits[0], limits[1]) - ideal;
         return least ? std::min(v, 0.) : std::max(v, 0.);
     };
-    return {by(s.word, s.wordShare(), S::kWord), by(s.letter, s.letterShare(), S::kLetter)};
+    return {by(s.word, s.wordShare(), S::kWord), by(s.letter, s.letterShare(), S::kLetter), by(s.glyph, s.glyphScale(), S::kGlyph) / s.glyphScale()};
 }
 
 // La même, en pixels, pour chaque caractère d'une ligne : ses lettres, une fois passées les espaces du début. joined : dessiné
 // d'un seul tenant avec le suivant
 struct Room {
-    double word = 0, letter = 0;
+    double word = 0, letter = 0, glyph = 0;
 };
 
-std::vector<Room> roomsOf(const TextLayoutInfo& info, const Reach& reach, const std::vector<bool>& starts, int start, int count)
+std::vector<Room> roomsOf(const TextLayoutInfo& info, const Reach& reach, const std::vector<Cell>& cells, const std::vector<bool>& starts, int start, int count)
 {
     std::vector<Room> out(static_cast<size_t>(count));
     bool started = false;
@@ -1013,7 +1022,7 @@ std::vector<Room> roomsOf(const TextLayoutInfo& info, const Reach& reach, const 
             space = QFontMetricsF(bare, device72()).horizontalAdvance(QLatin1Char(' '));
         }
         const bool joined = static_cast<size_t>(i) + 1 < starts.size() && i + 1 < count && !starts[static_cast<size_t>(i) + 1] && !info.text[start + i + 1].isSpace();
-        out[static_cast<size_t>(i)] = {blank ? reach.word * space : 0, hidden || joined ? 0 : reach.letter * space};
+        out[static_cast<size_t>(i)] = {blank ? reach.word * space : 0, hidden || joined ? 0 : reach.letter * space, reach.glyph * (cells[static_cast<size_t>(i)].right - cells[static_cast<size_t>(i)].left)};
     }
     return out;
 }
@@ -1025,17 +1034,17 @@ double squeezedRoom(const TextLayoutInfo& info, const std::vector<Cell>& cells, 
     double end = 0, given = 0;
     for (size_t i = 0; i < cells.size() && info.text[start + static_cast<int>(i)] != kForcedBreak; ++i) {
         const double next = end + cells[i].right - cells[i].left;
-        const double least = next + given + rooms[i].word; // le dernier caractère garde ce qui suit sa lettre
+        const double least = next + given + rooms[i].word + rooms[i].glyph; // le dernier caractère garde ce qui suit sa lettre
         if (!info.text[start + static_cast<int>(i)].isSpace() && least > room + 0.01) return end > room ? (end + next) / 2 : room;
-        given += rooms[i].word + rooms[i].letter;
+        given += rooms[i].word + rooms[i].letter + rooms[i].glyph;
         end = next;
     }
     return std::max(room, end + 1);
 }
 
-// Pose une ligne de gauche à droite sur la largeur room, par ses mots, puis ses lettres, dans les bornes de rooms ; ce qui
+// Pose une ligne de gauche à droite sur la largeur room, par ses mots, ses lettres, puis ses glyphes, dans les bornes de rooms ; ce qui
 // reste va à ses espaces. Rend la largeur obtenue, et pose les points d'insertion, sans origine
-double fitLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vector<Cell>& cells, const std::vector<Room>& rooms, double px, double room)
+double fitLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vector<Cell>& cells, const std::vector<Room>& rooms, double glyphReach, double px, double room)
 {
     const auto count = static_cast<size_t>(l.end - l.start);
     size_t first = 0, ink = count;
@@ -1046,11 +1055,12 @@ double fitLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vector<
     if (info.glyphOffsets.empty()) info.glyphOffsets.resize(static_cast<size_t>(info.text.size()));
     const auto offset = [&](size_t i) -> double& { return info.glyphOffsets[static_cast<size_t>(l.start) + i]; };
     const double left = cells[0].left + offset(0), width = cells[ink - 1].right + offset(ink - 1) - left;
-    double words = 0, letters = 0;
+    double words = 0, letters = 0, glyphs = 0;
     size_t spaces = 0;
     for (size_t i = first; i < ink; ++i) {
         words += rooms[i].word;
         if (i + 1 < ink) letters += rooms[i].letter;
+        glyphs += rooms[i].glyph;
         spaces += ch(i) == u' ' || ch(i) == QChar::Nbsp;
     }
     double change = room - width;
@@ -1060,7 +1070,8 @@ double fitLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vector<
         change -= part * all;
         return part;
     };
-    const double word = share(words), letter = share(letters), rest = spaces ? change / static_cast<double>(spaces) : 0;
+    const double word = share(words), letter = share(letters), glyph = share(glyphs), rest = spaces ? change / static_cast<double>(spaces) : 0;
+    l.widen = 1 + glyph * glyphReach;
     std::vector<Cell> placed = cells;
     double grown = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -1069,10 +1080,10 @@ double fitLine(TextLayoutInfo& info, TextLayoutInfo::Line& l, const std::vector<
         placed[i].left = at + to - left;
         offset(i) += to - left;
         if (i < first || i >= ink) continue;
-        grown += word * rooms[i].word + (i + 1 < ink ? letter * rooms[i].letter : 0);
+        grown += word * rooms[i].word + (i + 1 < ink ? letter * rooms[i].letter : 0) + glyph * rooms[i].glyph;
         if (ch(i) == u' ' || ch(i) == QChar::Nbsp) grown += rest;
     }
-    for (size_t i = 0; i < count; ++i) placed[i].right = i + 1 < count ? placed[i + 1].left : cells[i].right + (offset(i) + left) - left;
+    for (size_t i = 0; i < count; ++i) placed[i].right = i + 1 < count ? placed[i + 1].left : cells[i].right + offset(i) + (i < ink ? glyph * rooms[i].glyph : 0);
     caretsAt(l, placed, false);
     return width + grown;
 }
@@ -1092,11 +1103,16 @@ Cell inkOf(const TextLayoutInfo& info, const TextLayoutInfo::Line& l, const std:
     return out;
 }
 
-QGlyphRun positionedRun(const TextLayoutInfo& info, QGlyphRun run, int offset)
+// widen : la largeur de ses glyphes ; un accent suit alors celle de sa lettre
+QGlyphRun positionedRun(const TextLayoutInfo& info, QGlyphRun run, int offset, double widen)
 {
     if (info.glyphOffsets.empty()) return run;
     auto positions = run.positions();
     const auto indices = run.stringIndexes();
+    if (widen != 1)
+        for (qsizetype i = 1, base = 0; i < std::min(positions.size(), indices.size()); ++i)
+            if (indices[i] != indices[base]) base = i;
+            else positions[i].rx() = run.positions()[base].x() + widen * (positions[i].x() - run.positions()[base].x());
     for (qsizetype i = 0; i < std::min(positions.size(), indices.size()); ++i) {
         const size_t index = static_cast<size_t>(offset + indices[i]);
         if (index < info.glyphOffsets.size()) positions[i].rx() += info.glyphOffsets[index];
@@ -1573,10 +1589,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 for (QTextBoundaryFinder f(QTextBoundaryFinder::Line, para); f.position() >= 0 && f.position() <= para.size(); f.toNextBoundary()) breaks[static_cast<size_t>(f.position())] = true;
             }
             // Les espacements mini et maxi d'une ligne justifiée (PhotoCraft #29162) : de gauche à droite, sans tabulation. Une ligne à
-            // ponctuation marginale garde ses espacements
-            const bool limits = justified && !hangs && !rtl && !vanished(*info) && !para.contains(u'\t') &&
+            // ponctuation marginale s'étire sans se serrer : elle est coupée d'après la place que ses signes laissent
+            const bool limits = justified && !rtl && !vanished(*info) && !para.contains(u'\t') &&
                                 std::ranges::none_of(para, [](QChar c) { return c.direction() == QChar::DirR || c.direction() == QChar::DirAL; });
-            const Reach least = limits ? reachOf(ps.spacing, true) : Reach{}, widest = limits ? reachOf(ps.spacing, false) : Reach{};
+            const Reach least = limits && !hangs ? reachOf(ps.spacing, true) : Reach{}, widest = limits ? reachOf(ps.spacing, false) : Reach{};
             const auto startsFrom = [&](const QTextLine& line) {
                 auto starts = clusterStarts(line, para.size());
                 starts.erase(starts.begin(), starts.begin() + line.textStart());
@@ -1668,13 +1684,13 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     const double end = trailing >= 0 ? hangOf(trailing) : 0;
                     room = edge + (leading == trailing ? std::max(out, end) : out + end);
                 } else {
-                    if (least.word < 0 || least.letter < 0) { // un mot de plus, si la ligne le tient au minimum
+                    if (!least.none()) { // un mot de plus, si la ligne le tient au minimum
                         QTextOption plain = opt;
                         plain.setAlignment(Qt::AlignLeft);
                         layout->setTextOption(plain);
                         line.setLineWidth(2 * room);
                         const std::vector<Cell> cells = cellsOf(line, para, false);
-                        fitRoom = squeezedRoom(*info, cells, roomsOf(*info, least, startsFrom(line), offset + start, line.textLength()), offset + start, room);
+                        fitRoom = squeezedRoom(*info, cells, roomsOf(*info, least, cells, startsFrom(line), offset + start, line.textLength()), offset + start, room);
                         layout->setTextOption(opt);
                     }
                     const double breakRoom = std::max(room, fitRoom);
@@ -1695,9 +1711,9 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const bool fills = justified && (tail || (!last && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' '))));
                 // Ces lignes-là ne laissent pas Qt les justifier : il élargit aussi les espaces d'avant une tabulation, étire les
                 // lettres qui la suivent, et compte les espaces de fin d'une ligne de droite à gauche
-                const bool own = fills && !vanished(*info) && (rtl || hangs || para.mid(line.textStart(), line.textLength()).trimmed().contains(u'\t'));
+                const bool own = fills && !vanished(*info) && (rtl || (hangs && widest.letter <= 0 && widest.glyph <= 0) || para.mid(line.textStart(), line.textLength()).trimmed().contains(u'\t'));
                 const bool squeezed = fitRoom > room && line.naturalTextWidth() > room - hyphenWidth + 0.05;
-                const bool fitted = squeezed || (fills && !own && widest.letter > 0 && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' ')));
+                const bool fitted = squeezed || (fills && !own && (widest.letter > 0 || widest.glyph > 0) && para.mid(line.textStart(), line.textLength()).trimmed().contains(QLatin1Char(' ')));
                 const bool stretched = fills && !own && !fitted;
                 double width = stretched ? room - hyphenWidth : line.naturalTextWidth();
                 if (stretched && fitRoom > room) setWidth(room - hyphenWidth); // coupée plus large, rien de plus n'y tient
@@ -1764,8 +1780,10 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     if (const double w = stretchLine(*info, l, cellsOf(line, para, rtl), rtl, starts, px, room - hyphenWidth, tail, held); w > 0) width = w;
                 }
                 if (fitted) {
-                    const auto rooms = roomsOf(*info, squeezed ? least : widest, startsFrom(line), l.start, length);
-                    if (const double w = fitLine(*info, l, cellsOf(line, para, false), rooms, px, room - hyphenWidth); w > 0) width = w;
+                    const Reach& reach = squeezed ? least : widest;
+                    const std::vector<Cell> cells = cellsOf(line, para, false);
+                    const auto rooms = roomsOf(*info, reach, cells, startsFrom(line), l.start, length);
+                    if (const double w = fitLine(*info, l, cells, rooms, reach.glyph, px, room - hyphenWidth); w > 0) width = w;
                 }
                 // Les espaces de fin d'une ligne de droite à gauche sortent du cadre ou de la ligne, à gauche
                 double hung = 0;
@@ -2381,15 +2399,23 @@ bool bitmapFont(const QRawFont& font)
 }
 
 // Glyphes des lignes visibles d'un texte horizontal : police, numéro, position (décalage de la plage compris),
-// caractère et style
-void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const QRawFont&, quint32, QPointF, const QString&, const Span&)>& fn)
+// caractère, style et largeur du dessin
+void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const QRawFont&, quint32, QPointF, const QString&, const Span&, double)>& fn)
 {
     const double lastBase = info.shownLines > 0 ? info.lines[static_cast<size_t>(info.shownLines - 1)].base : -1e300;
     for (size_t n = 0; n < info.layouts.size(); ++n) {
         const auto& layout = info.layouts[n];
         const int offset = info.layoutStarts[n];
-        for (const QGlyphRun& raw : runsOf(*layout)) {
-            const auto run = positionedRun(info, raw, offset);
+        const bool widened = std::ranges::any_of(info.lines, [&](const TextLayoutInfo::Line& l) { return l.layout == layout.get() && l.widen != 1; });
+        const auto widthAt = [&](int i) {
+            if (widened)
+                for (const auto& l : info.lines)
+                    if (l.layout == layout.get() && i >= l.start && i < l.end) return l.widen;
+            return 1.;
+        };
+        for (const QGlyphRun& raw : widened ? lineRunsOf(*layout) : runsOf(*layout)) {
+            const double widen = widthAt(offset + static_cast<int>(raw.stringIndexes().value(0)));
+            const auto run = positionedRun(info, raw, offset, widen);
             const QRawFont font = run.rawFont();
             const QList<quint32> glyphs = run.glyphIndexes();
             const QList<QPointF> positions = run.positions();
@@ -2399,11 +2425,13 @@ void forEachRunGlyph(const TextLayoutInfo& info, const std::function<void(const 
                 const int i = g < indexes.size() ? static_cast<int>(indexes[g]) : 0;
                 const Span& span = info.spanAt(offset + i);
                 if (!vanished(span.style))
-                    fn(font, glyphs[g], positions[g] - QPointF(0, span.shift), layout->text().mid(i, nextCharacter(layout->text(), i) - i), span);
+                    fn(font, glyphs[g], positions[g] - QPointF(0, span.shift), layout->text().mid(i, nextCharacter(layout->text(), i) - i), span, widen);
             }
         }
     }
 }
+
+QTransform widened(double by) { return by == 1 ? QTransform() : QTransform::fromScale(by, 1); }
 
 double glyphAdvance(const QRawFont& font, quint32 glyph) { return font.advancesForGlyphIndexes({glyph}).value(0).x(); }
 
@@ -2446,10 +2474,10 @@ void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QP
     }
     GlyphOutlines outlines;
     if (!info.vertical) {
-        forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span) {
+        forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span, double widen) {
             const QPainterPath p = bitmapFont(font) ? QPainterPath() : outlines.path(font, glyph);
             if (p.isEmpty()) return;
-            if (const auto place = info.glyphPlace(at.x() + glyphAdvance(font, glyph) / 2, at.y() + span.shift)) fn((slantOf(span.style) * QTransform::fromTranslate(at.x(), at.y()) * *place).map(p), span);
+            if (const auto place = info.glyphPlace(at.x() + widen * glyphAdvance(font, glyph) / 2, at.y() + span.shift)) fn((widened(widen) * slantOf(span.style) * QTransform::fromTranslate(at.x(), at.y()) * *place).map(p), span);
         });
         return;
     }
@@ -2546,13 +2574,13 @@ QRectF glyphCell(const QRawFont& font, quint32 glyph)
 void paintWarpedEmoji(QPainter& painter, const TextLayoutInfo& info, const std::optional<img::Warp>& warp)
 {
     if (info.vertical) return;
-    forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString& ch, const Span& span) {
+    forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString& ch, const Span& span, double widen) {
         if (!bitmapFont(font)) return;
         const QRectF b = glyphCell(font, glyph);
         if (b.isEmpty()) return;
-        const auto on = info.glyphPlace(at.x() + b.width() / 2, at.y() + span.shift);
+        const auto on = info.glyphPlace(at.x() + widen * b.width() / 2, at.y() + span.shift);
         if (!on) return;
-        const QTransform place = slantOf(span.style) * QTransform::fromTranslate(at.x(), at.y()) * *on;
+        const QTransform place = widened(widen) * slantOf(span.style) * QTransform::fromTranslate(at.x(), at.y()) * *on;
         const auto corner = [&](QPointF p) {
             const QPointF q = place.map(p);
             if (!warp) return q;
@@ -2621,9 +2649,10 @@ Outlines outlinesOf(const TextLayoutInfo& info, const std::optional<img::Warp>& 
         if (s->style.has(img::TextContent::FauxBold)) bold = std::max(bold, fauxBoldWidth(s->font));
     }
     if (!info.vertical)
-        forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span) {
+        forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString&, const Span& span, double widen) {
             if (!bitmapFont(font)) return;
-            const QRectF cell = glyphCell(font, glyph);
+            QRectF cell = glyphCell(font, glyph);
+            cell.setWidth(cell.width() * widen);
             const auto on = info.glyphPlace(at.x() + cell.width() / 2, at.y() + span.shift);
             if (!on) return;
             QPainterPath box;
@@ -2724,8 +2753,15 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
                 painter.setPen(colorOf(s->style));
                 painter.setFont(s->font);
                 for (const QGlyphRun& raw : runsOf(line, from - l.start + line.textStart(), to - from)) {
-                    const auto run = positionedRun(info, raw, l.start - line.textStart());
+                    auto run = positionedRun(info, raw, l.start - line.textStart(), l.widen);
                     const QPointF at(0, -s->shift);
+                    const QTransform widthBefore = painter.transform();
+                    if (l.widen != 1) { // le dessin s'élargit, chacun à sa place
+                        painter.scale(l.widen, 1);
+                        auto positions = run.positions();
+                        for (QPointF& p : positions) p.rx() /= l.widen;
+                        run.setPositions(positions);
+                    }
                     const bool emoji = bitmapFont(run.rawFont()); // drawGlyphRun() ne les dessine pas
                     QPainterPath thick;
                     for (qsizetype g = 0; g < run.glyphIndexes().size(); ++g) {
@@ -2740,6 +2776,7 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
                     }
                     if (!emoji) painter.drawGlyphRun(at, run);
                     if (!thick.isEmpty()) painter.strokePath(thick, QPen(colorOf(s->style), fauxBoldWidth(s->font), Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+                    if (l.widen != 1) painter.setTransform(widthBefore);
                 }
                 painter.restore();
             }
@@ -3571,7 +3608,7 @@ bool pathHidesText(const TextLayoutInfo& info)
         for (const auto& g : info.glyphs) hidden = hidden || (!info.text[g.start].isSpace() && !info.glyphPlace(g.cell.center().y(), 0));
         return hidden;
     }
-    forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString& ch, const Span& span) {
+    forEachRunGlyph(info, [&](const QRawFont& font, quint32 glyph, QPointF at, const QString& ch, const Span& span, double) {
         hidden = hidden || (!ch.trimmed().isEmpty() && !info.glyphPlace(at.x() + glyphAdvance(font, glyph) / 2, at.y() + span.shift));
     });
     return hidden;
@@ -3790,7 +3827,7 @@ static std::optional<QRectF> typeBox(const TextLayoutInfo& info)
     // La plage qui va le plus loin de chaque côté compte (#20136) ; sans mesure de police, la hauteur de la ligne
     std::optional<std::pair<double, double>> reach;
     std::pair<QString, const Span*> last;
-    forEachRunGlyph(info, [&](const QRawFont& font, quint32, QPointF, const QString&, const Span& span) {
+    forEachRunGlyph(info, [&](const QRawFont& font, quint32, QPointF, const QString&, const Span& span, double) {
         std::pair<QString, const Span*> run{font.familyName() + font.styleName(), &span};
         if (run == last) return;
         last = std::move(run);

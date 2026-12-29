@@ -43,6 +43,7 @@ std::optional<std::string> mediaDate(std::string_view typed);
 bool validXmpText(std::string_view text); // sans caractère interdit en XML
 // Le paquet à enregistrer avec le document : à l'endroit et à sa résolution. Vide sans paquet ni information
 std::string documentXmp(const Document& doc);
+bool xmpReplaced(const Document& doc); // le paquet d'origine, mal formé, laisse-t-il la place à un neuf ?
 // Le paquet d'un nouveau document : logiciel, dates (toutes égales à now, ISO 8601), format, mode RVB et profil
 std::string startingXmp(const Document& doc, const std::string& creator, const std::string& now);
 // Le paquet (un neuf s'il est vide) avec cet élément rdf:Description de plus ; un paquet sans élément RDF reste tel quel

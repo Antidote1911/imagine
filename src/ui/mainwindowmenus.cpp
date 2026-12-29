@@ -661,7 +661,12 @@ void MainWindow::createMenus()
             menu->addSeparator();
             continue;
         }
-        const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label());
+        const QString id = QLatin1String(e.id);
+        QString label = QString::fromUtf8(e.label());
+#ifndef Q_OS_MACOS
+        // Pas de Finder ici : le gestionnaire de fichiers, comme au menu des onglets (PhotoCraft #11401)
+        if (id == QLatin1String("layer.smartObjects.revealInFinder")) label = tr("Afficher dans le gestionnaire de fichiers");
+#endif
         if (id == QLatin1String("type.openType.standardLigatures")) openTypeMenu_ = menu;
         if (id == QLatin1String("edit.transform.scale")) transformMenu_ = menu, transformMenuTitle_ = menu->title();
         if (id == QLatin1String("type.openType.numerals.default")) numeralsMenu_ = menu;
@@ -805,6 +810,12 @@ void MainWindow::createMenus()
                 return;
             }
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
+            // Couper, Copier et Tout sélectionner du menu portent sur le texte en cours de saisie, sans le valider ni toucher aux
+            // pixels (PhotoCraft #1448, #2893)
+            if (CanvasWidget* typing = currentCanvas(); typing && typing->isEditingText()) {
+                if (id == QLatin1String("select.all")) return typing->selectAllText();
+                if (id == QLatin1String("edit.cut") || id == QLatin1String("edit.copy")) return typing->copyText(id == QLatin1String("edit.cut"));
+            }
             const QScopedValueRollback running(runningCommand_, id);
             if (Session* s = currentSession()) s->finishLate();
             // Une action jouée attend chaque étape
@@ -867,7 +878,7 @@ void MainWindow::createMenus()
                 c->cancelContentMoveBox();
             }
             // Recadrage en attente : Annuler et Rétablir reprennent les pas du cadre (PhotoCraft)
-            if (c && (undo || redo) && (c->stepCrop(undo ? -1 : 1) || c->stepWarp(undo ? -1 : 1))) return;
+            if (c && (undo || redo) && (c->stepCrop(undo ? -1 : 1) || c->canStepCrop(undo ? 1 : -1) || c->stepWarp(undo ? -1 : 1))) return;
             if (c && c->isPuppetWarping() && (undo || redo)) {
                 // Déformation de la marionnette : Annuler et Rétablir reprennent les épingles (Photoshop)
                 if (undo) c->puppetUndo();
@@ -1634,6 +1645,7 @@ void MainWindow::applyPreferences()
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);
     tools_.animatedZoom = prefs_.animatedZoom;
+    tools_.outlineLayerDrags = prefs_.outlineLayerDrags;
     tools_.flickPanning = prefs_.flickPanning;
     if (std::exchange(tools_.overscroll, prefs_.overscroll) != prefs_.overscroll && tabs_)
         for (int i = 0; i < tabs_->count(); ++i)

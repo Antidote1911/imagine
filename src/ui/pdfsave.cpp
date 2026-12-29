@@ -6,6 +6,7 @@
 #include "core/document.h"
 #include "core/paperimage.h"
 #include "core/pdfwriter.h"
+#include "documentio.h"
 #include "pdfoptions.h"
 #include "textrender.h"
 
@@ -288,6 +289,7 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
         pages.push_back(std::move(page));
     }
     std::string xmp = img::documentXmp(doc);
+    if (const QString lost = documentio::lostXmp(doc); !lost.isEmpty()) r.warnings << lost;
     if (!xmp.empty() && xmp.find("<?xpacket") == std::string::npos)
         xmp = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n" + xmp + "\n<?xpacket end=\"w\"?>";
     const std::vector<img::PdfPlate>& plates = pages.front().plates; // les mêmes encres sur chaque page

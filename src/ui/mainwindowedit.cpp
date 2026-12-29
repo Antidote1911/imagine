@@ -21,6 +21,7 @@
 #include "imageio.h"
 #include "imagepick.h"
 #include "infopanel.h"
+#include "layerspanel.h"
 #include "opacityfield.h"
 #include "patternpicker.h"
 #include "psdfiles.h"
@@ -179,6 +180,7 @@ void MainWindow::deleteKey()
     QAction* command = commands_.value(QLatin1String(id));
     if (!command || !command->isEnabled()) return;
     if (!quick && currentCanvas()->deleteDrawnPath()) return;
+    if (!quick && id == std::string_view("layer.delete") && layersPanel_->deletePickedFilter()) return;
     const QScopedValueRollback toColors(deleteToColors_, quick), byKey(deleteByKey_, true);
     command->trigger();
 }
@@ -1027,7 +1029,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (s->workPathFromSelection(tolerance)) record({.kind = Op::Kind::WorkPath, .v = {tolerance}});
         break;
     }
-    case A::Mask: break; // pas encore fait : les masques vectoriels
+    case A::Mask:
+        if (QAction* a = command(QStringLiteral("layer.vectorMask.currentPath")); a && a->isEnabled()) a->trigger();
+        break;
     }
 }
 
@@ -1063,6 +1067,7 @@ void MainWindow::duplicateToNewDocument(Session* s, const QString& name, const Q
     if (doc.selectedLayers().size() == 1 && !kept.back().background && !name.isEmpty()) kept.back().name = name.toStdString();
     const int top = static_cast<int>(kept.size()) - 1;
     doc.comps = {};
+    doc.textStyles = img::usedTextStyles(doc.textStyles, kept); // (PhotoCraft #10500)
     doc.restore(std::move(kept), top);
     auto* session = new Session(std::move(doc), tr("Dupliquer le calque"));
     session->setUntitledName(documentName.isEmpty() ? tr("Sans titre %1").arg(++untitledCounter_) : documentName); // (PhotoCraft #14608)

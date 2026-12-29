@@ -7,6 +7,7 @@
 #include "core/layer.h"
 #include "core/smartobject.h"
 #include "core/shapes.h"
+#include "core/psd/atn.h"
 #include "i18n.h"
 #include "preferences.h"
 #include "shortcutsdialog.h"
@@ -31,21 +32,21 @@ const std::array kTools{
     ToolInfo{Tool::Move, QT_TRANSLATE_NOOP("Tools", "Outil Déplacement"), "move", 'V', true},
     ToolInfo{Tool::Artboard, QT_TRANSLATE_NOOP("Tools", "Outil Plan de travail"), "frame", 'V', true},
     ToolInfo{Tool::RectMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection rectangulaire"), "square-dashed", 'M', true},
-    ToolInfo{Tool::EllipseMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection elliptique"), "circle-dashed", 'M', true},
+    ToolInfo{Tool::EllipseMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection elliptique"), "ellipse-dashed", 'M', true},
     ToolInfo{Tool::SingleRowMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de ligne unique"), "grip-horizontal", 0, true},
     ToolInfo{Tool::SingleColumnMarquee, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de colonne unique"), "grip-vertical", 0, true},
     ToolInfo{Tool::Lasso, QT_TRANSLATE_NOOP("Tools", "Outil Lasso"), "lasso", 'L', true},
-    ToolInfo{Tool::PolygonLasso, QT_TRANSLATE_NOOP("Tools", "Outil Lasso polygonal"), "pentagon", 'L', true},
+    ToolInfo{Tool::PolygonLasso, QT_TRANSLATE_NOOP("Tools", "Outil Lasso polygonal"), "lasso-polygon", 'L', true},
     ToolInfo{Tool::MagneticLasso, QT_TRANSLATE_NOOP("Tools", "Outil Lasso magnétique"), "magnet", 'L', true},
     ToolInfo{Tool::SelectionBrush, QT_TRANSLATE_NOOP("Tools", "Outil Pinceau de sélection"), "lasso-select", 'L', true},
     ToolInfo{Tool::ObjectSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection d'objet"), "square-dashed-mouse-pointer", 'W', true},
-    ToolInfo{Tool::QuickSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection rapide"), "scan", 'W', true},
+    ToolInfo{Tool::QuickSelection, QT_TRANSLATE_NOOP("Tools", "Outil Sélection rapide"), "quick-selection", 'W', true},
     ToolInfo{Tool::MagicWand, QT_TRANSLATE_NOOP("Tools", "Outil Baguette magique"), "wand", 'W', true},
     ToolInfo{Tool::Crop, QT_TRANSLATE_NOOP("Tools", "Outil Recadrage"), "crop", 'C', true},
     ToolInfo{Tool::PerspectiveCrop, QT_TRANSLATE_NOOP("Tools", "Outil Recadrage perspective"), "ratio", 'C', true},
     ToolInfo{Tool::Slice, QT_TRANSLATE_NOOP("Tools", "Outil Tranche"), "slice", 'C', true},
-    ToolInfo{Tool::SliceSelect, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tranche"), "slice", 'C', true},
-    ToolInfo{Tool::Frame, QT_TRANSLATE_NOOP("Tools", "Outil Cadre"), "frame", 'K', true},
+    ToolInfo{Tool::SliceSelect, QT_TRANSLATE_NOOP("Tools", "Outil Sélection de tranche"), "slice-select", 'C', true},
+    ToolInfo{Tool::Frame, QT_TRANSLATE_NOOP("Tools", "Outil Cadre"), "frame-image", 'K', true},
     ToolInfo{Tool::Eyedropper, QT_TRANSLATE_NOOP("Tools", "Outil Pipette"), "pipette", 'I', true},
     ToolInfo{Tool::ColorSampler, QT_TRANSLATE_NOOP("Tools", "Outil de prélèvement de couleur"), "crosshair", 'I', true},
     ToolInfo{Tool::Ruler, QT_TRANSLATE_NOOP("Tools", "Outil Règle"), "ruler", 'I', true},
@@ -1621,17 +1622,28 @@ void ToolState::previewTextColor(img::TextContent& t, size_t from, size_t to, co
     applyCharChange(t, from, to, patch);
 }
 
-void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const
+img::atn::TextOptions ToolState::chosenTextOptions() const
 {
-    applyCharChange(t, from, to, textChange());
-    img::ParaPatch p = paraChange();
-    p.fields &= ~img::ParaPatch::Sheet;
+    img::atn::TextOptions o{textChange(), paraChange(), {}, {}};
+    o.chars.fields &= ~img::CharPatch::Sheet;
+    o.paras.fields &= ~img::ParaPatch::Sheet;
+    if (listChosen) o.list = textList();
+    if (text.antialias != textShown.antialias) o.antialias = text.antialias;
+    return o;
+}
+
+void ToolState::applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, std::optional<Range> paragraphs)
+{
+    applyCharChange(t, from, to, o.chars);
+    const img::ParaPatch& p = o.paras;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
     if (p.fields) t.restyleParagraphs(pFrom, pTo, [&p](img::ParaStyle& s) { p.apply(s); });
-    if (listChosen)
-        for (auto [i, last] = t.paragraphsIn(pFrom, pTo); i <= last; ++i) t.setList(i, textList());
-    if (text.antialias != textShown.antialias) t.antialias = text.antialias;
+    if (o.list)
+        for (auto [i, last] = t.paragraphsIn(pFrom, pTo); i <= last; ++i) t.setList(i, *o.list);
+    if (o.antialias) t.antialias = *o.antialias;
 }
+
+void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs) const { applyTextOptions(t, from, to, chosenTextOptions(), paragraphs); }
 
 void ToolState::setTextList(img::TextContent::List list)
 {

@@ -1146,7 +1146,15 @@ void MainWindow::autoAlignLayers()
     case Error::Locked: text = tr("Le calque verrouillé « %1 » ne peut pas être déplacé.").arg(QString::fromStdString(r.layer)); break;
     case Error::TooLarge: text = tr("Le résultat serait trop grand (%1 × %2 pixels). Essayez une autre projection.").arg(r.width).arg(r.height); break;
     }
-    if (!text.isEmpty()) QMessageBox::warning(this, tr("Alignement automatique des calques"), text);
+    if (text.isEmpty()) return;
+    // Rien de commun entre les calques : l'alerte peut se taire, le message reste dans la barre d'état (PhotoCraft #14200)
+    const QString key = QStringLiteral("dialogs/autoAlignNoMatchSkip");
+    if (r.error == Error::NoDetail && QSettings().value(key).toBool()) return statusBar()->showMessage(text, 6000);
+    QMessageBox box(QMessageBox::Warning, tr("Alignement automatique des calques"), text, QMessageBox::Ok, this);
+    box.setObjectName(QStringLiteral("autoAlignAlert"));
+    if (r.error == Error::NoDetail) box.setCheckBox(new QCheckBox(tr("Ne plus afficher")));
+    box.exec();
+    if (box.checkBox() && box.checkBox()->isChecked()) QSettings().setValue(key, true);
 }
 
 void MainWindow::autoBlendLayers()

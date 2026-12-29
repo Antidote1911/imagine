@@ -162,6 +162,7 @@ constexpr std::pair<const char*, const char*> kOthers[] = {
     {"select.rect",
      R"({"x":int,"y":int,"width":int,"height":int,"mode":"replace|add|subtract|intersect"="replace","ellipse":bool=false,"line":"row|column","antiAlias":bool=true,"feather":px=0})"},
     {"select.grow", R"({"tolerance":0..255=32})"},
+    {"select.convertToShape", R"({"tolerance":0.5..10=2,"simplifyTolerance":0.5..10})"},
     {"type.setPathPlacement", R"({"start":px,"end":px|null,"flip":bool,"lowerHalf":bool})"},
     {"image.imageSize",
      R"({"width":px,"height":px,"units":"px|pt"="px","percent":px,"resolution":1..30000,"keepPrintSize":bool=false,"scaleStyles":bool=true,"resample":"automatic|preserveDetails|bicubicSmoother|bicubicSharper|bicubicAutomatic|bicubic|nearest|bilinear|none"="bicubic","noise":0..100=0})"},
@@ -232,6 +233,7 @@ std::vector<Param> parseSchema(const QString& schema)
                       schema.startsWith(QLatin1String("{\"cellSize\":3..300=10")) || // Cristallisation (PhotoCraft #27718)
                       schema.contains(QLatin1String("\"wavelengthMin\"")) || // Onde (PhotoCraft #32483)
                       p.name == QLatin1String("maxRadius") || // Demi-teintes couleur (PhotoCraft #27337)
+                      schema.contains(QLatin1String("\"simplifyTolerance\"")) || // Convertir en forme (PhotoCraft #214)
                       schema.contains(QLatin1String("\"depthMode\"")); // Extrusion (PhotoCraft #29820)
             if (schema.startsWith(QLatin1String("{\"strength\":0..10=6"))) { // Réduction du bruit (PhotoCraft #31758)
                 p.looseBelow = p.name == QLatin1String("strength") || p.name == QLatin1String("reduceColorNoise");
@@ -955,6 +957,8 @@ std::optional<img::ActionStep> made(const QString& id, const Given& g, const img
     }
     if (g.empty()) return std::nullopt; // la commande telle quelle
     if (id == QLatin1String("select.grow")) return opStep(id, {.kind = Op::Kind::Grow, .v = {g.number("tolerance")}});
+    if (id == QLatin1String("select.convertToShape")) // simplifyTolerance : le même réglage, si tolerance manque
+        return stepOf(id, {"s:" + numberText(std::clamp(g.number(g.has("tolerance") || !g.has("simplifyTolerance") ? "tolerance" : "simplifyTolerance"), 0.5, 10.0)).toStdString()});
     if (id == QLatin1String("image.imageSize")) return imageSize(id, g, doc);
     if (id == QLatin1String("image.canvasSize")) return canvasSize(id, g);
     if (id == QLatin1String("image.crop")) {

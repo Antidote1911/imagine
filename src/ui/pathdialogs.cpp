@@ -6,6 +6,7 @@
 #include "core/pathcorners.h"
 #include "scaledslider.h"
 #include "session.h"
+#include "shapepicker.h"
 #include "preferences.h"
 #include "toolstate.h"
 #include "typefields.h"
@@ -190,11 +191,17 @@ std::optional<QString> askPathName(QWidget* parent, const QString& title, const 
     return edit->text().trimmed();
 }
 
-std::optional<QString> askShapeName(QWidget* parent, const QString& name)
+std::optional<QString> askShapeName(QWidget* parent, const QString& name, const img::Path& path)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QObject::tr("Nom de la forme"));
     auto* form = new QFormLayout(&dlg);
+    if (!path.empty()) { // la forme que l'on nomme (PhotoCraft #16186)
+        auto* preview = new QLabel;
+        preview->setObjectName(QStringLiteral("shapePreview"));
+        preview->setPixmap(shapeIcon(path, {48, 48}).pixmap({48, 48}, parent ? parent->devicePixelRatioF() : 1.));
+        form->addRow(preview);
+    }
     auto* edit = new QLineEdit(name);
     edit->setMaxLength(240);
     edit->setObjectName(QStringLiteral("shapeName"));
@@ -320,10 +327,10 @@ std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeC
     return PathStrokeChoice{static_cast<Tool>(tool->currentData().toInt()), simulate->isChecked()};
 }
 
-std::optional<double> askWorkPathTolerance(QWidget* parent, double last)
+std::optional<double> askWorkPathTolerance(QWidget* parent, double last, const QString& title)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(QObject::tr("Créer un tracé de travail"));
+    dlg.setWindowTitle(title.isEmpty() ? QObject::tr("Créer un tracé de travail") : title);
     auto* form = new QFormLayout(&dlg);
     auto* tolerance = new QDoubleSpinBox;
     tolerance->setObjectName(QStringLiteral("pathTolerance"));

@@ -1026,7 +1026,7 @@ void CanvasWidget::dragMoveEvent(QDragMoveEvent* e)
     }
     // Hors du document (table de montage), le dépôt ne fait rien
     if (session_->previewing() || !session_->docRect().contains(dropPixel(*this, e->position())) ||
-        (ShapePicker::presetFromMime(e->mimeData()) && (rulerAt(e->position()) || isTransforming()))) {
+        (ShapePicker::presetFromMime(e->mimeData()) && (rulerAt(unrotate(e->position())) || isTransforming()))) {
         e->ignore();
         return;
     }
@@ -1039,7 +1039,7 @@ void CanvasWidget::dropEvent(QDropEvent* e)
     if (const auto* shape = ShapePicker::presetFromMime(e->mimeData())) {
         e->ignore();
         const QRect doc = session_->docRect();
-        if (session_->previewing() || isTransforming() || rulerAt(e->position()) || !doc.contains(dropPixel(*this, e->position()))) return;
+        if (session_->previewing() || isTransforming() || rulerAt(unrotate(e->position())) || !doc.contains(dropPixel(*this, e->position()))) return;
         // PhotoCraft (shape_place) : centrer le motif sous le pointeur en gardant ses proportions.
         const QPointF at = toDoc(unrotate(e->position()));
         const double side = std::max(8.0, std::min(doc.width(), doc.height()) * 0.3);

@@ -1133,6 +1133,7 @@ void paintFlatText(ToolState& tools, Session& session, img::TextContent text)
 void CanvasWidget::commitText(bool byUser)
 {
     if (!text_) return;
+    if (text_->composing) QGuiApplication::inputMethod()->reset(); // le texte composé reste ; ce que la méthode enverrait ensuite, non
     TextEdit e = std::move(*text_);
     text_.reset();
     textLayout_.reset();
@@ -1193,8 +1194,9 @@ bool CanvasWidget::dropEmptiedText()
 void CanvasWidget::cancelText()
 {
     if (!text_) return;
-    const bool mask = text_->mask;
+    const bool mask = text_->mask, composing = text_->composing.has_value();
     text_.reset();
+    if (composing) QGuiApplication::inputMethod()->reset();
     textLayout_.reset();
     closeGlyphAlternates();
     caretTimer_.stop();
@@ -1515,6 +1517,23 @@ void CanvasWidget::applyTextOptions(const QString& label)
     showTextOptions();
 }
 
+// Les réglages posés hors saisie, en une étape (PhotoCraft #26175 pour les listes) ; une liste seule garde la sienne. Corps et
+// interligne en points, pour un document d'une autre résolution
+static void recordTextOptions(img::atn::TextOptions o, double resolution)
+{
+    if (!recorder::on() || o.empty()) return; // rien de choisi : une étape vide ne se jouerait pas
+    if (o.list && o.chars.empty() && !o.paras.fields && !o.antialias) return recorder::add({.kind = recorder::Kind::TextList, .v = {double(*o.list)}});
+    scaleTextOptions(o, resolution > 0 ? 72 / resolution : 1);
+    recorder::add(img::atn::textOptionsOp(o), recorder::Merge::Replace); // une valeur glissée ne laisse que la dernière
+}
+
+void scaleTextOptions(img::atn::TextOptions& o, double k)
+{
+    const auto scaled = [k](float v) { return static_cast<float>(std::round(v * k * 1e4) / 1e4); };
+    if (o.chars.fields & img::CharPatch::Size) o.chars.value.size = scaled(o.chars.value.size);
+    if (o.chars.fields & img::CharPatch::Leading) o.chars.value.leading = scaled(o.chars.value.leading);
+}
+
 bool applyLayerTextOptions(const ToolState& tools, Session& session, const QString& label)
 {
     const img::Document& doc = session.doc();
@@ -1537,9 +1556,9 @@ bool applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
         characters |= t.charRuns() != was.charRuns();
         paragraphs |= t.paraStyles() != was.paraStyles() || t.lists != was.lists;
     }
-    const bool lists = tools.listChosen && std::ranges::any_of(changed, [&](const auto& c) { return c.second.lists != doc.layer(c.first).text->lists; });
+    const img::atn::TextOptions chosen = tools.chosenTextOptions(); // le calque changé remet les réglages choisis à zéro
     for (const auto& [i, t] : changed) session.setLayerText(i, t);
-    if (lists) recorder::add({.kind = recorder::Kind::TextList, .v = {double(tools.textList())}}); // (PhotoCraft #26175)
+    recordTextOptions(chosen, doc.resolution);
     session.commitText(!label.isEmpty()            ? label
                        : characters == paragraphs ? CanvasWidget::tr("Modifier le calque de texte")
                        : characters               ? CanvasWidget::tr("Définir le style de caractère")
@@ -2068,9 +2087,46 @@ bool CanvasWidget::textKey(QKeyEvent* e)
 
 void CanvasWidget::inputMethodEvent(QInputMethodEvent* e)
 {
-    // Touches mortes et méthodes de saisie (^ puis e : ê)
-    if (text_ && !e->commitString().isEmpty()) insertText(e->commitString(), true);
+    // Touches mortes et méthodes de saisie (^ puis e : ê). Ce qui se compose se voit dans le texte et suit la saisie sur place ; la
+    // composition entière ne fait qu'un pas d'annulation. Vide, sans composition en cours, rien ne change (PhotoCraft #101, #1381)
     e->accept();
+    if (!text_) return;
+    const QString commit = e->commitString(), next = e->preeditString();
+    auto& composing = text_->composing;
+    if (composing && text_->s.mid(composing->at, composing->text.size()) != composing->text) composing.reset(); // le texte a changé dessous
+    if (e->replacementLength() > 0 && !composing) { // la méthode reprend ce qui entoure le point d'insertion
+        const int size = static_cast<int>(text_->s.size()), from = std::clamp(text_->caret + e->replacementStart(), 0, size);
+        text_->anchor = from;
+        text_->caret = std::clamp(from + e->replacementLength(), from, size);
+        if (commit.isEmpty() && next.isEmpty()) return insertText(QString());
+    }
+    const auto put = [&](const QString& s) {
+        replaceText(composing->at, composing->at + static_cast<int>(composing->text.size()), s);
+        composing->text = s;
+        text_->caret = text_->anchor = composing->at + static_cast<int>(s.size());
+    };
+    if (composing && (!commit.isEmpty() || next.isEmpty())) {
+        put(commit);
+        if (commit.isEmpty()) {
+            text_->pending = composing->pending;
+            text_->pendingAt = composing->at;
+            if (!text_->undo.empty() && text_->undo.back().t.text == text_->t.text) text_->undo.pop_back(); // abandonnée : aucun pas
+        }
+        composing.reset();
+        textEdited();
+    } else if (!commit.isEmpty()) {
+        insertText(commit, true);
+    }
+    if (next.isEmpty()) return;
+    if (composing) {
+        put(next);
+        textEdited();
+    } else {
+        TextEdit::Composing begun{std::min(text_->anchor, text_->caret), next, pendingStyle() ? text_->pending : std::nullopt};
+        insertText(next);
+        if (text_) text_->composing = std::move(begun);
+    }
+    update();
 }
 
 QVariant CanvasWidget::inputMethodQuery(Qt::InputMethodQuery query) const
@@ -2083,6 +2139,16 @@ QVariant CanvasWidget::inputMethodQuery(Qt::InputMethodQuery query) const
             return viewRotation().map(textToWidget().map(QPolygonF({l.p1(), l.p2()}))).boundingRect().toAlignedRect();
         }
         return QRect();
+    // Le paragraphe du point d'insertion, que certaines méthodes relisent
+    case Qt::ImSurroundingText:
+    case Qt::ImCursorPosition:
+    case Qt::ImAnchorPosition: {
+        if (!text_) return {};
+        const int from = text_->caret > 0 ? static_cast<int>(text_->s.lastIndexOf(QLatin1Char('\n'), text_->caret - 1)) + 1 : 0;
+        const auto to = text_->s.indexOf(QLatin1Char('\n'), text_->caret);
+        if (query == Qt::ImSurroundingText) return text_->s.mid(from, to < 0 ? -1 : to - from);
+        return std::max(0, (query == Qt::ImCursorPosition ? text_->caret : text_->anchor) - from);
+    }
     default: return QWidget::inputMethodQuery(query);
     }
 }
@@ -2344,6 +2410,17 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     }
     QPen thin(QColor(0, 0, 0), 0);
     thin.setCosmetic(true);
+    if (own && edit.composing) { // ce qui se compose est souligné
+        p.setPen(thin);
+        for (const QRectF& r : textRangeRects(layout, edit.composing->at, edit.composing->at + static_cast<int>(edit.composing->text.size()))) {
+            const QLineF under = layout.vertical ? QLineF(r.topLeft(), r.bottomLeft()) : QLineF(r.bottomLeft(), r.bottomRight());
+            if (!bent) p.drawLine(under);
+            else {
+                const auto a = bent->map(under.x1(), under.y1()), b = bent->map(under.x2(), under.y2());
+                p.drawLine(QPointF(a.first, a.second), QPointF(b.first, b.second));
+            }
+        }
+    }
     // Cadre du texte de paragraphe, ou ligne de base du texte de point
     if (edit.t.box) {
         thin.setStyle(Qt::DashLine);

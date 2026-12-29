@@ -87,7 +87,7 @@ double wheel(const QWheelEvent* e, bool wheelZooms, QPointF& pan)
     // Avec Alt, Qt range le mouvement dans l'axe horizontal : on prend l'axe qui a bougé
     const QPoint d = e->angleDelta();
     const int steps = d.y() != 0 ? d.y() : d.x();
-    if (bool(e->modifiers() & Qt::AltModifier) != wheelZooms) return std::pow(1.2, steps / 120.0);
+    if (bool(e->modifiers() & Qt::AltModifier) != wheelZooms) return std::pow(1.1, steps / 120.0);
     pan = (e->modifiers() & Qt::ControlModifier) ? QPointF(steps, 0) : QPointF(d);
     return 1;
 }

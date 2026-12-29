@@ -400,7 +400,10 @@ Value Desk::placed(const Value& params, bool replace)
         if (replace && !doc.layer(doc.active()).smart->linkedPath.empty()) throw Refusal{kPath, text(QT_TRANSLATE_NOOP("cli", "cet objet dynamique est lié à un fichier : seul un objet incorporé se remplace ici"))};
         MainWindow& w = player_.window();
         const cli::Outcome o = player_.guarded([&] {
-            if (replace) return w.replaceSmartContents(file);
+            if (replace) {
+                w.replaceSmartContents(file);
+                return;
+            }
             w.placeFile(false, file);
             if (s->isTransforming()) w.currentCanvas()->commitTransform();
         });

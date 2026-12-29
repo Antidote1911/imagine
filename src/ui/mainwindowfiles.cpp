@@ -829,7 +829,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     const bool kept = layeredTiff && (!options || options->tiffLayers);
     if (layeredTiff && !kept) copy = true;
     const bool flattened = !kept && s->doc().layerCount() > 1;
-    if (tiff && !notes.isEmpty()) copy = true;
+    // Une note dit ce que le TIFF ne garde pas de l'image ; celle du XMP d'origine n'en fait pas une copie
+    if (tiff && notes != QStringList(documentio::lostXmp(s->doc())) && !notes.isEmpty()) copy = true;
     if (!copy) s->markSaved(path);
     addRecent(path);
     statusBar()->showMessage((flattened && tiff ? tr("Copie TIFF aplatie enregistrée.")
@@ -1679,6 +1680,7 @@ void MainWindow::dragMoveEvent(QDragMoveEvent* e)
 {
     if (e->mimeData()->hasUrls()) {
         e->acceptProposedAction();
+        area_->showDropMark(tabSlotAt(e->position().toPoint())); // où l'onglet s'ouvrirait (PhotoCraft #739)
         return;
     }
     if (!e->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime)) || !layerDropTarget(e->position().toPoint())) {
@@ -1687,6 +1689,15 @@ void MainWindow::dragMoveEvent(QDragMoveEvent* e)
     }
     e->setDropAction(Qt::CopyAction); // les calques restent dans leur document
     e->accept();
+}
+
+void MainWindow::dragLeaveEvent(QDragLeaveEvent*) { area_->showDropMark({}); }
+
+DocumentArea::Slot MainWindow::tabSlotAt(QPoint pos) const
+{
+    const QWidget* under = childAt(pos);
+    if (!under || (under != area_ && !area_->isAncestorOf(under))) return {};
+    return area_->slotAt(mapToGlobal(pos));
 }
 
 QStringList MainWindow::inNameOrder(QStringList files)
@@ -1700,6 +1711,7 @@ QStringList MainWindow::inNameOrder(QStringList files)
 
 void MainWindow::dropEvent(QDropEvent* e)
 {
+    area_->showDropMark({});
     if (e->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime))) {
         Session* target = layerDropTarget(e->position().toPoint());
         CanvasWidget* from = currentCanvas();
@@ -1747,7 +1759,18 @@ void MainWindow::dropEvent(QDropEvent* e)
             placeNextFile();
         }
     } else {
+        // Sur une barre d'onglets, les fichiers s'ouvrent à la place visée, à la suite (PhotoCraft #739)
+        const DocumentArea::Slot slot = tabSlotAt(e->position().toPoint());
+        const QPointer<QTabWidget> bar = slot.bar;
+        std::vector<const QWidget*> before;
+        for (int i = 0; i < area_->count(); ++i) before.push_back(area_->documentAt(i));
         openFiles(inNameOrder(files));
+        if (bar) {
+            std::vector<QWidget*> opened;
+            for (int i = 0; i < area_->count(); ++i)
+                if (QWidget* view = area_->documentAt(i); std::ranges::find(before, view) == before.end()) opened.push_back(view);
+            area_->placeDocuments(slot, opened);
+        }
     }
     e->acceptProposedAction();
 }

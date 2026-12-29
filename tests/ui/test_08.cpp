@@ -725,7 +725,7 @@ private slots:
         QCOMPARE(box(), frame);
         QCOMPARE(img::contentBounds(d.layer(child)), image.translated(20, 10));
         QCOMPARE(s->history().index(), before + 1);
-        // Poignée droite de l'image hors du cadre, y compris au-delà de son contour.
+        // Poignée droite de l'image hors du cadre, y compris au-delà de son contour. La hauteur suit la largeur (PhotoCraft #1873).
         drag(at(260, 120), at(280, 120), {}, true);
         QVERIFY(!c->isTransforming());
         QCOMPARE(img::contentBounds(d.layer(child)), image.translated(20, 10));
@@ -734,7 +734,7 @@ private slots:
         QVERIFY(!c->isTransforming());
         QCOMPARE(d.layerCount(), 3);
         QCOMPARE(box(), frame);
-        QCOMPARE(img::contentBounds(d.layer(child)), (img::Rect{60, 40, 220, 160}));
+        QCOMPARE(img::contentBounds(d.layer(child)), (img::Rect{60, 32, 220, 176}));
         QCOMPARE(s->history().index(), before + 2);
         s->undo();
         QCOMPARE(img::contentBounds(d.layer(child)), image.translated(20, 10));

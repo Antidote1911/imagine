@@ -150,7 +150,9 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
             errors << QObject::tr("Destination indisponible ou en conflit avec une source (%1).").arg(target);
             continue;
         }
-        if (const QString kept = documentio::keptOriginal(nullptr, target); !kept.isEmpty()) {
+        QString kept = documentio::keptOriginal(nullptr, target);
+        if (kept.isEmpty()) kept = documentio::keptOpen(nullptr, target);
+        if (!kept.isEmpty()) {
             errors << kept;
             continue;
         }

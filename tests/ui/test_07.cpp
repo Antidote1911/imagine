@@ -1109,8 +1109,10 @@ private slots:
         // Rectangle de sélection, style Proportions fixes 2 : 1 et Taille fixe
         w.setTool(Tool::RectMarquee);
         w.tools().selectionSettings().style = {RectStyle::FixedRatio, 2, 1, 64, 64};
-        drag({10, 10}, {50, 15});
+        drag({10, 10}, {50, 30});
         QCOMPARE(d.selection().bounds(), (img::Rect{10, 10, 40, 20}));
+        drag({10, 10}, {50, 15}); // le plus grand cadre qui tient dans le tracé (PhotoCraft #18142)
+        QCOMPARE(d.selection().bounds(), (img::Rect{10, 10, 10, 5}));
         // Taille fixe choisie dans la barre d'options : 64 × 64 px par défaut
         QComboBox* style = nullptr;
         for (QComboBox* c : w.findChildren<QComboBox*>(QStringLiteral("marqueeStyle")))

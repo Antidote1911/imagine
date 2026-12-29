@@ -35,6 +35,7 @@
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QContextMenuEvent>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QScrollBar>
 #include <QStackedWidget>
@@ -889,7 +890,7 @@ bool CanvasWidget::composesApart() const
 void CanvasWidget::composeApart()
 {
     if (apart_ || stopping_.size() > 1) return; // pas plus de deux images à la fois : le dernier arrêté relancera
-    const img::Rect wanted = composedFor(seen(), zoom_, session_->doc().bounds());
+    const img::Rect wanted = composedFor(seen(), zoom_ * devicePixelRatioF(), session_->doc().bounds());
     if (wanted.empty()) return finishPicture();
     apart_ = std::make_unique<Apart>();
     Apart* const job = apart_.get();
@@ -949,7 +950,7 @@ void CanvasWidget::askLive(LiveViews& views)
     refreshDisplay();
     auto p = std::make_shared<LivePicture>();
     p->view = this;
-    p->level = pyramid_.levelFor(zoom_);
+    p->level = pyramid_.levelFor(zoom_ * devicePixelRatioF());
     const int around = 2 << p->level; // pour l'interpolation
     const img::Rect r = patternPreview_ ? session_->doc().bounds() : seen();
     if (r.empty()) return;
@@ -1239,9 +1240,11 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
 
     // Niveau de la pyramide le plus proche du zoom : il reste à l'agrandir de 0,5 à 1 fois (ou plus au niveau 0)
     refreshDisplay();
-    const int level = pyramid_.levelFor(zoom_);
-    const double scale = zoom_ * (1 << level);
-    f.smooth = !pixelArt_ && (!(scale == 1.0 || scale >= 2.0) || viewTransformed());
+    // En pixels de l'écran, dont la densité compte : sinon un écran à 125 ou 200 % agrandit un cran trop réduit (PhotoCraft #8321)
+    const double ratio = devicePixelRatioF();
+    const int level = pyramid_.levelFor(zoom_ * ratio);
+    const double scale = zoom_ * (1 << level), exact = scale * ratio;
+    f.smooth = !pixelArt_ && (!(std::abs(exact - 1) < 1e-6 || exact >= 2) || viewTransformed());
     const std::shared_ptr<const brushpreview::Result> preview = &doc == &session_->doc() ? shownBrushPreview(level) : nullptr;
     for (const QPointF& origin : origins) {
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
@@ -1300,12 +1303,15 @@ void CanvasWidget::refreshGl()
 static void paintTiles(QPainter& p, const CanvasWidget::Frame& f)
 {
     p.setRenderHint(QPainter::SmoothPixmapTransform, f.smooth);
+    const QTransform to = p.deviceTransform(); // compte aussi la densité de l'écran
+    const bool upright = to.type() <= QTransform::TxScale;
+    const QTransform back = to.inverted();
     for (const CanvasWidget::TileQuad& q : f.tiles) {
         const QImage image(q.tile->px.data(), img::kTile, img::kTile, img::kTile * 4, QImage::Format_RGBA8888_Premultiplied);
         // Bords arrondis au pixel de l'écran : deux tuiles voisines se touchent sans trou ni recouvrement
-        const QRectF t(QPointF(std::round(q.target.left()), std::round(q.target.top())),
-                       QPointF(std::round(q.target.right()), std::round(q.target.bottom())));
-        p.drawImage(t, image, q.source);
+        const QRectF at = upright ? to.mapRect(q.target) : q.target;
+        const QRectF t(QPointF(std::round(at.left()), std::round(at.top())), QPointF(std::round(at.right()), std::round(at.bottom())));
+        p.drawImage(upright ? back.mapRect(t) : t, image, q.source);
     }
 }
 
@@ -1493,7 +1499,7 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
     if (painting && o.autoHide) return;
     if (!painting && drag_ != Drag::None) return;
     // L'aperçu du clic montre la même chose, en exact
-    if (!painting && o.clipped && o.opacity == 100 && o.blend == 0 && !o.invert && shownBrushPreview(pyramid_.levelFor(zoom_))) return;
+    if (!painting && o.clipped && o.opacity == 100 && o.blend == 0 && !o.invert && shownBrushPreview(pyramid_.levelFor(zoom_ * devicePixelRatioF()))) return;
     const CloneSample sample = healing ? tools_->heal.sample : c.sample;
     const bool ignore = healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments;
     const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6/%7/%8/%9")
@@ -1711,6 +1717,8 @@ void CanvasWidget::setSelectionPreview(const QImage& overlay)
 
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture)
 {
+    gridPicture_ = &picture;
+    const auto done = qScopeGuard([this] { gridPicture_ = nullptr; });
     paintArtboardPasteboard(p, exposed);
     if (border_ == Border::Line && !picture.document.isEmpty() && !hasArtboardPasteboard()) paintBorderLine(p, picture.document);
     if (isTransforming()) {
@@ -1972,10 +1980,17 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
     p.setBrushOrigin(antsPhase_ * ants.line, 0);
     const QRect clip = ants.to.mapRect(QRectF(exposed)).toAlignedRect().adjusted(-ants.line, -ants.line, ants.line, ants.line);
     const auto at = [&](QPointF doc) { return ants.to.map(fromDoc(doc)); };
-    for (const img::Edge& e : ants_) {
-        const QRect r = ants.edge(e, zoom_, offset_);
-        if (r.intersects(clip)) p.fillRect(r, brush);
-    }
+    // Un contour qui la remplacera cache la sélection : lassos polygonal et magnétique, Pièce et Déplacement basé sur le contenu
+    // (PhotoCraft #11024)
+    const Tool tool = tools_->tool;
+    const bool replaced = dragOp_ == img::Mask::Op::Replace &&
+                          ((polygon_ && (tool == Tool::PolygonLasso || tool == Tool::MagneticLasso)) ||
+                           (drag_ == Drag::Lasso && (tool == Tool::Patch || tool == Tool::ContentAwareMove)));
+    if (!replaced)
+        for (const img::Edge& e : ants_) {
+            const QRect r = ants.edge(e, zoom_, offset_);
+            if (r.intersects(clip)) p.fillRect(r, brush);
+        }
     if (drag_ == Drag::Patch && !patchOffset_.isNull()) {
         // Contour de la pièce glissée
         for (const img::Edge& e : ants_) p.fillRect(ants.edge(e, zoom_, offset_ + QPointF(patchOffset_) * zoom_), brush);
@@ -3063,7 +3078,12 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         return part ? QCursor(Qt::ArrowCursor) : paintcursors::arrow(true, ratio);
     };
     switch (tool) {
-    case Tool::Ruler: return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(icon(), ratio);
+    case Tool::Ruler: {
+        // Alt sur une extrémité : la marque d'angle, là où un glisser ouvre le rapporteur (PhotoCraft #12037)
+        const auto part = alt && drag_ == Drag::None ? rulerPartAt(lastPos_) : std::nullopt;
+        const bool angle = part == RulerPart::Start || part == RulerPart::End;
+        return precise ? QCursor(Qt::CrossCursor) : paintcursors::arrowWithIcon(angle ? QStringLiteral("angle") : QString(icon()), ratio);
+    }
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee: {
         const Mark mark = selecting();
         return cross(mark == Mark::Intersect && tool == Tool::RectMarquee && precise ? Mark::Star : mark);
@@ -3186,6 +3206,7 @@ bool CanvasWidget::otherCursorFollows() const
     case Tool::Patch: case Tool::ContentAwareMove: case Tool::FreeformPen: case Tool::PathSelection: case Tool::DeleteAnchorPoint:
     case Tool::AddAnchorPoint: case Tool::Pen: case Tool::CurvaturePen: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::PaintBucket: // Maj hors de l'image
+    case Tool::Ruler: // Alt sur une extrémité
         return true;
     default: return false;
     }
@@ -3853,7 +3874,9 @@ void CanvasWidget::wheelEvent(QWheelEvent* e)
             panBy(QPointF(notches * (width() - 16.0), 0));
         }
     } else if (zooms) {
-        zoomTo(zoom_ * std::pow(1.2, steps / 120.0), wheelAnchor(unrotate(e->position())));
+        zoomTo(zoom_ * std::pow(1.1, steps / 120.0), wheelAnchor(unrotate(e->position()))); // 10 % par cran (PhotoCraft #293)
+    } else if (shift && d.x() == 0 && e->pixelDelta().isNull()) {
+        panBy(QPointF(0, steps / 120.0 * (height() - 16.0))); // Maj et la molette d'une souris : une page par cran (PhotoCraft #12029)
     } else {
         // Défilement selon les axes de l'écran, même quand l'affichage est tourné
         const QPointF screen = (e->modifiers() & Qt::ControlModifier) ? QPointF(steps, 0) : QPointF(d.x(), d.y());
@@ -3978,6 +4001,24 @@ bool CanvasWidget::ownPalette() const
 {
     const auto &mine = session_->doc().color.table, &its = tools_->stampPattern().table;
     return mine && its && mine->colors == its->colors;
+}
+
+// Remplacement de couleur, en RVB : une cible sans couleurs à remplacer alerte avant le mode, l'œil et les verrous. Le masque d'un
+// texte, d'une forme, d'un remplissage ou d'un objet dynamique garde le refus commun (PhotoCraft #17782, #17783)
+QString CanvasWidget::replacementRefusal(const img::Layer& layer) const
+{
+    if (tools_->tool != Tool::ColorReplacement || session_->doc().color.format.mode != img::ColorMode::Rgb) return {};
+    QString name = toolName(tools_->tool);
+    name[0] = name[0].toLower();
+    const auto because = [&](const QString& reason) { return tr("Impossible d'utiliser l'%1, car %2.").arg(name, reason); };
+    if (session_->alphaTarget() >= 0 || session_->inQuickMask()) return because(tr("il ne fonctionne pas avec les couches alpha"));
+    if (layer.adjustment) return because(tr("la cible est un calque de réglage"));
+    const bool mask = session_->grayTarget() && !session_->editingFilterMask();
+    if (layer.group) return mask ? because(tr("la cible est un groupe")) : QString();
+    if (!layer.hasPixels() || layer.text || layer.smart || layer.shape || layer.fill || session_->editingFilterMask()) return {};
+    const int colors = std::popcount(static_cast<unsigned>(session_->colorTarget()));
+    if (mask || colors == 1) return because(tr("il ne fonctionne que dans les modes à couleurs complètes"));
+    return session_->allColorsTargeted() ? QString() : because(tr("les couches cibles ne couvrent pas l'image composite"));
 }
 
 // Refus de PhotoCraft selon le mode et la profondeur du document ; vide : l'outil travaille
@@ -4762,6 +4803,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (tools_->marquee()) {
         dragOp_ = opFor(mods);
+        // Sans sélection, les touches de l'appui n'ont pas d'opération à choisir : elles agissent sur la forme (PhotoCraft #16790)
+        if (!session_->doc().hasSelection()) pressMods_ = {};
         // Rangée et colonne d'un pixel : elles suivent le pointeur et se posent au relâchement (marqueeRect())
         drag_ = Drag::Marquee;
         return;
@@ -4876,6 +4919,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         dragOp_ = opFor(mods);
         path_.assign(1, docPos);
         drag_ = Drag::Lasso;
+        updateSelectionArea();
         return;
     }
     if (tools_->tool == Tool::Lasso || tools_->tool == Tool::OutlineFill) {
@@ -5043,6 +5087,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (tools_->tool == Tool::ArtHistoryBrush && !eraserTip && !session_->grayTarget() && art16BeforeLayer(session_->doc(), *layer)) {
         emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
+        return;
+    }
+    if (const QString why = eraserTip ? QString() : replacementRefusal(*layer); !why.isEmpty()) {
+        emit refused(why);
         return;
     }
     if (const QString why = inkRefusal(tools_->tool, mods, eraserTip); !why.isEmpty()) {
@@ -6798,6 +6846,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::Marquee: {
+        pressMods_ &= mods; // une touche relâchée puis reprise agit sur la forme
         // Barre d'espace enfoncée : la forme entière se déplace avec le pointeur (Photoshop)
         const bool boxed = tools_->tool != Tool::SingleRowMarquee && tools_->tool != Tool::SingleColumnMarquee;
         if (!boxed || !moveDrawn(toDoc(pos), pressDoc_, currentDoc_, [this] { return QRectF(marqueeRect()); })) currentDoc_ = snapPoint(toDoc(pos));
@@ -7001,6 +7050,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         if (drag_ == Drag::MoveOutline) session_->moveOutlineTo(outlineStart_, total.x(), total.y());
         else if (drag_ == Drag::MoveSelected) session_->moveSelectedTo(total.x(), total.y());
+        else if (lockedDrag_ == LockedDrag::None && tools_->outlineLayerDrags) update(); // le calque attend le relâchement
         else if (lockedDrag_ == LockedDrag::None) {
             session_->moveActiveLayerBy(total.x() - moved_.x(), total.y() - moved_.y());
             if (moveCarries_ && total != moved_) session_->moveOutlineTo(moveOutline_, total.x(), total.y(), true);
@@ -7574,6 +7624,10 @@ void CanvasWidget::pointerRelease()
     }
     case Drag::MoveLayer:
         if (!moved_.isNull()) {
+            if (tools_->outlineLayerDrags) {
+                session_->moveActiveLayerBy(moved_.x(), moved_.y());
+                if (moveCarries_) session_->moveOutlineTo(moveOutline_, moved_.x(), moved_.y(), true);
+            }
             session_->commitMove(tr("Déplacement"), true);
             recordMove(moved_, (moveCopies_ ? recorder::Op::Copy : 0) | (moveCarries_ ? recorder::Op::WithSelection : 0));
         }
@@ -7808,9 +7862,9 @@ QRect CanvasWidget::styledRect(QPointF start, QPointF cur, bool square, bool cen
     }
     QPoint d = c - a;
     if (style.kind == RectStyle::FixedRatio && style.ratioW > 0 && style.ratioH > 0) {
-        // Proportions fixes : le plus grand des deux côtés que le pointeur demande
+        // Proportions fixes : le plus grand cadre qui tient dans le tracé (PhotoCraft #18142)
         const double rw = style.ratioW, rh = style.ratioH;
-        const double wd = std::max(static_cast<double>(std::abs(d.x())), std::abs(d.y()) * rw / rh);
+        const double wd = std::min(static_cast<double>(std::abs(d.x())), std::abs(d.y()) * rw / rh);
         d = QPoint(d.x() < 0 ? -static_cast<int>(std::lround(wd)) : static_cast<int>(std::lround(wd)),
                    d.y() < 0 ? -static_cast<int>(std::lround(wd * rh / rw)) : static_cast<int>(std::lround(wd * rh / rw)));
     } else if (square) {
@@ -7824,7 +7878,8 @@ QRect CanvasWidget::styledRect(QPointF start, QPointF cur, bool square, bool cen
 
 QRect CanvasWidget::marqueeRect() const
 {
-    // Touches enfoncées après le début du tracé : Maj donne un carré (ou un cercle), Alt trace à partir du centre.
+    // Touches enfoncées après le début du tracé, ou dès l'appui sans sélection : Maj donne un carré (ou un cercle), Alt trace à
+    // partir du centre.
     // Rangée et colonne d'un pixel : pas de style
     if (tools_->tool == Tool::SingleRowMarquee || tools_->tool == Tool::SingleColumnMarquee) {
         // Une rangée ou une colonne d'un pixel sur tout le document, à la position du pointeur
@@ -7840,7 +7895,13 @@ QRect CanvasWidget::marqueeRect() const
     if (tools_->tool != Tool::RectMarquee && tools_->tool != Tool::EllipseMarquee) style = {};
     if (style.kind == RectStyle::FixedRatio && tools_->tool == Tool::RectMarquee && !(later & Qt::AltModifier))
         return ratioRectInside(pressDoc_, currentDoc_, style.ratioW, style.ratioH, session_->docRect());
-    const QRect r = styledRect(pressDoc_, currentDoc_, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
+    QPointF to = currentDoc_;
+    if ((later & Qt::ShiftModifier) && style.kind == RectStyle::Normal) { // le carré du plus petit côté du tracé (PhotoCraft #16790)
+        const QPoint a(qRound(pressDoc_.x()), qRound(pressDoc_.y())), d = QPoint(qRound(to.x()), qRound(to.y())) - a;
+        const int side = std::min(std::abs(d.x()), std::abs(d.y()));
+        to = a + QPoint(d.x() < 0 ? -side : side, d.y() < 0 ? -side : side);
+    }
+    const QRect r = styledRect(pressDoc_, to, later & Qt::ShiftModifier, later & Qt::AltModifier, style);
     return style.kind == RectStyle::FixedSize && tools_->tool == Tool::RectMarquee ? fixedRectInside(r, session_->docRect()) : r;
 }
 
@@ -7865,7 +7926,7 @@ QRect CanvasWidget::ratioRectInside(QPointF start, QPointF cur, double rw, doubl
     const QPoint a = held(start), c = held(cur);
     const bool left = cur.x() < start.x(), up = cur.y() < start.y();
     const double roomX = left ? a.x() - image.left() : image.right() + 1 - a.x(), roomY = up ? a.y() - image.top() : image.bottom() + 1 - a.y();
-    const double wanted = std::max(static_cast<double>(std::abs(c.x() - a.x())), std::abs(c.y() - a.y()) * rw / rh);
+    const double wanted = std::min(static_cast<double>(std::abs(c.x() - a.x())), std::abs(c.y() - a.y()) * rw / rh);
     const double w = std::min({wanted, roomX, roomY * rw / rh});
     const int width = static_cast<int>(std::lround(w)), height = static_cast<int>(std::lround(w * rh / rw));
     return QRect(left ? a.x() - width : a.x(), up ? a.y() - height : a.y(), width, height);
@@ -8687,14 +8748,15 @@ void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
     auto& cache = *cropOutside_;
     cache.tiles.setSampled(pixelArt_);
     if (cache.tiles.levels() > 0) {
-        const int level = cache.tiles.levelFor(zoom_);
+        const int level = cache.tiles.levelFor(zoom_ * devicePixelRatioF());
         const double scale = zoom_ * (1 << level);
         const QPointF origin = fromDoc(cache.origin);
         // Une tuile peut déborder sur deux bandes. La découpe de chaque bande évite de la peindre deux fois.
         const QRegion bands = QRegion(visible.toAlignedRect()).subtracted(QRegion(canvas.toRect()));
         for (const QRect& band : bands) {
             Frame tiles;
-            tiles.smooth = !pixelArt_ && (scale < 1 || viewTransformed());
+            const double exact = scale * devicePixelRatioF();
+            tiles.smooth = !pixelArt_ && (!(std::abs(exact - 1) < 1e-6 || exact >= 2) || viewTransformed());
             appendTiles(tiles, cache.tiles, cache.document, level, scale, origin, band);
             if (tiles.tiles.empty()) continue;
             p.save();
@@ -9084,6 +9146,8 @@ bool CanvasWidget::commitTransform(const QString& again)
     transformedPoints_.clear();
     if (session_->stagedCopy() == Session::StagedCopy::Via) recorder::command("layer.new.layerViaCopy");
     else if (session_->stagedCopy() == Session::StagedCopy::Duplicate) recorder::add({.kind = recorder::Kind::DuplicateLayer});
+    else if (const auto [file, linked] = session_->placedFile(); !file.isEmpty())
+        recorder::add({.kind = recorder::Kind::PlaceFile, .v = {double(linked)}, .text = QFileInfo(file).absoluteFilePath().toStdString()});
     // La boîte d'un objet dynamique appliquée sans être touchée ajoute quand même une étape (PhotoCraft #17911) ; pas une
     // image qu'on vient d'importer, qui a déjà la sienne
     const bool smartStep = session_->transformingSmartObject() && !session_->placing() && !t.warp && !t.held && !t.contentAware && t.isIdentity() &&
@@ -9455,6 +9519,71 @@ int CanvasWidget::transformPartAt(QPointF pos, Qt::KeyboardModifiers mods) const
     return quad.containsPoint(pos, Qt::OddEvenFill) ? TransformMove : TransformRotate;
 }
 
+// Un coin déplacé de Torsion ou de Perspective s'arrête juste avant que la boîte se replie sur elle-même : l'image n'aurait plus de
+// projection. Une boîte déjà repliée reste libre (PhotoCraft #1323, #10085)
+static std::array<QPointF, 4> keepConvex(const std::array<QPointF, 4>& from, const std::array<QPointF, 4>& to)
+{
+    const auto turns = [](const std::array<QPointF, 4>& q) {
+        std::array<double, 4> t;
+        for (size_t k = 0; k < 4; ++k) {
+            const QPointF a = q[(k + 1) % 4] - q[k], b = q[(k + 2) % 4] - q[(k + 1) % 4];
+            t[k] = a.x() * b.y() - a.y() * b.x();
+        }
+        return t;
+    };
+    const auto start = turns(from);
+    const double sign = start[0] < 0 ? -1 : 1;
+    double least = std::numeric_limits<double>::infinity();
+    for (const double t : start) least = std::min(least, std::abs(t) * 1e-3);
+    const auto convex = [&](const std::array<QPointF, 4>& q, double over) { return std::ranges::all_of(turns(q), [&](double t) { return t * sign > over; }); };
+    if (!(std::isfinite(least) && least > 0 && convex(from, 0)) || convex(to, least)) return to;
+    const auto part = [&](double t) {
+        std::array<QPointF, 4> q;
+        for (size_t k = 0; k < 4; ++k) q[k] = from[k] + (to[k] - from[k]) * t;
+        return q;
+    };
+    double lo = 0, hi = 1;
+    for (int i = 0; i < 40; ++i) (convex(part((lo + hi) / 2), least) ? lo : hi) = (lo + hi) / 2;
+    return part(lo);
+}
+
+// Mise à l'échelle d'une boîte déformée, dans son propre repère : le carré unité à travers sa projection. Un coin suit la diagonale
+// montrée, un côté emporte l'autre axe ; stretch règle chaque axe à part. pivot : autour du point de référence (PhotoCraft #11096)
+static std::optional<std::array<QPointF, 4>> scaledQuad(const std::array<QPointF, 4>& q0, int part, QPointF shift, bool stretch, std::optional<QPointF> pivot)
+{
+    const auto h = img::Homography::rectToQuad({0, 0, 1, 1}, {{{q0[0].x(), q0[0].y()}, {q0[1].x(), q0[1].y()}, {q0[2].x(), q0[2].y()}, {q0[3].x(), q0[3].y()}}});
+    const auto inverse = h ? h->inverted() : std::nullopt;
+    if (!inverse) return std::nullopt;
+    const auto at = [&h](double u, double v) { const auto [x, y] = h->apply(u, v); return QPointF(x, y); };
+    const auto of = [&inverse](QPointF p) { const auto [u, v] = inverse->apply(p.x(), p.y()); return QPointF(u, v); };
+    static constexpr double hu[8] = {0, .5, 1, 1, 1, .5, 0, 0}, hv[8] = {0, 0, 0, .5, 1, 1, 1, .5};
+    const bool corner = part % 2 == 0, across = corner || part == 3 || part == 7, down = corner || !across;
+    const QPointF mouse = at(hu[part], hv[part]) + shift, m = of(mouse), c = pivot ? of(*pivot) : QPointF(1 - hu[part], 1 - hv[part]);
+    double au = across ? c.x() : .5, av = down ? c.y() : .5, ku = 1, kv = 1;
+    if (across && std::abs(hu[part] - au) > 1e-9) ku = (m.x() - au) / (hu[part] - au);
+    if (down && std::abs(hv[part] - av) > 1e-9) kv = (m.y() - av) / (hv[part] - av);
+    if (!stretch && corner) {
+        const QPointF a = at(au, av), d = at(hu[part], hv[part]) - a;
+        const double length = QPointF::dotProduct(d, d);
+        double k = 1;
+        if (length > 1e-12) {
+            const QPointF q = of(a + d * (QPointF::dotProduct(mouse - a, d) / length));
+            k = std::abs(hu[part] - au) >= std::abs(hv[part] - av) ? (q.x() - au) / (hu[part] - au) : (q.y() - av) / (hv[part] - av);
+        }
+        ku = kv = k;
+    } else if (!stretch) {
+        if (across) kv = std::abs(ku), av = pivot ? c.y() : .5;
+        else ku = std::abs(kv), au = pivot ? c.x() : .5;
+    }
+    if (!std::isfinite(ku) || !std::isfinite(kv)) return std::nullopt;
+    ku = safeScale(ku), kv = safeScale(kv);
+    const double u0 = au - au * ku, v0 = av - av * kv, u1 = au + (1 - au) * ku, v1 = av + (1 - av) * kv;
+    // Au-delà de l'horizon de la boîte, ses coins n'ont plus de place
+    for (const auto& [u, v] : {std::pair{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}})
+        if (!((h->m[6] * u + h->m[7] * v + h->m[8]) * h->m[8] > 1e-9)) return std::nullopt;
+    return std::array<QPointF, 4>{at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)};
+}
+
 void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
 {
     if (transformStart_.warp) {
@@ -9467,7 +9596,8 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         return;
     }
     TransformState t = transformStart_;
-    const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier, ctrl = mods & Qt::ControlModifier;
+    // En Homothétie, Ctrl ne déforme pas : la poignée met à l'échelle
+    const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier, ctrl = (mods & Qt::ControlModifier) && transformMode_ != TransformMode::Scale;
     int part = transformPart_;
     // Coins libres : Torsion, Perspective, ou Ctrl sur un coin (Ctrl + Alt + Maj : perspective), comme Photoshop
     const bool perspective = transformMode_ == TransformMode::Perspective || (part < 8 && part % 2 == 0 && ctrl && alt && shift);
@@ -9504,6 +9634,8 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             if (!corner) {
                 q[(k + 1) % 4] += m;
                 if (alt) q[(k + 3) % 4] -= m;
+            } else {
+                q = keepConvex(q0, q);
             }
             tools_->transform = t;
             update();
@@ -9517,10 +9649,14 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
         mouse = transformStart_.map(boxHandle(t.box, side)) + mouse - pressDoc_;
         part = side;
     }
+    if (transformMode_ == TransformMode::Rotate && part < 8) part = TransformRotate; // Rotation : toutes les poignées tournent
+    if (transformMode_ == TransformMode::Scale && part == TransformRotate) return;  // Homothétie : pas de rotation
     if (!text && !t.contentAware && (t.quad || transformMode_ == TransformMode::Distort || perspective || (part < 8 && part % 2 == 0 && ctrl))) {
         t.makeQuad();
         auto& q = *t.quad;
+        const std::array<QPointF, 4> q0 = q;
         const QPointF d = mouse - pressDoc_;
+        const bool named = transformMode_ == TransformMode::Distort;
         if (part == TransformMove) {
             const QPointF m = snapTransformMove(d, mods);
             for (QPointF& c : q) c += m;
@@ -9530,6 +9666,10 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             if (shift) angle = std::round(angle / 15) * 15;
             const QTransform r = QTransform().translate(c.x(), c.y()).rotate(angle).translate(-c.x(), -c.y());
             for (QPointF& p : q) p = r.map(p);
+        } else if (!named && !perspective && !ctrl) {
+            // Une poignée sans touche met à l'échelle la boîte déformée, comme toute autre (PhotoCraft #11096)
+            if (const auto scaled = scaledQuad(q0, part, d, t.linked() == shift, alt ? std::optional(transformStart_.pivot()) : std::nullopt)) q = *scaled;
+            else return;
         } else if (part % 2 == 0) {
             const size_t k = static_cast<size_t>(part / 2); // 0 haut gauche, 1 haut droit, 2 bas droit, 3 bas gauche
             if (perspective) {
@@ -9545,7 +9685,6 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             } else {
                 q[k] += d;
                 // Torsion : le coin seul se pose sur les repères ; Ctrl en transformation libre, sur toutes les cibles (PhotoCraft #3928)
-                const bool named = transformMode_ == TransformMode::Distort;
                 if (named != ctrl && transformMode_ != TransformMode::Skew) {
                     const int kinds = named ? SnapGuides : SnapAll;
                     const QPointF at = q[k];
@@ -9553,18 +9692,26 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
                     if (const auto y = snapValue(at.y(), false, kinds, {{at.x(), at.x()}})) q[k].setY(*y);
                 }
             }
+            q = keepConvex(q0, q);
         } else {
-            // Milieu d'un côté : ses deux coins se déplacent ensemble
-            static constexpr size_t sides[8][2] = {{0, 0}, {0, 1}, {0, 0}, {1, 2}, {0, 0}, {2, 3}, {0, 0}, {3, 0}};
-            q[sides[part][0]] += d;
-            q[sides[part][1]] += d;
+            // Milieu d'un côté : ses deux coins se déplacent ensemble. En Perspective, ou avec Ctrl et Maj, le long du côté seulement ;
+            // Ctrl et Alt déplacent le côté opposé dans l'autre sens (PhotoCraft #10085)
+            const size_t a = static_cast<size_t>(part / 2), b = (a + 1) % 4;
+            QPointF m = d;
+            if (perspective || (!named && shift)) {
+                const QPointF e = q0[b] - q0[a];
+                const double length = QPointF::dotProduct(e, e);
+                m = length > 1e-12 ? e * (QPointF::dotProduct(d, e) / length) : QPointF();
+            }
+            q[a] += m;
+            q[b] += m;
+            if (!named && !perspective && alt) q[(a + 2) % 4] -= m, q[(a + 3) % 4] -= m;
+            if (named || perspective) q = keepConvex(q0, q);
         }
         setDraggedTransform(t);
         transformAlignmentGuides(mods, part < 8 ? tools_->transform.map(boxHandle(t.box, part)) : QPointF());
         return;
     }
-    if (transformMode_ == TransformMode::Rotate && part < 8) part = TransformRotate; // Rotation : toutes les poignées tournent
-    if (transformMode_ == TransformMode::Scale && part == TransformRotate) return;  // Homothétie : pas de rotation
 
     if (part == TransformMove) {
         const QPointF d = snapTransformMove(mouse - pressDoc_, mods); // Maj : horizontal ou vertical
@@ -9588,6 +9735,11 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             const bool free = corner && t.linked() == shift;
             const QPointF path = transformStart_.map(h) - fixed;
             if (std::hypot(path.x(), path.y()) > 1e-6) mouse = snapTransformHandle(mouse, fixed, free ? QPointF() : path, !corner);
+        }
+        if (skew && shift && transformMode_ != TransformMode::Skew) { // Ctrl et Maj : le long du côté seulement
+            const QPointF e = transformStart_.map(boxHandle(t.box, (part + 1) % 8)) - transformStart_.map(boxHandle(t.box, part - 1));
+            const double length = QPointF::dotProduct(e, e);
+            mouse = transformStart_.map(h) + (length > 1e-12 ? e * (QPointF::dotProduct(mouse - pressDoc_, e) / length) : QPointF());
         }
         if (skew) {
             TransformState r = t; // rotation seule
@@ -9620,10 +9772,13 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
                     if (std::fabs(dh.x()) > 1e-9) t.scaleX = safeScale(u.x() / dh.x());
                     if (std::fabs(dh.y()) > 1e-9) t.scaleY = safeScale(u.y() / dh.y());
                 }
-            } else if ((part == 1 || part == 5) && std::fabs(dh.y()) > 1e-9) {
-                t.scaleY = safeScale(u.y() / dh.y());
-            } else if ((part == 3 || part == 7) && std::fabs(dh.x()) > 1e-9) {
-                t.scaleX = safeScale(u.x() / dh.x());
+            } else if (!corner) {
+                // Un côté emporte l'autre axe dans la même proportion, sauf avec Maj ou sans le lien (PhotoCraft #1873, #4174)
+                const bool vertical = part == 1 || part == 5, stretch = t.linked() == shift;
+                double &own = vertical ? t.scaleY : t.scaleX, &other = vertical ? t.scaleX : t.scaleY;
+                const double was = own, reach = vertical ? dh.y() : dh.x();
+                if (std::fabs(reach) > 1e-9) own = safeScale((vertical ? u.y() : u.x()) / reach);
+                if (!stretch && std::fabs(was) > 1e-9) other = safeScale(other * std::fabs(own / was));
             }
         }
         // Le point fixe reste où il était
@@ -10391,7 +10546,11 @@ void CanvasWidget::paintTransform(QPainter& p)
         return;
     }
     p.save();
+    // Au-delà du document, seules la boîte et ses poignées se montrent (PhotoCraft #2027)
+    p.save();
+    p.setClipRect(view.mapRect(QRectF(session_->docRect())), Qt::IntersectClip);
     paintTransformImage(p, view, size());
+    p.restore();
     // Grille et repères par-dessus l'aperçu, sous la boîte (PhotoCraft #5086, #7781)
     paintGrid(p, rect());
     paintTileBounds(p);
@@ -12954,13 +13113,14 @@ bool CanvasWidget::clearsWorkPath() const
            session_->allColorsTargeted() && penSub_ < 0 && pathSel_.empty() && !session_->editingMask() && !session_->editingVectorMask();
 }
 
-bool CanvasWidget::deleteDrawnPath()
+bool CanvasWidget::deleteDrawnPath(bool press)
 {
     const int chosen = session_->chosenPath();
     if (!ToolState::shapeTool(tools_->tool) || tools_->shape.mode != ToolState::ShapeMode::Path || drag_ != Drag::None || chosen < 0 ||
         !session_->paths()[static_cast<size_t>(chosen)].work || !showTargetPath_ || penSub_ >= 0 || isTransforming() || session_->doc().hasSelection() ||
         session_->inQuickMask() || session_->alphaTarget() >= 0 || !session_->allColorsTargeted() || session_->editingMask() || session_->editingVectorMask())
         return false;
+    if (!press) return true;
     img::Path* p = session_->pathAt(chosen);
     // Toute autre retouche du tracé, Annuler compris, n'y laisse plus de forme juste dessinée
     const bool drawn = drawnWork_ && drawnWork_->first == *p;
@@ -12975,6 +13135,21 @@ bool CanvasWidget::deleteDrawnPath()
     }
     emit pathSelectionChanged();
     update();
+    return true;
+}
+
+bool CanvasWidget::deletePathByKey(bool press)
+{
+    if (drag_ != Drag::None || isTransforming() || isEditingText()) return false;
+    if (!ToolState::pathTool(tools_->tool) || (pathSel_.empty() && !deletableTargetPath())) {
+        if (!clearsWorkPath()) return deleteDrawnPath(press);
+        if (press && !deleteDrawnPath()) session_->deletePath(session_->chosenPath(), tr("Supprimer la sélection")); // comme Édition › Effacer
+        return true;
+    }
+    if (press && !deleteSelectedPathParts() && deletableTargetPath()) {
+        session_->deletePath(session_->toolPath(), tr("Supprimer le tracé"));
+        update();
+    }
     return true;
 }
 

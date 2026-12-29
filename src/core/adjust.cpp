@@ -800,10 +800,15 @@ std::array<float, 4> canonicalHueBounds(const std::array<float, 4>& b)
 
 void HueRange::slide(int handle, float delta)
 {
-    if (!std::isfinite(delta) || handle < -1 || handle > 3) return;
+    if (!std::isfinite(delta) || handle < -1 || handle > 5) return;
     auto b = canonicalHueBounds(bounds);
     if (handle == -1) {
         for (auto& v : b) v += std::fmod(delta, 360.f);
+    } else if (handle > 3) { // le fondu garde sa largeur, sans croiser l'autre côté ni dépasser un tour (PhotoCraft #9252)
+        const int k = handle == 4 ? 0 : 2;
+        const float d = k ? std::clamp(delta, b[1] - b[2], b[0] + 359 - b[3]) : std::clamp(delta, b[3] - 359 - b[0], b[2] - b[1]);
+        b[k] += d;
+        b[k + 1] += d;
     } else {
         const float lo = handle ? b[handle - 1] : b[3] - 359;
         const float hi = handle < 3 ? b[handle + 1] : b[0] + 359;

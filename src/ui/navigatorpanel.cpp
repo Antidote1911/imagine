@@ -401,7 +401,7 @@ bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
         const auto* e = static_cast<QWheelEvent*>(event);
         const int steps = e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x();
         if (canvas_ && steps && drag_ == Drag::None)
-            canvas_->zoomTo(canvas_->zoom() * std::pow(1.2, steps / 120.0), QRectF(canvas_->viewRect()).center());
+            canvas_->zoomTo(canvas_->zoom() * std::pow(1.1, steps / 120.0), QRectF(canvas_->viewRect()).center());
         event->accept();
         return true;
     }

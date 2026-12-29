@@ -202,18 +202,32 @@ struct Op {
         Open, // Ouvrir ; text : le chemin, puis le format d'Ouvrir sous (joined), vide : celui du fichier
         AlignCanvas, // calques choisis alignés sur le canevas ; v[0] : le bord, dans l'ordre d'AlignEdge
         Batch, // Traitement par lots ; text : batchOp
-        ApplyComp, // Appliquer la composition de calques ; text : son nom, vide : le dernier état du document
+        // Appliquer la composition de calques ; v[0] : 0 text est son nom, vide : le dernier état du document ; 1 v[1] est son rang
+        // dans le panneau, depuis 1 ; 2 v[1] est son identifiant ; 3 text est « Trgt », « Nxt », « Prvs », « Frst », « Lst » ou « Al »
+        ApplyComp,
         SplitChannels, // Diviser les couches
         MergeSpot, // Fusionner la couche de ton direct ; text : son nom, vide : la couche ciblée
         LinkState, // calques choisis ; v[0] : 1 liés, 0 déliés
         AlteredVideo, // v[0] : 1 la vidéo modifiée se montre, 0 le métrage
         VideoFile, // text : chemin ; v[0] : 0 un nouveau calque vidéo, 1 le métrage du calque actif
         TextList, // calques de texte choisis ; v[0] : la liste de tous leurs paragraphes (TextContent::List)
+        AssignProfile, // Attribuer un profil ; text : un des profils livrés
+        // Importer un fichier ; text : son chemin ; v[0] : 1 lié, + 2 l'écart en points ; v[1], v[2] : échelles en %, 0 celle de la
+        // commande ; v[3], v[4] : l'écart au centre ; v[5] : l'angle
+        PlaceFile,
+        SmartFile, // le contenu de l'objet dynamique actif ; text : un chemin ; v[0] : SmartFileAction
+        // Plan de travail d'après un groupe, et le fond du plan actif ; v[0] : Artboard::Background, v[1] à v[3] : sa couleur, de 0 à
+        // 255 ; text : la taille prédéfinie, puis pour BoardBackground le cadre du plan, haut;gauche;bas;droite (joined)
+        BoardFromGroup,
+        BoardBackground,
+        CollapseGroups, // Réduire tous les groupes
+        TextOptions, // les mêmes calques ; v[0] : la liste, v[1] : le lissage, −1 : gardés ; text : les réglages choisis (textOptions)
         StampDown, // Estampiller vers le bas, ou les calques choisis dans un nouveau calque
         Last = StampDown
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
+    enum SmartFileAction { ReplaceContents, RelinkToFile, ExportContents, ConvertToLinked };
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };
@@ -300,6 +314,17 @@ std::optional<NewText> newText(const Op& o);
 // ne dit pas tout le texte
 Op styleOp(const LayerStyle& s, const std::optional<GlobalLight>& light = {}); // light : l'éclairage global change aussi
 std::optional<Op> newTextOp(const TextContent& t, int width, int height, double resolution);
+// Réglages posés sur tout le texte des calques choisis, hors saisie. Corps et interligne en points : l'appelant les met à la
+// résolution du document. Écrits « set textStyle » ou « set paragraphStyle » quand un de ces évènements les dit tous
+struct TextOptions {
+    CharPatch chars;
+    ParaPatch paras;
+    std::optional<TextContent::List> list;
+    std::optional<TextContent::AntiAlias> antialias;
+    bool empty() const { return chars.empty() && !paras.fields && !list && !antialias; }
+};
+Op textOptionsOp(const TextOptions& t);
+std::optional<TextOptions> textOptions(const Op& o);
 // Le dégradé d'un Op::Gradient enregistré avec ses couleurs
 struct GradientLook {
     FillContent fill; // arrêts, transparence, lissage et méthode

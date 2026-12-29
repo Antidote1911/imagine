@@ -46,6 +46,7 @@
 #include "matchfontdialog.h"
 #include "measurementlogpanel.h"
 #include "optionsbar.h"
+#include "pathdialogs.h"
 #include "printdialog.h"
 #include "propertylinkdialog.h"
 #include "psdfiles.h"
@@ -757,7 +758,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.rasterize.vectorMask"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::VectorMask); }}},
         {QStringLiteral("layer.vectorMask.revealAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(0); }}},
         {QStringLiteral("layer.vectorMask.hideAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(1); }}},
-        {QStringLiteral("layer.vectorMask.currentPath"), {[this] { if (Session* s = idleSession()) s->addVectorMask(2); }}},
+        {QStringLiteral("layer.vectorMask.currentPath"), {[this] {
+             const auto values = actionsPanel_->playing() ? actionsPanel_->takeStepValues() : std::nullopt;
+             const bool hide = values && !values->empty() && values->front() == "s:hide"; // Alt sur le bouton du panneau Calques
+             if (Session* s = idleSession()) s->addVectorMask(hide ? 3 : 2);
+         }}},
         {QStringLiteral("layer.vectorMask.delete"), {[this] { if (Session* s = idleSession()) s->deleteVectorMask(); }}},
         {QStringLiteral("layer.vectorMask.enabled"), {[this] {
              if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->vmask)
@@ -1146,7 +1151,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (refusal == img::ShapeRefusal::Empty)
                  QMessageBox::warning(this, tr("Imagine"), tr("Impossible de définir la forme personnalisée : le tracé est vide."));
              if (refusal != img::ShapeRefusal::None) return;
-             const auto name = askShapeName(this, ShapeLibrary::instance().nextName());
+             const auto name = askShapeName(this, ShapeLibrary::instance().nextName(), path);
              if (name) ShapeLibrary::instance().add({name->toStdString(), path});
          }}},
         {QStringLiteral("image.imageRotation.180"), {[this] { if (Session* s = sessionToTurn()) s->turn(img::Turn::Rotate180); }}},
@@ -1611,12 +1616,24 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("select.deselectLayers"), {onSession(&Session::deselectLayers)}},
         {QStringLiteral("select.focusArea"), {[this] { focusArea(); }}},
-        // Sélection › Convertir en forme (règle de PhotoCraft) : le contour de la sélection, tracé avec une tolérance de
-        // 2 px, devient un calque de forme « Forme n » rempli de la couleur de premier plan
+        // Sélection › Convertir en forme (règle de PhotoCraft) : le contour de la sélection, tracé à la tolérance demandée
+        // (2 px d'abord, #214), devient un calque de forme « Forme n » rempli de la couleur de premier plan
         {QStringLiteral("select.convertToShape"), {[this] {
              Session* s = idleSession();
              if (!s || !s->doc().hasSelection()) return;
-             const img::Path path = img::traceSelection(s->doc().selection(), 2.0);
+             // À la lecture, la tolérance de l'étape, sans boîte ; 2 px si elle n'en dit pas (enregistrée avant la boîte)
+             double tolerance = 2;
+             const bool playing = actionsPanel_->playing();
+             if (!playing || actionsPanel_->stepAsks()) {
+                 const auto chosen = askWorkPathTolerance(this, playing ? tolerance : shapeTolerance_, tr("Convertir en forme"));
+                 if (!chosen) return;
+                 tolerance = *chosen;
+                 if (!playing) shapeTolerance_ = tolerance;
+             } else if (const auto values = actionsPanel_->takeStepValues(); values && !values->empty() && values->front().starts_with("s:")) {
+                 bool ok = false;
+                 if (const double v = QString::fromStdString(values->front()).mid(2).toDouble(&ok); ok && std::isfinite(v)) tolerance = std::clamp(v, 0.5, 10.0);
+             }
+             const img::Path path = img::traceSelection(s->doc().selection(), tolerance);
              if (s->newShapeLayer(path, s->docColor(toToolColor(tools_.foreground)), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
                  statusBar()->showMessage(tr("La sélection n'a pas de contour à convertir."), 5000);
          }}},

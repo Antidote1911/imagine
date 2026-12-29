@@ -163,6 +163,7 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     });
     if (!ok) return false;
     tell(notes, warnings);
+    if (const QString lost = documentio::lostXmp(doc); notes && !lost.isEmpty()) *notes << lost;
     // Un fichier qu'Imagine refuserait de rouvrir : le dire maintenant (PhotoCraft #11697)
     if (const uint64_t budget = readBudget(); notes && reopening > budget) {
         const QLocale locale;

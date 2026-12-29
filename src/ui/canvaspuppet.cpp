@@ -508,12 +508,13 @@ void CanvasWidget::paintPuppet(QPainter& p, const QTransform& view)
     }
     p.save();
     if (layer.visible && !puppetPreview_.isNull()) {
-        p.setTransform(view);
+        p.save();
+        p.setTransform(view, true); // la vue tournée garde sa rotation
+        p.setClipRect(session_->docRect(), Qt::IntersectClip); // au-delà du document, seules les poignées (PhotoCraft #2027)
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
         p.drawImage(puppetPreviewRect_, displayed(puppetPreview_));
-        p.resetTransform();
-        p.setOpacity(1);
+        p.restore();
     }
     // Grille et repères par-dessus l'aperçu, sous la boîte (PhotoCraft #5086, #7781)
     paintGrid(p, rect());

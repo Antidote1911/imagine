@@ -161,8 +161,9 @@ public:
     void newSmartObjectViaCopy();
     void editSmartContents();
     bool commitSmartContents(CanvasWidget* canvas, QString* failure = nullptr);
-    void replaceSmartContents(const QString& path = {});
-    void exportSmartContents(const QString& path = {});
+    bool keepsFile(const QString& path); // le contenu d'un objet dynamique ne s'écrit pas là : le dit, vrai
+    bool replaceSmartContents(const QString& path = {}); // ces quatre commandes : vrai si le document ou le fichier est écrit
+    bool exportSmartContents(const QString& path = {});
     void convertSmartToLayers();
     void resetSmartTransform();
     void setSmartInterpolation(img::Resample method);
@@ -172,9 +173,9 @@ public:
     void placeFiles(const QStringList& paths); // Importer et incorporer, dans l'ordre de la boîte
     void openAsSmartObject(const QString& path = {});
     void updateLinkedContent(bool all);
-    void relinkSmartObject(const QString& path = {});
+    bool relinkSmartObject(const QString& path = {});
     void embedLinked(bool all);
-    void convertToLinked(const QString& path = {});
+    bool convertToLinked(const QString& path = {});
     void reportSkippedFilters(const Session* s, uint64_t contents);
     static QString linkedFileName(const QString& layer, const QString& contents); // nom proposé par Convertir en objet lié
     void revealLinkedFile();
@@ -275,6 +276,7 @@ public:
     // Le fichier d'échange des anciens états d'historique (scratchdisk.h). De même : seul le programme lancé normalement en a un
     void askScratchDisks(); // Ctrl+Alt au lancement, avant la récupération et les fichiers donnés
     void startScratch();
+    void firstTool(); // tant qu'aucun réglage n'a été enregistré : l'outil Déplacement, comme dans Photoshop (PhotoCraft #5355)
     class ScratchDisk* scratch() const { return scratch_; }
     CanvasWidget* currentCanvas() const;
     bool closeDocumentView(CanvasWidget* canvas); // ferme l'onglet de la vue (false si l'utilisateur annule)
@@ -311,7 +313,11 @@ public:
     // Les boîtes d'options que le format de path demande avant d'écrire (PhotoCraft format_prompts) ; faux : Annuler
     bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
     // Un fichier choisi seul suit la sélection. Une série ou un dépôt cible le cadre donné ou la page (0).
-    void placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure = nullptr);
+    // pose : la place que donne une étape d'action, autour du centre, sans boîte de transformation ; échelles en %, 0 : celle de la commande
+    struct PlacePose {
+        double width = 0, height = 0, dx = 0, dy = 0, angle = 0;
+    };
+    void placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure = nullptr, const PlacePose* pose = nullptr);
     bool queuePdfPages(Session* s, const QString& path, uint64_t artboard);
     void placeNextFile();
     bool placingFile_ = false;
@@ -374,7 +380,10 @@ protected:
     void showEvent(QShowEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
+    void dragLeaveEvent(QDragLeaveEvent*) override;
     void dropEvent(QDropEvent*) override;
+    // La place d'un onglet sous un point de la fenêtre, pour un fichier glissé ; sans barre ailleurs ou sous l'accueil
+    DocumentArea::Slot tabSlotAt(QPoint pos) const;
     // Calques glissés depuis le panneau Calques : le document sous pos (sa vue, ou son onglet) s'il n'est pas celui
     // des calques (PhotoCraft : ils y sont copiés)
     Session* layerDropTarget(QPoint pos) const;
@@ -908,6 +917,7 @@ private:
     PathStrokeChoice pathStroke_;
     ShapeSizeChoice shapeSize_; // dernière taille de « Créer un rectangle »…
     double workPathTolerance_ = 2.0;
+    double shapeTolerance_ = 2.0; // Sélection › Convertir en forme
     void pathAction(PathsPanel::Action action, bool dialog, const std::vector<int>& subs = {}, int operation = -1); // subs : composants visés (vide : tout) ; operation : celle que propose d'abord « Définir une sélection »
     std::vector<ContextItem> pathContextItems(QPointF docPos);
     void cycleDocuments(int step); // Ctrl+Tab : ordre d'ouverture

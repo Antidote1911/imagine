@@ -3469,9 +3469,13 @@ private slots:
         // Bouton du bas du panneau : sans sélection, un masque qui laisse tout voir ; Alt : qui cache tout
         run("layer.layerMask.delete");
         QToolButton* addMask = nullptr;
-        for (QToolButton* b : w.findChild<LayersPanel*>()->findChildren<QToolButton*>())
-            if (b->toolTip() == QStringLiteral("Ajouter un masque de fusion")) addMask = b;
-        QVERIFY(addMask && addMask->isEnabled());
+        const auto offered = [&] { // sur un calque masqué, il propose un masque vectoriel (PhotoCraft #2075)
+            for (QToolButton* b : w.findChild<LayersPanel*>()->findChildren<QToolButton*>())
+                if (b->toolTip() == QStringLiteral("Ajouter un masque de fusion")) addMask = b;
+            return addMask != nullptr;
+        };
+        QTRY_VERIFY(offered());
+        QVERIFY(addMask->isEnabled());
         addMask->click();
         QVERIFY(mask() && mask()->outside() == 255);
         QCOMPARE(pixel(200, 200), red);
@@ -8247,6 +8251,9 @@ private slots:
             const auto step = [&](const Op& o) { return refused(img::kActionPhotoshopStep, {img::atn::value(o)}); };
             QVERIFY(step({.kind = Op::Kind::VideoFile, .v = {0}, .text = "/tmp/a.mp4"}) && step({.kind = Op::Kind::VideoFile, .v = {1}, .text = "/tmp/a.mp4"}));
             QVERIFY(step({.kind = Op::Kind::Open, .text = img::atn::joined("/tmp/a.png", "")}));
+            for (const int flags : {0, 1}) QVERIFY(step({.kind = Op::Kind::PlaceFile, .v = {double(flags)}, .text = "/tmp/a.png"}) && step({.kind = Op::Kind::PlaceFile, .v = {double(flags)}, .text = "a.png"}));
+            for (const int action : {Op::ReplaceContents, Op::RelinkToFile, Op::ExportContents, Op::ConvertToLinked}) QVERIFY(step({.kind = Op::Kind::SmartFile, .v = {double(action)}, .text = "a.png"}));
+            QVERIFY(refused("filter.distort.displace", {"x:map={\"path\":\"/tmp/a.png\"}"}) && refused("filter.distort.displace", {"x:map={\"path\":\"a.png\"}"}));
             img::atn::BatchStep batch;
             batch.input = "/tmp/a", batch.output = "/tmp/b", batch.action = "A", batch.set = "E";
             QVERIFY(step(img::atn::batchOp(batch)));
@@ -11040,7 +11047,7 @@ private slots:
         };
         QCOMPARE(click(60, 40, {20, 30}), (img::Rect{20, 30, 60, 40}));
         QCOMPARE(click(60, 40, {180, 90}), (img::Rect{140, 60, 60, 40}));
-        QCOMPARE(click(60, 40, {180, 5}, Qt::AltModifier), (img::Rect{140, 5, 60, 40}));
+        QCOMPARE(click(60, 40, {180, 5}, Qt::AltModifier), (img::Rect{140, 0, 60, 40})); // Alt sans sélection : autour du point, puis dans l'image
         QCOMPARE(click(300, 40, {50, 90}), (img::Rect{0, 60, 200, 40}));
         w.tools().selectionSettings().style = {};
         s->deselect();

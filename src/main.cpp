@@ -216,6 +216,7 @@ int main(int argc, char** argv)
     const auto stop = qScopeGuard([] { diagnostics::stop(); });
     const auto recovered = interactive && diagnostic ? diagnostics::recover() : QStringList{};
     MainWindow window;
+    window.firstTool();
     window.show();
     const bool scratchKeys = manual && !askReset && launchkeys::ctrlAltHeld(); // lu ici : plus tôt, ce serait le raccourci du bureau qui lance le programme
     diagnostics::graphicsReady();

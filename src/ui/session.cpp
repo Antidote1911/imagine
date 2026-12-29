@@ -1127,15 +1127,22 @@ void Session::replaceColors(img::Document doc, const QString& label)
     const img::ColorMode was = doc_.color.format.mode;
     const bool mode = doc.color.format.mode != was;
     finishHistory(); // les états changent de numéro
+    const img::ChannelId alpha = view.alpha >= 0 && was == img::ColorMode::Multichannel && !inQuickMask() ? doc_.channels[static_cast<size_t>(view.alpha)].id : img::ChannelId{};
     const uint64_t from = history_.stateId(history_.index());
     colorTarget_ = kAllColors; // toutes les couches changent, quelle que soit la cible
     if (doc_.hasSelection() && !doc.hasSelection()) lastSelection_ = doc_.selection(); // Bitmap
     doc_ = std::move(doc);
     if (mode) changeChannelMode(view, was);
+    if (const int k = img::channelPlace(doc_.channels, alpha); mode && k >= 0) { // les encres parties, la couche alpha reste la cible (PhotoCraft #7002)
+        alphaTarget_ = k;
+        colorTarget_ = 0;
+    }
     editingMask_ = false;
     linkMoment_.whole = true;
     commit(label);
     if (!mode) colorTarget_ = view.color; // le même mode garde ses couches, et la couche ciblée
+    else if (was == img::ColorMode::Multichannel || doc_.color.format.mode == img::ColorMode::Multichannel)
+        keepStepView({.from = from, .before = view, .after = channelView()}); // rétabli, la cible et les yeux d'après la conversion (PhotoCraft)
     else keepView(from, view, false);
     afterRestore(before);
 }
@@ -2787,16 +2794,7 @@ bool Session::receiveLayers(const img::Document& from, const QString& name, std:
     std::optional<img::Document> undone;
     if (shifts) undone = doc_;
     // Les styles de texte que nomment les copies viennent avec elles ; ceux de ce document gardent leur définition
-    img::TextStyles styles;
-    for (const img::Layer& l : copies) {
-        if (!l.text) continue;
-        const auto bring = [&](bool paragraph, const std::string& style) {
-            if (const img::TextStyle* s = style.empty() ? nullptr : img::findTextStyle(from.textStyles, paragraph, style); s && !img::findTextStyle(styles, paragraph, style))
-                (paragraph ? styles.paragraph : styles.character).push_back(*s);
-        };
-        for (const img::CharRun& r : l.text->charRuns()) bring(false, r.style.charStyle);
-        for (const img::ParaStyle& p : l.text->paraStyles()) bring(true, p.paraStyle);
-    }
+    const img::TextStyles styles = img::usedTextStyles(from.textStyles, copies);
     const bool numbered = std::ranges::any_of(copies, [next = nextLayerName().toStdString()](const img::Layer& l) { return l.name == next; });
     int into = board >= 0 && !onBoard ? board : -1;
     // Collés avec un plan de travail actif, en haut de ce plan, sauf verrouillé ; ceux que leur place met dehors en sortent plus bas
@@ -7944,11 +7942,21 @@ bool Session::deleteAndFillSelection(QString* error)
     img::Layer& layer = *doc_.activeLayer();
     if (layer.pixelsLocked())
         return fail(tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir."));
-    const CafInput in = contentAwareInput(doc_.active(), false);
+    CafInput in = contentAwareInput(doc_.active(), false);
     img::CafRequest request;
     request.sampling = img::CafSampling::Rectangular;
     std::string why;
     std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
+    // Un calque sans aucun pixel dans la fenêtre lit l'image visible (PhotoCraft #4133)
+    const auto blank = [](const img::CafPlan& p) {
+        for (size_t i = static_cast<size_t>(p.ch) - 1; i < p.img.size(); i += static_cast<size_t>(p.ch))
+            if (p.img[i] > 0) return false;
+        return true;
+    };
+    if (plan && blank(*plan)) {
+        in = contentAwareInput(doc_.active(), true);
+        plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
+    }
     if (!plan) return fail(QString::fromStdString(why));
     std::optional<float> alpha;
     if (!img::prepareDeleteAndFill(*plan, alpha)) return fail(QString::fromStdString(img::kCafNothingToSample));
@@ -12154,8 +12162,8 @@ bool Session::addVectorMask(int kind)
     img::Layer* l = doc_.activeLayer();
     if (!l || l->vmask || l->shape) return false;
     img::VectorMask m;
-    if (kind == 1) m.inverted = true; // Tout masquer
-    if (kind == 2) {
+    if (kind == 1 || kind == 3) m.inverted = true; // Tout masquer, ou l'intérieur du tracé
+    if (kind >= 2) {
         const int target = targetPath();
         const img::Path* p = pathAt(target);
         if (!p || target == kLayerPath) return false;
@@ -12168,7 +12176,7 @@ bool Session::addVectorMask(int kind)
     editingMask_ = false;
     vectorMaskTarget_ = l->uid;
     contentsShown_ = 0;
-    if (kind == 2) doc_.activePath = kLayerPath, layerPathChosen_ = true;
+    if (kind >= 2) doc_.activePath = kLayerPath, layerPathChosen_ = true;
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());

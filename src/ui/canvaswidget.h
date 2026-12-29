@@ -264,11 +264,12 @@ public:
     // Supprime les points ou sous-tracés choisis (Suppr)
     bool deleteSelectedPathParts();
     bool deletableTargetPath() const; // Suppr retire le tracé visé
+    bool deletePathByKey(bool press); // Suppr ou Retour arrière pour l'outil de tracé ou de forme ; sans press : la prend-il ?
     // Édition › Effacer supprime le tracé de travail choisi dans le panneau Tracés, sans sélection (PhotoCraft #29600)
     bool clearsWorkPath() const;
     // Suppr avec un outil de forme en mode Tracé : la forme qu'il vient de dessiner s'en va, puis le reste du tracé de travail
     // (PhotoCraft #33236). Faux si la touche garde son effet sur le calque.
-    bool deleteDrawnPath();
+    bool deleteDrawnPath(bool press = true);
     // Opération des sous-tracés choisis (barre d'options des outils de tracé)
     void setSelectedSubpathsOp(img::PathOp op);
     // Une forme validée selon le mode de l'outil : calque de forme, tracé ou pixels (glisser ou boîte de dialogue)
@@ -1022,6 +1023,7 @@ private:
     std::vector<QLineF> smartGaps_;   // les intervalles égaux sur chaque axe
     void paintGrid(QPainter& p, const QRect& exposed);
     void paintPixelGrid(QPainter& p, const QRect& exposed);
+    const Frame* gridPicture_ = nullptr; // l'image sous la grille de pixels, le temps d'un dessin
 public:
     // Ce que montrent les repères commentés autour des distances : leurs traits, le cadre commun des calques choisis et
     // celui de ce qui est mesuré (vides : rien)
@@ -1188,6 +1190,13 @@ private:
             QString text;
         };
         std::optional<HiddenMarks> marks;
+        // Ce qu'une méthode de saisie compose (japonais, chinois, touches mortes), déjà dans le texte
+        struct Composing {
+            int at;
+            QString text;
+            std::optional<img::CharPatch> pending; // style choisi au point d'insertion, rendu si la composition est abandonnée
+        };
+        std::optional<Composing> composing;
     };
     void syncTextMarks();
     const uint64_t serial_ = [] { static uint64_t last = 0; return ++last; }();
@@ -1400,6 +1409,8 @@ private:
     static void paintPicture(QPainter& p, const Frame& picture, const QRect& exposed);
     Border border_ = Border::Shadow;
     void paintBorderLine(QPainter& p, const QRectF& document) const;
+    double rulerScreen(double v, bool top) const; // place à l'écran, le long d'une règle, d'une coordonnée du document
+    double rulerDoc(double screen, bool top) const;
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point
@@ -1840,6 +1851,7 @@ private:
     std::optional<img::MixerState> inkLoad_; // la charge du Pinceau mélangeur à l'appui : chaque encre part de la même
     void replayOnInks();
     QString inkRefusal(Tool tool, Qt::KeyboardModifiers mods, bool eraserTip) const;
+    QString replacementRefusal(const img::Layer& layer) const; // Remplacement de couleur : sa cible n'a pas de couleurs à remplacer
     // Un pas du trait, et le même sur cette couche
     template <class F>
     img::Rect eachStroke(F&& step)

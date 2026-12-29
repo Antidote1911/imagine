@@ -1,16 +1,21 @@
 #include "typefields.h"
 #include "preferences.h"
+#include "similarfonts.h"
 #include "textrender.h"
 #include "toolstate.h"
 #include "valuescrub.h"
 
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QCompleter>
 #include <QCoreApplication>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QLocale>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -272,6 +277,22 @@ FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget
         typed_ = false;
         if (const QString family = itemText(i); !stepping_ && !family.isEmpty()) noteRecent(family);
     });
+    // Sous la liste, dans son menu
+    auto* foot = new QWidget;
+    auto* row = new QHBoxLayout(foot);
+    row->setContentsMargins(6, 2, 6, 2);
+    similar_ = new QCheckBox(QCoreApplication::translate("TypeFields", "Afficher les polices similaires"));
+    similar_->setObjectName(QStringLiteral("similarFonts"));
+    similar_->setFocusPolicy(Qt::NoFocus); // le clavier reste à la liste
+    similarTo_ = new QLabel;
+    similarTo_->setObjectName(QStringLiteral("similarFontsTo"));
+    row->addWidget(similar_);
+    row->addStretch();
+    row->addWidget(similarTo_);
+    if (auto* layout = qobject_cast<QBoxLayout*>(view()->parentWidget()->layout())) layout->addWidget(foot);
+    else foot->setParent(this), foot->hide();
+    view()->viewport()->installEventFilter(this);
+    connect(similar_, &QCheckBox::toggled, this, &FamilyBox::showSimilar);
     // La recherche remplace la complétion de Qt, qui ne connaît que le début des familles
     setCompleter(nullptr);
     setInsertPolicy(QComboBox::NoInsert); // une frappe sans réponse n'est pas une famille
@@ -296,6 +317,47 @@ FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget
         search_->popup()->setCurrentIndex({}); // aucune ligne choisie d'avance
     });
     connect(search_, qOverload<const QModelIndex&>(&QCompleter::activated), this, [this](const QModelIndex& index) { pickFace(index.data(Qt::UserRole + 1).toString()); });
+}
+
+FamilyBox::~FamilyBox() { stopSearch(); }
+
+void FamilyBox::stopSearch()
+{
+    cancel_ = true;
+    if (finder_.joinable()) finder_.join();
+    cancel_ = false;
+}
+
+void FamilyBox::showSimilar(bool on)
+{
+    stopSearch();
+    similarTo_->clear();
+    if (!on) {
+        dropRecents();
+        showRecents();
+        view()->scrollToTop();
+        return;
+    }
+    const QString reference = !under_.isEmpty() ? under_ : currentIndex() >= 0 ? itemText(currentIndex()) : currentText();
+    similarTo_->setText(QCoreApplication::translate("TypeFields", "Recherche…"));
+    finder_ = std::thread([this, reference, asked = ++searches_] {
+        const QStringList found = similarfonts::nearest(reference, cancel_);
+        if (cancel_) return;
+        QMetaObject::invokeMethod(this, [this, reference, found, asked] {
+            if (asked != searches_ || !similar_->isChecked() || !view()->isVisible() || cancel_) return;
+            similarTo_->setText(found.isEmpty() ? QCoreApplication::translate("TypeFields", "Aucune police comparable") : QCoreApplication::translate("TypeFields", "Similaires à %1").arg(reference));
+            if (found.isEmpty()) return;
+            dropRecents();
+            QStringList rows = QStringList{reference} + found;
+            rows.removeIf([this](const QString& f) { return findText(f, Qt::MatchExactly | Qt::MatchCaseSensitive) < 0; });
+            showHead(rows);
+            onlyHead_ = true;
+            if (auto* list = qobject_cast<QListView*>(view()))
+                for (int i = static_cast<int>(rows.size()); i < count(); ++i) list->setRowHidden(i, true);
+            line_->hide();
+            view()->scrollToTop();
+        }, Qt::QueuedConnection);
+    });
 }
 
 void FamilyBox::noteRecent(const QString& family)
@@ -367,16 +429,37 @@ bool FamilyBox::eventFilter(QObject* o, QEvent* e)
 {
     if (o == lineEdit() && e->type() == QEvent::KeyPress)
         if (const int key = static_cast<QKeyEvent*>(e)->key(); (key == Qt::Key_Return || key == Qt::Key_Enter) && enterPicks()) return true;
+    if (o == view()->viewport() && e->type() == QEvent::MouseMove)
+        if (const QModelIndex at = view()->indexAt(static_cast<QMouseEvent*>(e)->position().toPoint()); at.isValid()) under_ = at.data().toString();
     return QFontComboBox::eventFilter(o, e);
 }
 
 void FamilyBox::showPopup()
 {
     dropRecents();
+    stopSearch();
+    under_.clear();
+    similarTo_->clear();
+    {
+        const QSignalBlocker b(similar_);
+        similar_->setChecked(false);
+    }
+    showRecents();
+    QFontComboBox::showPopup();
+    placeLine();
+}
+
+void FamilyBox::showRecents()
+{
     QSettings settings;
     const int most = std::clamp(settings.value(QStringLiteral("prefs/recentFonts"), Preferences().recentFonts).toInt(), 0, 100);
     QStringList list = settings.value(QStringLiteral("fonts/recent")).toStringList().mid(0, most);
     list.removeIf([this](const QString& f) { return findText(f, Qt::MatchExactly | Qt::MatchCaseSensitive) < 0; });
+    showHead(list);
+}
+
+void FamilyBox::showHead(const QStringList& list)
+{
     const QString shown = currentText();
     const bool listed = currentIndex() >= 0 && itemText(currentIndex()) == shown;
     if (!list.isEmpty()) {
@@ -387,8 +470,12 @@ void FamilyBox::showPopup()
         if (currentText() != shown) setEditText(shown); // une police manquante garde ses crochets
         recents_ = list;
     }
-    QFontComboBox::showPopup();
-    if (recents_.isEmpty()) return;
+    placeLine();
+}
+
+void FamilyBox::placeLine()
+{
+    if (recents_.isEmpty() || !view()->isVisible()) return;
     const QRect last = view()->visualRect(model()->index(static_cast<int>(recents_.size()) - 1, modelColumn(), rootModelIndex()));
     line_->setGeometry(6, last.bottom(), std::max(0, view()->viewport()->width() - 12), 1); // la liste l'emporte en défilant
     line_->show();
@@ -397,6 +484,7 @@ void FamilyBox::showPopup()
 
 void FamilyBox::hidePopup()
 {
+    cancel_ = true;
     QFontComboBox::hidePopup();
     QTimer::singleShot(0, this, &FamilyBox::dropRecents); // le choix du menu arrive après sa fermeture
 }
@@ -404,6 +492,9 @@ void FamilyBox::hidePopup()
 void FamilyBox::dropRecents()
 {
     line_->hide();
+    if (std::exchange(onlyHead_, false))
+        if (auto* all = qobject_cast<QListView*>(view()))
+            for (int i = 0; i < count(); ++i) all->setRowHidden(i, false);
     const QStringList list = std::exchange(recents_, {});
     if (list.isEmpty() || itemText(0) != list.first() || model()->rowCount() < list.size() * 2) return;
     // Une nouvelle liste de polices, relue entre-temps, n'a plus ces lignes

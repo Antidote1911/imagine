@@ -26,6 +26,17 @@ public:
         setFixedSize(258, 258);
         setFocusPolicy(Qt::ClickFocus);
     }
+    // La courbe grandit avec sa boîte ou, byWidth, avec la largeur du panneau, toujours carrée (PhotoCraft #8984)
+    void grow(bool byWidth)
+    {
+        setMinimumSize(258, 258);
+        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        QSizePolicy policy(QSizePolicy::Expanding, byWidth ? QSizePolicy::Preferred : QSizePolicy::Expanding);
+        policy.setHeightForWidth(byWidth);
+        setSizePolicy(policy);
+    }
+    QSize sizeHint() const override { return {258, 258}; }
+    int heightForWidth(int w) const override { return std::clamp(w, 258, 600); }
     void setPoints(const img::CurvePoints& pts)
     {
         corners_.clear();
@@ -117,12 +128,16 @@ public:
     std::function<void()> selectionChanged;
 
 protected:
-    QRectF box() const { return QRectF(1, 1, width() - 2, height() - 2); }
+    QRectF box() const
+    {
+        const int side = std::min(width(), height());
+        return QRectF((width() - side) / 2 + 1, (height() - side) / 2 + 1, side - 2, side - 2);
+    }
     QPointF toWidget(float in, float out) const { return {box().left() + in * box().width(), box().bottom() - out * box().height()}; }
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
-        p.fillRect(rect(), QColor(36, 36, 36));
+        p.fillRect(box().adjusted(-1, -1, 1, 1), QColor(36, 36, 36));
         paintHistogram(p, box().toRect(), hist_, QColor(90, 90, 90));
         p.setPen(QColor(70, 70, 70));
         for (int i = 1; i < 4; ++i) {

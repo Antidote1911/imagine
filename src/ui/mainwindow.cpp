@@ -1260,6 +1260,9 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::smartFilterOptionsRequested, this, [this](int layer, int k) {
         QTimer::singleShot(0, this, [this, layer, k] { smartFilterBlendingOptions(layer, k); });
     });
+    connect(layersPanel_, &LayersPanel::deletePressed, this, [this] {
+        if (const CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !c->isEditingText()) deleteKey();
+    });
     connect(layersPanel_, &LayersPanel::escapePressed, this, [this] {
         CanvasWidget* c = currentCanvas();
         if (!c) return;
@@ -1604,6 +1607,15 @@ void MainWindow::createDocks()
     pathsPanel_ = new PathsPanel;
     connect(pathsPanel_, &PathsPanel::enterPressed, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->putPathAway();
+    });
+    // Suppr dans Tracés : un outil de tracé supprime le tracé visé, tout autre outil le tracé de travail seul. PhotoCraft y supprime
+    // le calque, pas Imagine
+    pathsPanel_->deleteKey = [this](bool press) {
+        CanvasWidget* c = currentCanvas();
+        return c && c->deletePathByKey(press);
+    };
+    connect(channelsPanel_, &ChannelsPanel::deletePressed, this, [this] {
+        if (const CanvasWidget* c = currentCanvas(); c && !c->isTransforming() && !c->isEditingText()) deleteKey();
     });
     connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog, int operation) {
         // Contour du tracé : les composants choisis avec Sélection de tracé, s'il y en a, sinon tout le tracé (PhotoCraft e2005ee944)
@@ -2610,6 +2622,11 @@ void MainWindow::askScratchDisks()
     prefs_.scratchFolders = p.scratchFolders;
     prefs_.save();
     if (scratch_) scratch_->configure(prefs_);
+}
+
+void MainWindow::firstTool()
+{
+    if (!QSettings().contains(QStringLiteral("tools/tool"))) setTool(Tool::Move);
 }
 
 void MainWindow::startScratch()

@@ -7825,7 +7825,7 @@ private slots:
         QTest::keyClick(canvas, Qt::Key_Return);
         QCOMPARE(s->history().count(), steps + 1);
         const img::Rect wide = img::contentBounds(*s->doc().activeLayer());
-        QVERIFY(std::abs(wide.x + wide.w - 180) <= 1 && wide.y == 50 && wide.h == 80);
+        QVERIFY(std::abs(wide.x + wide.w - 180) <= 1 && std::abs(wide.y - 42) <= 1 && std::abs(wide.h - 96) <= 1);
         // L'arrière-plan verrouillé parmi les calques choisis : une seule alerte
         canvas->zoomActual();
         s->doc().layer(0).locks = img::LockAll;

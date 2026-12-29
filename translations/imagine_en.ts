@@ -239,6 +239,150 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Attribuer un profil</source>
+        <translation>Assign Profile</translation>
+    </message>
+    <message>
+        <source>Importer et lier</source>
+        <translation>Place Linked</translation>
+    </message>
+    <message>
+        <source>Importer et incorporer</source>
+        <translation>Place Embedded</translation>
+    </message>
+    <message>
+        <source>Remplacer le contenu</source>
+        <translation>Replace Contents</translation>
+    </message>
+    <message>
+        <source>Rééditer le lien au fichier</source>
+        <translation>Relink to File</translation>
+    </message>
+    <message>
+        <source>Exporter le contenu</source>
+        <translation>Export Contents</translation>
+    </message>
+    <message>
+        <source>Convertir en objet lié</source>
+        <translation>Convert to Linked</translation>
+    </message>
+    <message>
+        <source>Plan de travail d&apos;après un groupe</source>
+        <translation>Artboard from Group</translation>
+    </message>
+    <message>
+        <source>Modifier le plan de travail</source>
+        <translation>Edit Artboard</translation>
+    </message>
+    <message>
+        <source>Réduire tous les groupes</source>
+        <translation>Collapse All Groups</translation>
+    </message>
+    <message>
+        <source>Composition %1</source>
+        <translation>Comp %1</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de texte</source>
+        <translation>Edit Type Layer</translation>
+    </message>
+    <message>
+        <source>Définir le style de caractère</source>
+        <translation>Set Character Style</translation>
+    </message>
+    <message>
+        <source>Définir le style de paragraphe</source>
+        <translation>Set Paragraph Style</translation>
+    </message>
+    <message>
+        <source>%1 pt</source>
+        <translation>%1 pt</translation>
+    </message>
+    <message>
+        <source>Police : %1</source>
+        <translation>Font: %1</translation>
+    </message>
+    <message>
+        <source>Style : %1</source>
+        <translation>Style: %1</translation>
+    </message>
+    <message>
+        <source>Corps : %1</source>
+        <translation>Size: %1</translation>
+    </message>
+    <message>
+        <source>Interligne : %1</source>
+        <translation>Leading: %1</translation>
+    </message>
+    <message>
+        <source>automatique</source>
+        <translation>auto</translation>
+    </message>
+    <message>
+        <source>Approche : %1</source>
+        <translation>Tracking: %1</translation>
+    </message>
+    <message>
+        <source>Couleur : %1</source>
+        <translation>Color: %1</translation>
+    </message>
+    <message>
+        <source>Alignement : %1</source>
+        <translation>Alignment: %1</translation>
+    </message>
+    <message>
+        <source>tout justifié</source>
+        <translation>justify all</translation>
+    </message>
+    <message>
+        <source>justifié, dernière ligne à gauche</source>
+        <translation>justify last left</translation>
+    </message>
+    <message>
+        <source>justifié, dernière ligne au centre</source>
+        <translation>justify last centered</translation>
+    </message>
+    <message>
+        <source>justifié, dernière ligne à droite</source>
+        <translation>justify last right</translation>
+    </message>
+    <message>
+        <source>au centre</source>
+        <translation>center</translation>
+    </message>
+    <message>
+        <source>à droite</source>
+        <translation>right</translation>
+    </message>
+    <message>
+        <source>à gauche</source>
+        <translation>left</translation>
+    </message>
+    <message>
+        <source>Retrait à gauche : %1</source>
+        <translation>Left indent: %1</translation>
+    </message>
+    <message>
+        <source>Retrait à droite : %1</source>
+        <translation>Right indent: %1</translation>
+    </message>
+    <message>
+        <source>Retrait de première ligne : %1</source>
+        <translation>First line indent: %1</translation>
+    </message>
+    <message>
+        <source>Espace avant : %1</source>
+        <translation>Space before: %1</translation>
+    </message>
+    <message>
+        <source>Espace après : %1</source>
+        <translation>Space after: %1</translation>
+    </message>
+    <message>
+        <source>Autres réglages de texte</source>
+        <translation>Other text settings</translation>
+    </message>
+    <message>
         <source>Afficher la vidéo modifiée</source>
         <translation>Show Altered Video</translation>
     </message>
@@ -3758,6 +3902,18 @@
     <message>
         <source>la source est un groupe</source>
         <translation>the source is a group</translation>
+    </message>
+    <message>
+        <source>il ne fonctionne pas avec les couches alpha</source>
+        <translation>it does not work with alpha channels</translation>
+    </message>
+    <message>
+        <source>la cible est un calque de réglage</source>
+        <translation>the target is an adjustment layer</translation>
+    </message>
+    <message>
+        <source>les couches cibles ne couvrent pas l&apos;image composite</source>
+        <translation>the target channels do not cover the composite</translation>
     </message>
     <message>
         <source>la cible est un groupe</source>
@@ -11275,6 +11431,10 @@ or drop a file in the window.</translation>
         <translation>Add layer mask</translation>
     </message>
     <message>
+        <source>Ajouter un masque vectoriel</source>
+        <translation>Add vector mask</translation>
+    </message>
+    <message>
         <source>Créer un calque de remplissage ou de réglage</source>
         <translation>Create new fill or adjustment layer</translation>
     </message>
@@ -12226,6 +12386,10 @@ Fill: %3%</translation>
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>« %1 » est le fichier d&apos;un document ouvert, que l&apos;action ne remplace pas.</source>
+        <translation>“%1” is the file of an open document, which the action does not replace.</translation>
+    </message>
     <message>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : les transformations de l&apos;objet dynamique ne peuvent pas être réinitialisées.</source>
         <translation>The “%1” smart filter is not supported, so the smart object&apos;s transform can&apos;t be reset.</translation>
@@ -16939,6 +17103,18 @@ Do you want to continue?</translation>
         <translation>“%1” is a source file of this document: choose another folder.</translation>
     </message>
     <message>
+        <source>« %1 » est le fichier d&apos;un autre document ouvert : fermez-le ou choisissez un autre dossier.</source>
+        <translation>“%1” is the file of another open document: close it or choose another folder.</translation>
+    </message>
+    <message>
+        <source>Les métadonnées XMP d&apos;origine, mal formées, ne sont pas gardées : seuls les champs d&apos;Informations sont écrits.</source>
+        <translation>The original XMP metadata is malformed and is not kept: only the File Info fields are written.</translation>
+    </message>
+    <message>
+        <source>Les métadonnées XMP d&apos;origine sont trop longues pour un JPEG : seuls les champs d&apos;Informations sont écrits.</source>
+        <translation>The original XMP metadata is too long for a JPEG: only the File Info fields are written.</translation>
+    </message>
+    <message>
         <source>« %1 » est un fichier PostScript, qu&apos;Imagine n&apos;écrit pas. Enregistrez dans un autre fichier.</source>
         <translation>“%1” is a PostScript file, which Imagine cannot write. Save to another file.</translation>
     </message>
@@ -21077,11 +21253,11 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     </message>
     <message>
         <source>Actif et inférieurs sans réglage</source>
-        <translation>Current &amp; Below, No Adjustments</translation>
+        <translation>Current &amp; Below no Adjustments</translation>
     </message>
     <message>
         <source>Tous les calques sans réglage</source>
-        <translation>All Layers, No Adjustments</translation>
+        <translation>All Layers no Adjustments</translation>
     </message>
     <message>
         <source>Ajouter un nouveau réglage</source>
@@ -21462,8 +21638,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Make work path from selection</translation>
     </message>
     <message>
-        <source>Ajouter un masque</source>
-        <translation>Add a mask</translation>
+        <source>Ajouter un masque vectoriel</source>
+        <translation>Add vector mask</translation>
     </message>
     <message>
         <source>Créer un tracé</source>
@@ -23165,6 +23341,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Avant de cliquer, l&apos;image montre ce que l&apos;outil de peinture ou de retouche y ferait. Une grande forme attend que le pointeur s&apos;arrête.</source>
         <translation>Before you click, the image shows what the painting or retouching tool would do there. A large brush waits for the pointer to pause.</translation>
+    </message>
+    <message>
+        <source>Afficher le cadre lors du déplacement d&apos;un calque</source>
+        <translation>Show Bounding Box When Dragging a Layer</translation>
+    </message>
+    <message>
+        <source>Un calque glissé avec l&apos;outil Déplacement ne montre que son cadre jusqu&apos;au relâchement ; décochée, ses pixels suivent le pointeur.</source>
+        <translation>A layer dragged with the Move tool shows only its outline until you let go; off, its pixels follow the pointer.</translation>
     </message>
     <message>
         <source>Afficher les menus contextuels et déroulants simplifiés</source>
@@ -29099,8 +29283,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Hue range</translation>
     </message>
     <message>
-        <source>Glissez les poignées pour régler les fondus ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.</source>
-        <translation>Drag the handles to adjust falloff or the middle to move the range. Double-click to reset the bounds.</translation>
+        <source>Glissez les poignées pour régler les fondus, un fondu pour déplacer son côté ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.</source>
+        <translation>Drag the handles to adjust falloff, a falloff to move its side, or the middle to move the range. Double-click to reset the bounds.</translation>
     </message>
     <message>
         <source>Choisissez une famille de couleurs pour régler sa plage.</source>
@@ -34467,6 +34651,22 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>TypeFields</name>
+    <message>
+        <source>Afficher les polices similaires</source>
+        <translation>Show Similar Fonts</translation>
+    </message>
+    <message>
+        <source>Recherche…</source>
+        <translation>Searching…</translation>
+    </message>
+    <message>
+        <source>Aucune police comparable</source>
+        <translation>No comparable font</translation>
+    </message>
+    <message>
+        <source>Similaires à %1</source>
+        <translation>Similar to %1</translation>
+    </message>
     <message>
         <source>Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.</source>
         <translation>Invalid numeric entry. A number between %1 and %2 is required. Restored last valid value.</translation>

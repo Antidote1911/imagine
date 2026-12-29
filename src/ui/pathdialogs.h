@@ -24,7 +24,7 @@ std::optional<QString> askPathName(QWidget* parent, const QString& title, const 
 
 // Nom d'une forme personnalisée : gardé tel quel, espaces compris, coupé à 240 caractères ; vide, il est refusé et la
 // boîte reste ouverte
-std::optional<QString> askShapeName(QWidget* parent, const QString& name);
+std::optional<QString> askShapeName(QWidget* parent, const QString& name, const img::Path& path = {}); // path : montré en vignette
 
 // « Définir une sélection » : Rendu (contour progressif, lissage), Opération
 struct PathSelectionChoice {
@@ -71,8 +71,8 @@ struct PathStrokeChoice {
 };
 std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last, bool oneSubpath = false);
 
-// « Créer un tracé de travail » : Tolérance (0,5 à 10 pixels, 2 par défaut)
-std::optional<double> askWorkPathTolerance(QWidget* parent, double last);
+// « Créer un tracé de travail » : Tolérance (0,5 à 10 pixels, 2 par défaut) ; title : le titre d'une autre commande
+std::optional<double> askWorkPathTolerance(QWidget* parent, double last, const QString& title = {});
 
 // « Tracé de détourage » (Photoshop) : Tracé (Aucun, puis les tracés enregistrés), Flèche en pixels de périphérique (0 à
 // 100, une décimale ; 0 : celle de l'imprimante, PhotoCraft clipping_params). names : les tracés enregistrés ; chosen :

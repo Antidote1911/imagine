@@ -1,6 +1,7 @@
 #include "pathspanel.h"
 
 #include "actionrecorder.h"
+#include "deletekey.h"
 
 #include "icons.h"
 #include "session.h"
@@ -95,6 +96,7 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     list_ = new QListWidget;
     list_->setItemDelegate(new PathDelegate(list_));
     list_->setObjectName(QStringLiteral("pathsList"));
+    new DeleteKey(list_, [this](bool press) { return deleteKey && deleteKey(press); });
     const int size = QSettings().value(QStringLiteral("paths/thumbnailSize"), 2).toInt();
     const int side = kThumbSides[size >= 0 && size < int(kThumbSides.size()) ? size : 2];
     list_->setIconSize({side, side});
@@ -133,13 +135,14 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     stroke_ = footButton("circle", tr("Contour du tracé avec la forme"));
     selection_ = footButton("circle-dashed", tr("Récupérer le tracé comme sélection"));
     workPath_ = footButton("spline", tr("Créer un tracé de travail à partir de la sélection"));
-    mask_ = footButton("circle-dot", tr("Ajouter un masque"));
+    mask_ = footButton("circle-dot", tr("Ajouter un masque vectoriel"));
     add_ = footButton("square-plus", tr("Créer un tracé"));
     remove_ = footButton("trash-2", tr("Supprimer le tracé"));
     fill_->setObjectName(QStringLiteral("pathFill"));
     stroke_->setObjectName(QStringLiteral("pathStroke"));
     selection_->setObjectName(QStringLiteral("pathSelection"));
     workPath_->setObjectName(QStringLiteral("pathFromSelection"));
+    mask_->setObjectName(QStringLiteral("pathMask"));
     add_->setObjectName(QStringLiteral("pathNew"));
     remove_->setObjectName(QStringLiteral("pathDelete"));
     const std::pair<QToolButton*, Action> buttons[] = {{fill_, Action::Fill},         {stroke_, Action::Stroke}, {selection_, Action::Selection},
@@ -259,7 +262,10 @@ void PathsPanel::updateButtons()
     if (has && session_->chosenPath() == Session::kLayerPath && session_->doc().activeLayer()->shape) remove_->setEnabled(false);
     workPath_->setEnabled(session_ && session_->doc().hasSelection());
     add_->setEnabled(session_ != nullptr);
-    mask_->setEnabled(false); // pas encore fait : les masques vectoriels
+    // Le tracé devient le masque vectoriel du calque, comme Calque › Masque vectoriel › Tracé sélectionné
+    const img::Layer* layer = session_ ? session_->doc().activeLayer() : nullptr;
+    mask_->setEnabled(has && session_->chosenPath() != Session::kLayerPath && layer && session_->doc().selectedLayers().size() < 2 && !layer->vmask && !layer->shape &&
+                      !(layer->locks & img::LockAll));
 }
 
 // Glisser un tracé sur un bouton du bas : la commande de ce bouton pour lui (PhotoCraft #6553)
@@ -307,13 +313,16 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
             if (had) recordActive();
             return true;
         }
-        // Ctrl + clic sur la vignette : le tracé devient la sélection
+        // Ctrl + clic sur la vignette : le tracé devient la sélection ; Maj l'ajoute, Alt la soustrait, les deux gardent l'intersection
+        // (PhotoCraft #3449)
         if ((e->modifiers() & Qt::ControlModifier) && !item->icon().isNull() && e->position().x() < list_->iconSize().width() + 8) {
             const int i = indexOfRow(list_->row(item));
-            if (!session_->selectionFromPath(i, 0, true, img::Mask::Op::Replace)) return true;
+            const bool shift = e->modifiers() & Qt::ShiftModifier, alt = e->modifiers() & Qt::AltModifier;
+            const img::Mask::Op op = shift && alt ? img::Mask::Op::Intersect : shift ? img::Mask::Op::Add : alt ? img::Mask::Op::Subtract : img::Mask::Op::Replace;
+            if (!session_->selectionFromPath(i, 0, true, op)) return true;
             const int active = session_->chosenPath();
             if (i != active) recordPath(i);
-            recorder::add({.kind = recorder::Kind::PathSelection, .v = {recorder::Op::Replace, 0, 1}});
+            recorder::add({.kind = recorder::Kind::PathSelection, .v = {double(op), 0, 1}});
             if (i != active) recordActive();
             return true;
         }

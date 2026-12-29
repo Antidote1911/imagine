@@ -2218,6 +2218,52 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Minimize**, in a panel tab's menu, keeps only the tabs of the group. Click a tab to open it again.
 - A panel dragged out of an icon column and then closed leaves the column. The **Window** menu brings it back.
 - Alt-click **Filter › Last Filter** to reopen a plug-in's dialog too, with its last settings.
+- Photoshop actions play the steps that place, replace, relink or export a local file.
+- An action never replaces a RAW photo or the file of an open document with smart object contents.
+- **Free Transform**: a side handle keeps the proportions. Hold Shift to stretch one axis only.
+- **Distort and Perspective**: a corner stops before the image folds over itself.
+- **Mouse wheel**: each notch changes the zoom by 10%. With Shift, the wheel scrolls by one page.
+- **Rectangular and Elliptical Marquee**: with Shift, the square's side is the shorter side of the drag. With Fixed
+  Ratio, the box fits inside the drag.
+- **Crop**: Undo and Redo step through the crop frame without touching the document.
+- **Rulers**: they stay accurate when the view is rotated or flipped.
+- **Pixel grid**: the line adapts to the brightness of each pixel and is not drawn on transparent pixels.
+- **Type**: while you type, Cut, Copy and Select All from the menu act on the characters. Text composed with an input
+  method appears underlined in the image.
+- **Convert to Shape**: choose the path tolerance, in pixels.
+- **Paths panel**: Ctrl-click a thumbnail to load it as a selection. Add Shift to add, Alt to subtract, both to
+  intersect.
+- **Data sets**: replaced text takes the settings of the first paragraph.
+- An export to a folder does not replace the file of another open document. Close it or choose another folder.
+- A message tells you when a saved file does not keep the original XMP metadata.
+- In the **Layers** panel, Delete or Backspace deletes the chosen layer. When a smart filter row is chosen, only that
+  filter is deleted; on **Smart Filters**, all of them are.
+- An action records text settings changed outside of typing (font, size, colour, alignment, indents, list…) and applies
+  them to the type layers selected when it plays.
+- **Show Similar Fonts**, under the font list, shows only the installed fonts closest to the one you last pointed at, or
+  to the font of the text.
+- In the **Justification** box, the minimum and maximum glyph width are also used to fill lines.
+- **Duplicate Layer** to a new document brings only the text styles in use.
+- **Convert to Shape**: the chosen tolerance is recorded in the action. On the command line: `tolerance`, from 0.5 to 10
+  pixels.
+- **Tabs**: drop files on the tab bar to open them at that position.
+- **High-density displays**: the image stays sharp when the display is scaled to 125% or 200%.
+- **Masks**: on a layer that already has a mask, the "Add vector mask" button in the Layers panel uses the selected
+  path. With Alt, it hides the inside. The Paths panel has the same button.
+- **Layer Style**: opening it from the Layers panel applies the transform in progress.
+- **Mouse wheel**: scrolling a panel no longer changes the settings that pass under the pointer.
+- **Auto-Align Layers**: an alert tells you when no layers match.
+- **Ruler**: hold Alt over an end point to open the protractor; the pointer shows an angle.
+- **Custom shape**: the name dialog shows the shape.
+- **Delete and Backspace** remove the chosen row in Channels, Paths, Styles, Actions and the text styles, as they
+  already do in Swatches, Gradients, Patterns and Shapes. The layer is left alone.
+- **Metadata**: a message warns when malformed XMP metadata is not kept in a TIFF or PSD file.
+- **Hue/Saturation**: drag a falloff to move that side of the range.
+- **Curves**: enlarge the dialog to enlarge the graph.
+- **Color Balance**: double-click a slider to reset it; the wheel adjusts it, by 10 with Shift.
+- **Properties**: two buttons distribute the spacing of the selected layers.
+- **Preferences › Interface**: "Show Bounding Box When Dragging a Layer" shows only the outline until you let go.
+- **Delete and Fill Selection** also works on an empty layer, from the visible image.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

@@ -148,15 +148,32 @@ RulerTicks CanvasWidget::shownTicks(bool top) const
     const img::Document& doc = session_->doc();
     const int unit = extras_.prefs.rulerUnit;
     const double px = Preferences::unitPixels(unit, top ? doc.width() : doc.height(), doc.resolution);
-    if (top) return rulerTicks(unit, zoom_ * px);
+    if (top) return rulerTicks(unit, zoom_ * viewStretch() * px);
     const double zero = doc.rulerZero[1];
-    const double far = std::max({std::abs(zero), std::abs(doc.height() - zero), std::abs(toDoc(QPointF(0, 0)).y() - zero), std::abs(toDoc(QPointF(0, height())).y() - zero)});
+    const double far = std::max({std::abs(zero), std::abs(doc.height() - zero), std::abs(rulerDoc(0, false) - zero), std::abs(rulerDoc(height(), false) - zero)});
     return rulerTicks(unit, zoom_ * px, static_cast<int>(std::floor(std::log10(std::max(far / px, 1.)))) + 1);
+}
+
+// Les règles restent droites sur une vue tournée, à l'échelle de l'image, leur zéro là où elle montre le point zéro ; elles suivent sa
+// symétrie et le format de ses pixels (PhotoCraft #1835, #3233)
+double CanvasWidget::rulerScreen(double v, bool top) const
+{
+    const auto& zero = session_->doc().rulerZero;
+    const QPointF at = viewRotation().map(fromDoc(QPointF(zero[0], zero[1])));
+    return top ? at.x() + (v - zero[0]) * zoom_ * viewStretch() * (viewFlipped_ ? -1 : 1) : at.y() + (v - zero[1]) * zoom_;
+}
+
+double CanvasWidget::rulerDoc(double screen, bool top) const
+{
+    const auto& zero = session_->doc().rulerZero;
+    const QPointF at = viewRotation().map(fromDoc(QPointF(zero[0], zero[1])));
+    return top ? zero[0] + (screen - at.x()) / (zoom_ * viewStretch() * (viewFlipped_ ? -1 : 1)) : zero[1] + (screen - at.y()) / zoom_;
 }
 
 int CanvasWidget::rulerAt(QPointF pos) const
 {
     if (!extras_.rulers) return 0;
+    pos = viewRotation().map(pos); // elles ne tournent pas avec l'image
     const bool top = pos.y() < kRuler, left = pos.x() < kRuler;
     if (top && left) return 3;
     return top ? 1 : left ? 2 : 0;
@@ -331,7 +348,7 @@ void CanvasWidget::guideRelease(QPointF pos)
 {
     drag_ = Drag::None;
     // Ramené sur une règle, ou hors de la vue : supprimé (un nouveau repère n'est pas créé)
-    const bool out = rulerAt(pos) || !rect().contains(pos.toPoint());
+    const bool out = rulerAt(pos) || !rect().contains(viewRotation().map(pos).toPoint());
     if (guideDrag_ >= 0) {
         if (out) {
             selectedGuides_.clear();
@@ -1297,6 +1314,27 @@ void CanvasWidget::drawSmartGuide(QPainter& p, QPointF a, QPointF b, QColor colo
 
 void CanvasWidget::paintSmartGuides(QPainter& p)
 {
+    // Préférences › Interface : le cadre du calque glissé et une flèche depuis sa place, au lieu de ses pixels (PhotoCraft #484)
+    if (drag_ == Drag::MoveLayer && tools_->outlineLayerDrags && lockedDrag_ == LockedDrag::None && !moved_.isNull() && !moveShown_.empty()) {
+        const QRectF from(moveShown_.x, moveShown_.y, moveShown_.w, moveShown_.h), to = from.translated(moved_);
+        const QPointF a = fromDoc(from.center()), b = fromDoc(to.center());
+        QLineF head(b, a);
+        head.setLength(9);
+        const double angle = head.angle();
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(Qt::NoBrush);
+        for (const auto& pen : {QPen(Qt::black, 3), QPen(Qt::white, 1)}) {
+            p.setPen(pen);
+            p.drawPolygon(QPolygonF{fromDoc(to.topLeft()), fromDoc(to.topRight()), fromDoc(to.bottomRight()), fromDoc(to.bottomLeft())});
+            p.drawLine(a, b);
+            for (const double side : {-25., 25.}) {
+                head.setAngle(angle + side);
+                p.drawLine(head);
+            }
+        }
+        p.restore();
+    }
     const SmartMeasure measured = smartMeasure();
     std::vector<QLineF> measures = smartGaps_;
     measures.insert(measures.end(), measured.lines.begin(), measured.lines.end());
@@ -1381,25 +1419,49 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
     p.restore();
 }
 
+// Le trait de la grille sur un pixel (RVBA prémultiplié, 0 à 1) : blanc sur un pixel sombre, noir sur un clair, en passant de l'un à
+// l'autre entre deux clartés ; rien sur un pixel vide (PhotoCraft #1491, #2990)
+static QRgb pixelGridInk(const uint8_t* px)
+{
+    if (!px[3]) return 0;
+    const double a = px[3] / 255., shown = (0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2]) / 255 + 0.9 * (1 - a);
+    const double x = std::clamp((shown - 0.35) / 0.4, 0., 1.), light = std::round(x * x * (3 - 2 * x) * 8) / 8;
+    const double white = 0.25 * a * (1 - light), black = 0.16 * a * light;
+    const int w = static_cast<int>(std::lround(white * 255));
+    return qRgba(w, w, w, static_cast<int>(std::lround((white + black) * 255)));
+}
+
 void CanvasWidget::paintPixelGrid(QPainter& p, const QRect& exposed)
 {
-    // Grille de pixels de Photoshop : au-delà de 500 %, un trait gris clair entre les pixels
-    if (!extras_.pixelGrid || zoom_ <= 5) return;
+    // Grille de pixels de Photoshop : au-delà de 500 %, un trait entre les pixels
+    if (!extras_.pixelGrid || zoom_ <= 5 || !gridPicture_) return;
     const img::Document& doc = session_->doc();
     const QRectF area = QRectF(fromDoc(QPointF(0, 0)), fromDoc(QPointF(doc.width(), doc.height()))).intersected(QRectF(exposed));
     if (area.isEmpty()) return;
+    const QPointF a = toDoc(area.topLeft()), b = toDoc(area.bottomRight());
+    const QRect cells = QRect(QPoint(static_cast<int>(std::floor(a.x())), static_cast<int>(std::floor(a.y()))), QPoint(static_cast<int>(std::ceil(b.x())) - 1, static_cast<int>(std::ceil(b.y())) - 1)).intersected(QRect(0, 0, doc.width(), doc.height()));
+    if (cells.isEmpty()) return;
+    QImage ink(cells.size(), QImage::Format_ARGB32_Premultiplied); // un point par pixel du document
+    ink.fill(Qt::transparent);
+    for (const TileQuad& q : gridPicture_->tiles) {
+        if (!q.tile || q.tile->px.empty()) continue;
+        const QPointF at = toDoc(q.target.topLeft()); // une répétition du motif tombe hors du document
+        const QRect part = QRect(QPoint(qRound(at.x()), qRound(at.y())), q.source.size().toSize()), seen = part.intersected(cells);
+        for (int y = seen.top(); y <= seen.bottom(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(ink.scanLine(y - cells.y()));
+            const uint8_t* px = q.tile->px.data() + (static_cast<size_t>(y - part.y()) * img::kTile + static_cast<size_t>(seen.left() - part.x())) * 4;
+            for (int x = seen.left(); x <= seen.right(); ++x, px += 4) row[x - cells.x()] = pixelGridInk(px);
+        }
+    }
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    p.setPen(QPen(QColor(128, 128, 128, 90), 1));
-    const QPointF a = toDoc(area.topLeft()), b = toDoc(area.bottomRight());
-    for (int x = std::max(0, static_cast<int>(std::floor(a.x()))); x <= std::min(doc.width(), static_cast<int>(std::ceil(b.x()))); ++x) {
-        const double sx = std::round(fromDoc(QPointF(x, 0)).x()) + 0.5;
-        p.drawLine(QPointF(sx, area.top()), QPointF(sx, area.bottom()));
-    }
-    for (int y = std::max(0, static_cast<int>(std::floor(a.y()))); y <= std::min(doc.height(), static_cast<int>(std::ceil(b.y()))); ++y) {
-        const double sy = std::round(fromDoc(QPointF(0, y)).y()) + 0.5;
-        p.drawLine(QPointF(area.left(), sy), QPointF(area.right(), sy));
-    }
+    p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+    // Chaque pixel porte son bord gauche et son bord haut
+    const QRectF whole(fromDoc(cells.topLeft()), fromDoc(QPointF(cells.right() + 1, cells.bottom() + 1)));
+    for (int x = 0; x < cells.width(); ++x)
+        p.drawImage(QRectF(std::round(fromDoc(QPointF(cells.x() + x, 0)).x()), whole.top(), 1, whole.height()), ink, QRectF(x, 0, 1, cells.height()));
+    for (int y = 0; y < cells.height(); ++y)
+        p.drawImage(QRectF(whole.left(), std::round(fromDoc(QPointF(0, cells.y() + y)).y()), whole.width(), 1), ink, QRectF(0, y, cells.width(), 1));
     p.restore();
 }
 
@@ -1605,8 +1667,7 @@ void CanvasWidget::paintRulers(QPainter& p)
     p.setFont(f);
     const int unit = extras_.prefs.rulerUnit;
     for (const bool top : {true, false}) {
-        const double lo = top ? toDoc(QPointF(kRuler, 0)).x() : toDoc(QPointF(0, kRuler)).y();
-        const double hi = top ? toDoc(QPointF(width(), 0)).x() : toDoc(QPointF(0, height())).y();
+        const double a = rulerDoc(kRuler, top), b = rulerDoc(top ? width() : height(), top), lo = std::min(a, b), hi = std::max(a, b);
         const double px = Preferences::unitPixels(unit, top ? session_->doc().width() : session_->doc().height(), session_->doc().resolution);
         const auto [step, parts] = shownTicks(top);
         const double minor = step / parts;
@@ -1615,7 +1676,7 @@ void CanvasWidget::paintRulers(QPainter& p)
         for (double k = std::floor((lo - zero) / px / minor); zero + k * minor * px <= hi; ++k) {
             const double v = zero + k * minor * px;
             const bool major = std::fmod(std::abs(k), parts) < 0.5, half = std::fmod(std::abs(k), parts / 2) < 0.5;
-            const double s = top ? fromDoc(QPointF(v, 0)).x() : fromDoc(QPointF(0, v)).y();
+            const double s = rulerScreen(v, top);
             const int len = major ? kRuler : half ? 6 : 3;
             p.setPen(fg);
             if (top) p.drawLine(QPointF(std::round(s) + 0.5, kRuler - len), QPointF(std::round(s) + 0.5, kRuler));
@@ -1633,8 +1694,9 @@ void CanvasWidget::paintRulers(QPainter& p)
     // Position du pointeur sur les règles
     if (hover_) {
         p.setPen(QColor(230, 230, 230));
-        p.drawLine(QPointF(lastPos_.x(), 0), QPointF(lastPos_.x(), kRuler));
-        p.drawLine(QPointF(0, lastPos_.y()), QPointF(kRuler, lastPos_.y()));
+        const QPointF at = viewRotation().map(lastPos_);
+        p.drawLine(QPointF(at.x(), 0), QPointF(at.x(), kRuler));
+        p.drawLine(QPointF(0, at.y()), QPointF(kRuler, at.y()));
     }
     p.fillRect(QRect(0, 0, kRuler, kRuler), bg.darker(120));
     p.setPen(fg); // un « + » marque le point zéro que l'on tire de là

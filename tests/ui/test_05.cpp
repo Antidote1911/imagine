@@ -8051,7 +8051,24 @@ private slots:
         emit s->selectionChanged();
         QTRY_VERIFY(convert->isEnabled());
         const int layers = s->doc().layerCount();
-        convert->trigger();
+        // La boîte demande la tolérance (PhotoCraft #214) ; Annuler ne fait rien
+        const auto answer = [&](bool accept) {
+            QTimer watch;
+            bool seen = false;
+            QObject::connect(&watch, &QTimer::timeout, &watch, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                auto* tolerance = d ? d->findChild<QDoubleSpinBox*>(QStringLiteral("pathTolerance")) : nullptr;
+                if (!tolerance) return;
+                seen = d->windowTitle() == QLatin1String("Convertir en forme") && tolerance->value() == 2;
+                accept ? d->accept() : d->reject();
+            });
+            watch.start(20);
+            convert->trigger();
+            return seen;
+        };
+        QVERIFY(answer(false));
+        QCOMPARE(s->doc().layerCount(), layers);
+        QVERIFY(answer(true));
         QCOMPARE(s->doc().layerCount(), layers + 1);
         const img::Layer& l = *s->doc().activeLayer();
         QVERIFY(l.shape && l.vmask);
@@ -8543,7 +8560,7 @@ private slots:
                 QVERIFY(got.width() > 1 && got.height() > 1 && image.contains(got));
                 QVERIFY(std::abs(got.width() - got.height() * rw / rh) <= std::max(rw / rh, 1.));
             }
-        QCOMPARE(CanvasWidget::ratioRectInside({100, 100}, {150, 120}, 2, 1, image), QRect(100, 100, 50, 25)); // loin du bord : comme avant
+        QCOMPARE(CanvasWidget::ratioRectInside({100, 100}, {150, 120}, 2, 1, image), QRect(100, 100, 40, 20)); // loin du bord : ce qui tient dans le tracé (#18142)
     }
 
     // Lot 86 : la touche Suppr sur un masque, l'aplatissement et le rognage (PhotoCraft #28363, #26687)

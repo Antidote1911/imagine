@@ -9,6 +9,7 @@
 
 #include <QPointer>
 #include <QWidget>
+#include <functional>
 
 class QListWidget;
 class QToolButton;
@@ -27,6 +28,8 @@ public:
 
     void fillPanelMenu(QMenu& menu); // lignes du menu du panneau
     void fillRowMenu(QMenu& menu);   // clic droit : celles du panneau, puis les deux lignes de la symétrie
+
+    std::function<bool(bool press)> deleteKey; // Suppr dans la liste : l'outil de tracé la prend-il ? press : elle agit
 
 signals:
     // Commande demandée par un bouton ou par le menu du panneau ; dialog : avec sa boîte de dialogue (Alt)

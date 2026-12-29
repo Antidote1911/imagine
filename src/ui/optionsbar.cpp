@@ -651,6 +651,12 @@ protected:
             e->accept();
             return true;
         }
+        // Un cran sur les styles de la Déformation remplacerait par un modèle une déformation faite à la main (PhotoCraft #15011)
+        if (auto* list = qobject_cast<QComboBox*>(o); list && list->objectName() == QLatin1String("warpStyle") && bar_->isAncestorOf(list)) {
+            if (e->type() == QEvent::Enter) return false;
+            e->accept();
+            return true;
+        }
         auto* field = qobject_cast<QAbstractSpinBox*>(o);
         if (!field) field = qobject_cast<QAbstractSpinBox*>(o->parent());
         if (!field || !bar_->isAncestorOf(field)) return false;

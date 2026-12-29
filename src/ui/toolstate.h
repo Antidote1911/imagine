@@ -46,6 +46,10 @@
 
 #include <vector>
 
+namespace img::atn {
+struct TextOptions;
+}
+
 enum class Tool {
     Move, Artboard,
     RectMarquee, EllipseMarquee, SingleRowMarquee, SingleColumnMarquee,
@@ -743,6 +747,7 @@ struct ToolState {
     bool transformRelative = false;
     bool flickPanning = true;     // Préférences › Outils : l'élan de la Main
     bool overscroll = false;      // Préférences › Outils › « Défilement au-delà des bords » : une image entière se déplace aussi
+    bool outlineLayerDrags = false; // Préférences › Interface : un calque glissé ne montre que son cadre
     bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
     bool bundleNudges = true;
@@ -948,6 +953,8 @@ struct ToolState {
     void setTextColor(const QColor& c);
     img::CharPatch textChange() const; // ce que l'utilisateur a choisi depuis showText
     void applyTextChange(img::TextContent& t, size_t from, size_t to, std::optional<Range> paragraphs = std::nullopt) const;
+    img::atn::TextOptions chosenTextOptions() const; // tout ce que l'utilisateur a choisi, tailles montrées
+    static void applyTextOptions(img::TextContent& t, size_t from, size_t to, const img::atn::TextOptions& o, std::optional<Range> paragraphs = std::nullopt);
     void keepTextChange(uint32_t fields = ~0u); // ces réglages choisis deviennent aussi ceux de l'outil
     // Préférences › Texte (valeurs de départ de PhotoCraft)
     struct TextPrefs {

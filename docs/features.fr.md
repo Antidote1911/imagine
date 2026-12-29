@@ -2406,6 +2406,56 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   rouvrir.
 - Un panneau sorti d'une colonne d'icônes puis fermé quitte la colonne. Le menu **Fenêtre** l'y ramène.
 - Alt + clic sur **Filtre › Dernier filtre** rouvre aussi la boîte d'un module externe, sur ses derniers réglages.
+- Les actions Photoshop jouent les étapes qui importent, remplacent, relient ou exportent un fichier local.
+- Une action ne remplace jamais une photo RAW ni le fichier d'un document ouvert par le contenu d'un objet dynamique.
+- **Transformation manuelle** : une poignée de côté garde les proportions. Maintenez Maj pour étirer un seul axe.
+- **Torsion et Perspective** : un coin s'arrête avant que l'image se replie sur elle-même.
+- **Molette** : chaque cran change le zoom de 10 %. Avec Maj, la molette fait défiler d'une page.
+- **Rectangle et Ellipse de sélection** : avec Maj, le côté du carré est le plus petit côté du tracé. En Proportions
+  fixes, le cadre tient dans le tracé.
+- **Recadrage** : Annuler et Rétablir reprennent les étapes du cadre, sans toucher au document.
+- **Règles** : elles restent justes quand l'affichage est tourné ou en miroir.
+- **Grille de pixels** : le trait s'adapte à la clarté de chaque pixel et ne se dessine pas sur les pixels transparents.
+- **Texte** : pendant la saisie, Couper, Copier et Tout sélectionner du menu portent sur les caractères. Le texte
+  composé avec une méthode de saisie s'affiche souligné dans l'image.
+- **Convertir en forme** : choisissez la tolérance du tracé, en pixels.
+- **Panneau Tracés** : Ctrl + clic sur une vignette charge la sélection. Ajoutez Maj pour l'additionner, Alt pour la
+  soustraire, les deux pour garder l'intersection.
+- **Jeux de données** : le texte remplacé prend les réglages du premier paragraphe.
+- Une exportation vers un dossier ne remplace pas le fichier d'un autre document ouvert. Fermez-le ou choisissez un
+  autre dossier.
+- Un message prévient quand un fichier enregistré ne garde pas les métadonnées XMP d'origine.
+- Dans le panneau **Calques**, Suppr ou Retour arrière supprime le calque choisi. Si une ligne de filtre dynamique est
+  choisie, seul ce filtre est supprimé ; sur **Filtres dynamiques**, ils le sont tous.
+- Une action enregistre les réglages de texte faits sans saisie en cours (police, corps, couleur, alignement, retraits,
+  liste…) et les applique aux calques de texte sélectionnés à la lecture.
+- **Afficher les polices similaires**, sous la liste des polices, ne montre que les polices installées les plus proches
+  de celle que vous venez de survoler, ou de celle du texte.
+- Dans la boîte **Justification**, le minimum et le maximum de la largeur des glyphes servent aussi à remplir les
+  lignes.
+- **Dupliquer le calque** vers un nouveau document n'emporte que les styles de texte utilisés.
+- **Convertir en forme** : la tolérance choisie s'enregistre dans l'action. En ligne de commande : `tolerance`, de 0,5 à
+  10 pixels.
+- **Onglets** : déposez des fichiers sur la barre d'onglets pour les ouvrir à cette place.
+- **Écrans à haute densité** : l'image reste nette quand l'affichage est agrandi à 125 ou 200 %.
+- **Masques** : sur un calque déjà masqué, le bouton « Ajouter un masque vectoriel » du panneau Calques emploie le tracé
+  choisi. Avec Alt, il masque l'intérieur. Le même bouton est dans le panneau Tracés.
+- **Style de calque** : l'ouvrir depuis le panneau Calques valide la transformation en cours.
+- **Molette** : faire défiler un panneau ne modifie plus les réglages qui passent sous le pointeur.
+- **Alignement automatique** : une alerte prévient quand aucun calque ne correspond.
+- **Règle** : maintenez Alt sur une extrémité pour ouvrir le rapporteur ; le pointeur montre un angle.
+- **Forme personnalisée** : la boîte de nom montre la forme.
+- **Suppr et Retour arrière** suppriment la ligne choisie dans Couches, Tracés, Styles, Actions et les styles de texte,
+  comme déjà dans Nuancier, Dégradés, Motifs et Formes. Le calque n'est pas touché.
+- **Métadonnées** : un message prévient quand des métadonnées XMP mal formées ne sont pas gardées en TIFF ou en PSD.
+- **Teinte/Saturation** : tirez un fondu pour déplacer ce côté de la plage.
+- **Courbes** : agrandissez la boîte pour agrandir le tracé.
+- **Balance des couleurs** : double-cliquez sur un curseur pour le remettre à zéro ; la molette le règle, par 10 avec
+  Maj.
+- **Propriétés** : deux boutons répartissent l'espacement des calques choisis.
+- **Préférences › Interface** : « Afficher le cadre lors du déplacement d'un calque » ne montre que le cadre jusqu'au
+  relâchement.
+- **Supprimer et remplir la sélection** fonctionne aussi sur un calque vide, à partir de l'image visible.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

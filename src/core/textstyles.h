@@ -8,12 +8,14 @@
 
 #include "textlayer.h"
 
+#include <span>
 #include <string>
 #include <vector>
 
 namespace img {
 
 class Document;
+struct Layer;
 
 struct TextStyle {
     std::string name;
@@ -77,6 +79,8 @@ std::string duplicateTextStyle(Document& doc, bool paragraph, const std::string&
 // manque dans own, et leur ajout à to. Un style de même nom reste comme il est
 TextStyles missingTextStyles(const TextStyles& own, const TextStyles& from);
 void addMissingTextStyles(TextStyles& to, const TextStyles& from);
+// Les styles que nomment les textes de ces calques, dans l'ordre de styles, avec le style de paragraphe de base (PhotoCraft #10500)
+TextStyles usedTextStyles(const TextStyles& styles, std::span<const Layer> layers);
 
 std::vector<uint8_t> encodeTextStyles(const TextStyles& styles);
 std::optional<TextStyles> decodeTextStyles(const uint8_t* data, size_t size);

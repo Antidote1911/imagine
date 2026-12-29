@@ -30,6 +30,8 @@ img::PdfImportResult readPages(const QByteArray& bytes, const img::PdfImportOpti
 // Tout autre fichier : une image à plat ou un raw, avec Fichier › Informations
 bool readImage(const QString& path, const QString& format, img::Document& doc, QString& error, QStringList& notes, bool asStored = false, bool svgPage = true); // svgPage : voir imageio::read
 
+QString lostXmp(const img::Document& doc); // le paquet d'origine, mal formé, remplacé par un neuf : à dire ; vide sinon
+
 // L'image aplatie de doc (imageio::write), avec le paquet XMP de source en JPEG et en PNG ; vide en cas d'échec
 QByteArray encodeImage(const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source, QString& error,
                        QStringList* notes = nullptr);
@@ -43,7 +45,9 @@ bool saveImage(const QString& path, const img::Document& doc, const QString& suf
 bool writeBytes(const QString& path, const QByteArray& bytes, QString& error);
 
 // Pourquoi une exportation qui n'a pas demandé avant de remplacer path le laisse : une photo RAW, le fichier du document s, celui
-// d'un objet lié ou d'un métrage ; vide : elle peut l'écrire. s nul : photo RAW seulement
+// d'un objet lié ou d'un métrage, celui d'un autre document ouvert ; vide : elle peut l'écrire. s nul : photo RAW seulement
 QString keptOriginal(const Session* s, const QString& path);
+// De même pour le seul fichier d'un document ouvert, sauf s
+QString keptOpen(const Session* s, const QString& path);
 
 } // namespace documentio

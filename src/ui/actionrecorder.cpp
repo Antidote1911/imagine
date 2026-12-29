@@ -71,6 +71,11 @@ void instead(const std::vector<Op>& ops)
     else target->replaceCommand(step(ops));
 }
 
+void drop()
+{
+    if (target) target->dropCommand();
+}
+
 void insteadCommand(const char* id, std::vector<std::string> values)
 {
     if (!target) return;
@@ -288,9 +293,26 @@ QString label(const Op& op)
     case Kind::VideoFile: return op.v[0] != 0 ? ActionsPanel::tr("Remplacer le métrage") : ActionsPanel::tr("Nouveau calque vidéo d'après un fichier");
     case Kind::TextList:
         return op.v[0] == 0 ? ActionsPanel::tr("Retirer la liste") : img::TextContent::bulleted(static_cast<img::TextContent::List>(static_cast<int>(op.v[0]))) ? ActionsPanel::tr("Liste à puces") : ActionsPanel::tr("Liste numérotée");
+    case Kind::TextOptions: {
+        const auto o = img::atn::textOptions(op);
+        const bool characters = o && !o->chars.empty(), paragraphs = o && (o->paras.fields || o->list);
+        return characters == paragraphs || o->antialias ? ActionsPanel::tr("Modifier le calque de texte") : characters ? ActionsPanel::tr("Définir le style de caractère") : ActionsPanel::tr("Définir le style de paragraphe");
+    }
     case Kind::LinkState: return op.v[0] != 0 ? ActionsPanel::tr("Lier les calques") : ActionsPanel::tr("Délier les calques");
     case Kind::StampVisible: return ActionsPanel::tr("Tampon des calques visibles");
     case Kind::StampDown: return ActionsPanel::tr("Estampiller les calques");
+    case Kind::AssignProfile: return ActionsPanel::tr("Attribuer un profil");
+    case Kind::PlaceFile: return static_cast<int>(op.v[0]) & 1 ? ActionsPanel::tr("Importer et lier") : ActionsPanel::tr("Importer et incorporer");
+    case Kind::SmartFile:
+        switch (static_cast<int>(op.v[0])) {
+        case Op::ReplaceContents: return ActionsPanel::tr("Remplacer le contenu");
+        case Op::RelinkToFile: return ActionsPanel::tr("Rééditer le lien au fichier");
+        case Op::ExportContents: return ActionsPanel::tr("Exporter le contenu");
+        default: return ActionsPanel::tr("Convertir en objet lié");
+        }
+    case Kind::BoardFromGroup: return ActionsPanel::tr("Plan de travail d'après un groupe");
+    case Kind::BoardBackground: return ActionsPanel::tr("Modifier le plan de travail");
+    case Kind::CollapseGroups: return ActionsPanel::tr("Réduire tous les groupes");
     case Kind::MergeSpot: return ActionsPanel::tr("Fusionner la couche de ton direct");
     case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");
     case Kind::NewPath: return ActionsPanel::tr("Nouveau tracé");
@@ -304,7 +326,7 @@ QString label(const Op& op)
     case Kind::StrokePath: return ActionsPanel::tr("Contour du tracé");
     case Kind::SetPath: return ActionsPanel::tr("Définir le tracé de travail");
     case Kind::Snapshot: return ActionsPanel::tr("Nouvel instantané");
-    case Kind::ApplyComp: return op.text.empty() ? ActionsPanel::tr("Rétablir le dernier état du document") : ActionsPanel::tr("Appliquer la composition de calques");
+    case Kind::ApplyComp: return op.text.empty() && op.v[0] == 0 ? ActionsPanel::tr("Rétablir le dernier état du document") : ActionsPanel::tr("Appliquer la composition de calques");
     case Kind::SelectSnapshot: return ActionsPanel::tr("Sélectionner l'instantané");
     case Kind::DeleteSnapshot: return ActionsPanel::tr("Supprimer l'instantané");
     case Kind::DeleteState: return ActionsPanel::tr("Supprimer l'état");
@@ -388,10 +410,15 @@ QStringList details(const Op& op)
     case Kind::Snapshot:
     case Kind::SelectSnapshot:
     case Kind::DeleteSnapshot:
-    case Kind::ApplyComp:
     case Kind::VideoFile:
+    case Kind::PlaceFile:
+    case Kind::SmartFile:
     case Kind::DeleteLayer:
         if (!op.text.empty()) out << named();
+        break;
+    case Kind::ApplyComp:
+        if (op.v[0] == 1 || op.v[0] == 2) out << ActionsPanel::tr("Composition %1").arg(op.v[1]);
+        else if (op.v[0] == 0 && !op.text.empty()) out << named();
         break;
     case Kind::DuplicateLayer: {
         const auto [names, document] = op.v[0] >= 2 ? img::atn::parted(op.text) : std::pair{op.text, std::string()};
@@ -400,6 +427,43 @@ QStringList details(const Op& op)
         if (op.v[0] == 2) out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(document));
         if (op.v[0] == 3) out << ActionsPanel::tr("Dans : %1").arg(document.empty() ? ActionsPanel::tr("Nouveau document") : QString::fromStdString(document));
         if (!board.empty()) out << ActionsPanel::tr("Dans le plan de travail : %1").arg(QString::fromStdString(board));
+        break;
+    }
+    case Kind::TextOptions: {
+        const auto o = img::atn::textOptions(op);
+        if (!o) break;
+        using C = img::CharPatch;
+        using P = img::ParaPatch;
+        const img::CharStyle& c = o->chars.value;
+        const img::ParaStyle& p = o->paras.value;
+        const auto points = [](double v) { return ActionsPanel::tr("%1 pt").arg(QLocale().toString(v, 'g', 6)); };
+        const uint32_t f = o->chars.fields, g = o->paras.fields;
+        if (f & C::Family) out << ActionsPanel::tr("Police : %1").arg(QString::fromStdString(c.family));
+        if (f & C::FontStyle) out << ActionsPanel::tr("Style : %1").arg(QString::fromStdString(c.style));
+        if (f & C::Size) out << ActionsPanel::tr("Corps : %1").arg(points(c.size));
+        if (f & C::Leading) out << ActionsPanel::tr("Interligne : %1").arg(c.leading > 0 ? points(c.leading) : ActionsPanel::tr("automatique"));
+        if (f & C::Tracking) out << ActionsPanel::tr("Approche : %1").arg(c.tracking);
+        if (f & C::Color) out << ActionsPanel::tr("Couleur : %1").arg(QColor::fromRgbF(std::clamp(c.color[0], 0.0f, 1.0f), std::clamp(c.color[1], 0.0f, 1.0f), std::clamp(c.color[2], 0.0f, 1.0f)).name());
+        if (g & P::Alignment) {
+            using J = img::ParaStyle::Justify;
+            using A = img::ParaStyle::Align;
+            out << ActionsPanel::tr("Alignement : %1").arg(p.justify == J::All          ? ActionsPanel::tr("tout justifié")
+                                                           : p.justify == J::LastLeft   ? ActionsPanel::tr("justifié, dernière ligne à gauche")
+                                                           : p.justify == J::LastCenter ? ActionsPanel::tr("justifié, dernière ligne au centre")
+                                                           : p.justify == J::LastRight  ? ActionsPanel::tr("justifié, dernière ligne à droite")
+                                                           : p.align == A::Center       ? ActionsPanel::tr("au centre")
+                                                           : p.align == A::Right        ? ActionsPanel::tr("à droite")
+                                                                                        : ActionsPanel::tr("à gauche"));
+        }
+        if (g & P::IndentLeft) out << ActionsPanel::tr("Retrait à gauche : %1").arg(points(p.indentLeft));
+        if (g & P::IndentRight) out << ActionsPanel::tr("Retrait à droite : %1").arg(points(p.indentRight));
+        if (g & P::IndentFirst) out << ActionsPanel::tr("Retrait de première ligne : %1").arg(points(p.indentFirst));
+        if (g & P::SpaceBefore) out << ActionsPanel::tr("Espace avant : %1").arg(points(p.spaceBefore));
+        if (g & P::SpaceAfter) out << ActionsPanel::tr("Espace après : %1").arg(points(p.spaceAfter));
+        if (o->list) out << label({.kind = Kind::TextList, .v = {double(*o->list)}});
+        img::CharPatch rest = o->chars;
+        rest.fields &= ~(C::Family | C::FontStyle | C::Size | C::Leading | C::Tracking | C::Color);
+        if (!rest.empty() || o->antialias || (g & ~(P::Alignment | P::IndentLeft | P::IndentRight | P::IndentFirst | P::SpaceBefore | P::SpaceAfter))) out << ActionsPanel::tr("Autres réglages de texte");
         break;
     }
     case Kind::SelectChannel:

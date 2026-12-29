@@ -65,12 +65,12 @@ struct ToolDef {
     const char* object;
 };
 const ToolDef kTools[] = {
-    {Tool::Quick, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection rapide"), "scan", 'W', "selectMaskQuick"},
+    {Tool::Quick, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection rapide"), "quick-selection", 'W', "selectMaskQuick"},
     {Tool::RefineEdge, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau Améliorer le contour"), "sparkles", 'R', "selectMaskRefineEdge"},
     {Tool::Brush, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau"), "brush", 'B', "selectMaskBrush"},
     {Tool::Object, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection d'objet"), "square-dashed-mouse-pointer", 'W', "selectMaskObject"},
     {Tool::Lasso, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Lasso"), "lasso", 'L', "selectMaskLasso"},
-    {Tool::PolygonalLasso, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Lasso polygonal"), "pentagon", 'L', "selectMaskPolygonalLasso"},
+    {Tool::PolygonalLasso, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Lasso polygonal"), "lasso-polygon", 'L', "selectMaskPolygonalLasso"},
     {Tool::Hand, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Main"), "hand", 'H', "selectMaskHand"},
     {Tool::Zoom, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Zoom"), "zoom-in", 'Z', "selectMaskZoom"},
 };

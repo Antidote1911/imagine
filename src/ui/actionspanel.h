@@ -102,6 +102,7 @@ public:
     void recordValues(std::vector<std::string> values, std::vector<std::string> details);
     // … et les retrouve à la lecture de cette étape (rien hors lecture)
     std::optional<std::vector<std::string>> takeStepValues();
+    bool stepValuesTaken() const { return valuesTaken_; } // la commande de l'étape les a lus sans ouvrir de boîte
     // Les réglages d'un évènement de Photoshop (valeurs « x:… », core/psd/atn.h) : à l'enregistrement, ils remplacent les
     // champs relevés dans la boîte de la commande ; à la lecture d'une étape dont la boîte s'ouvre, la boîte les montre
     void recordSettings(std::vector<std::string> values);
@@ -202,7 +203,7 @@ private:
     QString stepRefusal_;
     QPointer<QDialog> watchedDialog_;
     // Lecture d'une étape : réglages à poser sur la première boîte ouverte
-    bool applyPending_ = false, applyInteractive_ = false;
+    bool applyPending_ = false, applyInteractive_ = false, valuesTaken_ = false;
     std::vector<std::string> applyValues_;
     // Insérer une commande de menu… : la boîte attend une commande
     QPointer<QDialog> insertDialog_;

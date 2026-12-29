@@ -1,6 +1,7 @@
 #include "actionspanel.h"
 #include "adjustdialogs.h"
 #include "core/smartadjustment.h"
+#include "deletekey.h"
 #include "filterdialogs.h"
 #include "icons.h"
 #include "recordedstate.h"
@@ -405,6 +406,11 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
     connect(newSet_, &QToolButton::clicked, this, &ActionsPanel::newSet);
     connect(newAction_, &QToolButton::clicked, this, &ActionsPanel::newAction);
     connect(delete_, &QToolButton::clicked, this, &ActionsPanel::deleteSelected);
+    // Suppr et Retour arrière : l'action ou l'étape choisie, jamais un ensemble entier (PhotoCraft)
+    new DeleteKey(tree_, [this](bool press) {
+        if (press && selected().action >= 0) deleteSelected();
+        return selected().set >= 0 || press;
+    });
     layout->addWidget(bottom_);
 
     QSettings st;
@@ -945,6 +951,15 @@ static bool mergeStep(img::ActionStep& last, const img::ActionStep& step, record
     // Les réglages d'un masque dynamique aussi
     const auto dynamic = [](const img::atn::Op& o) { return o.kind == recorder::Kind::MaskEdit && o.v[0] == recorder::Op::MaskDynamic; };
     if (dynamic(a[0]) != dynamic(b[0])) return false;
+    // Des réglages de texte : les mêmes, avec d'autres valeurs
+    if (b[0].kind == recorder::Kind::TextOptions) {
+        const auto x = img::atn::textOptions(a[0]), y = img::atn::textOptions(b[0]);
+        if (merge != recorder::Merge::Replace || !x || !y || !x->list != !y->list || !x->antialias != !y->antialias) return false;
+        const auto same = [](const img::CharPatch& p, const img::CharPatch& q) { return p.fields == q.fields && p.styles == q.styles && p.openType == q.openType && p.stylisticSets == q.stylisticSets && p.axes == q.axes && p.everyAxis == q.everyAxis; };
+        if (!same(x->chars, y->chars) || x->paras.fields != y->paras.fields) return false;
+        last = step;
+        return true;
+    }
     if (was && now ? was->kind != now->kind : !dynamic(b[0]) && a[0].text != b[0].text) return false;
     img::atn::Op op = b[0];
     if (merge == recorder::Merge::Replace) {
@@ -1273,6 +1288,7 @@ int ActionsPanel::playStep(const img::ActionStep& s)
         } else if (runRecorded) ran = runRecorded(s);
         if (!ran) {
             applyPending_ = s.hasDialog || s.dialog;
+            valuesTaken_ = false;
             applyValues_ = stepValues ? stepValues(s) : s.values;
             applyInteractive_ = s.dialog;
             // La boîte d'un réglage part du réglage de l'étape : ses champs n'en disent pas toujours tout
@@ -1384,6 +1400,7 @@ std::optional<std::vector<std::string>> ActionsPanel::takeStepValues()
 {
     if (!applyPending_) return std::nullopt;
     applyPending_ = false;
+    valuesTaken_ = true;
     return applyValues_;
 }
 

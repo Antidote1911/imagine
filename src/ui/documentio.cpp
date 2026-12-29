@@ -1,6 +1,7 @@
 #include "documentio.h"
 
 #include "affinityfile.h"
+#include "canvaswidget.h"
 #include "core/exif.h"
 #include "core/fileformat.h"
 #include "core/pdfimport.h"
@@ -22,7 +23,7 @@
 #include "rawopen.h"
 #include "session.h"
 
-#include <QCoreApplication>
+#include <QApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
@@ -199,6 +200,12 @@ bool readImage(const QString& path, const QString& format, img::Document& doc, Q
     return true;
 }
 
+QString lostXmp(const img::Document& doc)
+{
+    if (!img::xmpReplaced(doc)) return {};
+    return QCoreApplication::translate("MainWindow", "Les métadonnées XMP d'origine, mal formées, ne sont pas gardées : seuls les champs d'Informations sont écrits.");
+}
+
 static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const QString& suffix, const imageio::WriteOptions& options, const img::Document& source,
                      QString& error, QStringList* notes)
 {
@@ -216,6 +223,13 @@ static bool encodeTo(const img::FileSink& sink, const img::Document& doc, const 
         std::erase_if(fields.photo, [](const img::ExifField& f) { return f.tag == 37500; });
         const std::vector<uint8_t> less = img::exifBlock(fields);
         with.exif = static_cast<qsizetype>(less.size()) > kSegment ? QByteArray() : QByteArray(reinterpret_cast<const char*>(less.data()), static_cast<qsizetype>(less.size()));
+    }
+    // Le paquet XMP d'origine que le fichier n'aura pas : à dire, plutôt que de le perdre en silence
+    if (notes) {
+        if (const QString lost = lostXmp(source); !lost.isEmpty())
+            *notes << lost;
+        else if (jpeg && !jpegKeepsXmp(source))
+            *notes << QCoreApplication::translate("MainWindow", "Les métadonnées XMP d'origine sont trop longues pour un JPEG : seuls les champs d'Informations sont écrits.");
     }
     if (!jpeg && suffix != QLatin1String("png")) return imageio::writeTo(sink, doc, suffix, with, error, notes);
     filebands::HeadEditor head(sink, jpeg ? 64 : 33, [&](const QByteArray& start) {
@@ -270,6 +284,16 @@ QString keptOriginal(const Session* s, const QString& path)
     for (const img::Layer& l : s->doc().layers())
         if ((l.smart && source(l.smart->linkedPath)) || (l.video && source(l.video->path)))
             return QCoreApplication::translate("MainWindow", "« %1 » est un fichier source de ce document : choisissez un autre dossier.").arg(name);
+    return keptOpen(s, path);
+}
+
+QString keptOpen(const Session* s, const QString& path)
+{
+    const QFileInfo file(path);
+    if (!file.exists()) return {};
+    for (const QWidget* w : QApplication::allWidgets()) // sans parent, une vue fermée qui attend sa suppression
+        if (const auto* c = qobject_cast<const CanvasWidget*>(w); c && c->parentWidget() && c->session() && c->session() != s && !c->session()->path().isEmpty() && file == QFileInfo(c->session()->path()))
+            return QCoreApplication::translate("MainWindow", "« %1 » est le fichier d'un autre document ouvert : fermez-le ou choisissez un autre dossier.").arg(file.fileName());
     return {};
 }
 

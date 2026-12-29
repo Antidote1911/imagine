@@ -1244,7 +1244,7 @@ public:
     {
         index_ = index;
         dragging_ = false;
-        setToolTip(index ? QObject::tr("Glissez les poignées pour régler les fondus ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.")
+        setToolTip(index ? QObject::tr("Glissez les poignées pour régler les fondus, un fondu pour déplacer son côté ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.")
                          : QObject::tr("Choisissez une famille de couleurs pour régler sa plage."));
         update();
     }
@@ -1295,14 +1295,14 @@ protected:
         start_ = e->position().x();
         original_ = current();
         dragging_ = true;
-        setCursor(handle_ >= 0 ? Qt::SizeHorCursor : Qt::ClosedHandCursor);
+        setCursor(handle_ >= 0 && handle_ < 4 ? Qt::SizeHorCursor : Qt::ClosedHandCursor);
     }
 
     void mouseMoveEvent(QMouseEvent* e) override
     {
         if (!dragging_) {
             const int h = hit(e->position());
-            setCursor(h >= 0 ? Qt::SizeHorCursor : h == -1 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+            setCursor(h == -2 ? Qt::ArrowCursor : h >= 0 && h < 4 ? Qt::SizeHorCursor : Qt::OpenHandCursor);
             return;
         }
         auto next = original_;
@@ -1357,7 +1357,12 @@ private:
             }
         }
         if (nearest >= 0) return nearest;
-        return current().weight(360 * at.x() / width() - 180) > 0 ? -1 : -2;
+        // Entre les poignées : la pleine prise emmène les quatre, un fondu ses deux
+        const float angle = float(360 * at.x() / width() - 180), weight = current().weight(angle);
+        if (weight <= 0 || weight >= 1) return weight > 0 ? -1 : -2;
+        const double turn = (angle - current().bounds[0]) / 360, past = (turn - std::floor(turn)) * 360;
+        const double fade = std::fmod(double(current().bounds[1]) - current().bounds[0] + 360, 360);
+        return past <= fade ? 4 : 5;
     }
     std::shared_ptr<Adjustment> state_;
     int index_ = 0, handle_ = -1;
@@ -1376,6 +1381,40 @@ void remember(const QString& key, const QVariant& value)
 {
     QSettings().setValue(QStringLiteral("adjust/") + key, value);
 }
+
+// Un curseur de Balance des couleurs : un double-clic le remet à zéro ; la molette le bouge de 1 par cran, 10 avec Maj, dans la
+// boîte, et fait défiler le panneau Propriétés (PhotoCraft #1256)
+class BalanceSlider final : public QObject {
+public:
+    BalanceSlider(QSlider* slider, bool embedded) : QObject(slider), slider_(slider), embedded_(embedded) { slider->installEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton) {
+            slider_->setValue(0);
+            return true;
+        }
+        if (e->type() != QEvent::Wheel) return false;
+        auto* wheel = static_cast<QWheelEvent*>(e);
+        if (embedded_) {
+            wheel->ignore();
+            return true;
+        }
+        const QPoint d = wheel->angleDelta();
+        turned_ += d.y() ? d.y() : d.x(); // Maj peut tourner la molette sur l'autre axe
+        const int notches = turned_ / 120;
+        turned_ -= notches * 120;
+        slider_->setValue(slider_->value() + notches * (wheel->modifiers() & Qt::ShiftModifier ? 10 : 1));
+        wheel->accept();
+        return true;
+    }
+
+private:
+    QSlider* slider_;
+    bool embedded_;
+    int turned_ = 0;
+};
 
 } // namespace
 
@@ -2247,6 +2286,12 @@ bool runCurves(QWidget* parent, Session* session)
     gl->addLayout(modes);
     gl->addWidget(editor);
     dlg.addRow(graph);
+    editor->grow(dlg.embedded());
+    if (!dlg.embedded()) {
+        dlg.setSizeGripEnabled(true);
+        if (const QSize last = remembered(QStringLiteral("curvesSize"), QSize()).toSize(); !last.isEmpty()) dlg.resize(last);
+        QObject::connect(&dlg, &QDialog::finished, &dlg, [&dlg] { remember(QStringLiteral("curvesSize"), dlg.size()); });
+    }
     auto* fields = new QWidget;
     auto* fl = new QHBoxLayout(fields);
     fl->setContentsMargins(0, 0, 0, 0);
@@ -2577,7 +2622,9 @@ bool runColorBalance(QWidget* parent, Session* session)
     for (int i = 0; i < 3; ++i) {
         sliders[i] = new QSlider(Qt::Horizontal);
         sliders[i]->setRange(-100, 100);
+        sliders[i]->setObjectName(QStringLiteral("balanceSlider%1").arg(i));
         sliders[i]->setMinimumWidth(dlg.embedded() ? 64 : 200);
+        new BalanceSlider(sliders[i], dlg.embedded());
         grid->addWidget(new QLabel(ends[i][0]), i + 1, 0, Qt::AlignRight);
         grid->addWidget(sliders[i], i + 1, 1, 1, 2);
         grid->addWidget(new QLabel(ends[i][1]), i + 1, 3);

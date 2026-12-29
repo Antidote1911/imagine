@@ -40,6 +40,75 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Calques et réglages, série 434 (`test_432_calques.cpp`, `test_432_reglages.cpp`, `test_432_pilotage.cpp`) : fondu de
+      Teinte/Saturation (#9252), tracé de Courbes agrandi (#8984), curseurs de Balance des couleurs (#1256), Répartir l'espacement
+      dans Propriétés (#2349), cadre d'un calque glissé (#484), yeux des effets en retrait (#4627), Supprimer et remplir sur un
+      calque vide (#4133), sélection cachée sous le contour qui la remplace (#11024), Rétablir en Multicouche.
+- [ ] Icônes partagées par plusieurs outils (gommes, tampons, formes d'historique) : à comparer à PhotoCraft.
+- [ ] Calque glissé avec Déplacement : Échap ne l'abandonne pas. À comparer à PhotoCraft.
+- [ ] Anciens numéros PhotoCraft pas encore comparés (250) : #7bb7819b00 #11 #15 #30 #60 #76 #108 #115 #119 #122 #130 #139 #147
+      #157 #180 #350 #395 #396 #431 #465 #513 #526 #559 #572 #599 #607 #674 #686 #695 #699 #722 #740 #770 #780 #882 #940 #949
+      #1059 #1079 #1097 #1102 #1245 #1288 #1290 #1406 #1473 #1549 #1638 #1721 #1735 #1745 #1805 #1831 #1846 #1858 #1915 #1917
+      #1925 #1929 #1937 #1997 #2059 #2073 #2078 #2085 #2103 #2117 #2124 #2209 #2224 #2243 #2244 #2256 #2261 #2288 #2301 #2338
+      #2348 #2391 #2429 #2435 #2441 #2454 #2456 #2468 #2552 #2555 #2560 #2573 #2592 #2648 #2657 #2700 #2726 #2734 #2739 #2940
+      #3042 #3044 #3082 #3094 #3178 #3192 #3195 #3207 #3216 #3218 #3274 #3348 #3359 #3423 #3513 #3556 #3597 #3606 #3646 #3652
+      #3676 #3780 #3792 #3795 #3803 #3873 #3886 #3887 #3970 #3979 #3990 #3996 #4031 #4034 #4036 #4041 #4046 #4053 #4109 #4113
+      #4170 #4208 #4246 #4298 #4381 #4462 #4509 #4601 #4638 #4653 #4654 #4945 #4960 #4974 #5005 #5058 #5171 #5335 #5342 #5391
+      #5655 #5673 #5711 #5758 #5787 #5790 #5856 #5866 #5872 #5914 #6095 #6232 #6379 #6513 #6541 #6570 #6680 #6770 #6780 #6802
+      #6808 #6968 #6971 #7018 #7045 #7194 #7236 #7246 #7248 #7265 #7314 #7564 #7620 #7698 #7989 #8064 #8169 #8359 #8554 #8666
+      #8781 #8865 #8920 #8992 #9033 #9095 #9162 #9236 #9301 #9306 #9387 #9419 #9541 #9683 #9827 #10113 #10160 #10260 #10335 #10386
+      #10457 #10474 #10506 #10656 #10742 #10983 #11001 #11238 #11249 #12074 #12111 #12191 #12387 #12519 #13538 #13557 #14429
+      #16072 #16348 #16550 #17060 #17549 #17637 #17703 #17746 #18662 #19422 #19506 #19550 #21093 #21465 #21753 #21931.
+- [x] Masques, série 433 (`test_432_objetsb.cpp`) : le bouton de masque du panneau Calques ajoute un masque vectoriel à un calque
+      déjà masqué (#2075), celui du panneau Tracés emploie le tracé choisi.
+- [x] Molette et boîtes, série 433 : défiler un panneau ne change plus un réglage (#11353), ni le style de déformation (#15011) ;
+      Style de calque valide la transformation (#4821) ; alerte d'Alignement automatique (#14200) ; angle de la Règle avec Alt
+      (#12037) ; vignette du nom de forme (#16186) ; Déplacement au premier lancement (#5355).
+- [ ] Déformer un grand calque bloque la fenêtre pendant le calcul, sans progression ni Échap (#1015).
+- [ ] Écarts notés : zoom d'un clic sans glissement (#18683), pipette sur tout l'écran depuis le sélecteur de couleurs (#1232),
+      raison d'une commande grisée au raccourci (#7107), chiffres arabes, hindi et farsi (#32323).
+- [x] Déformation ou transformation ouverte à la fermeture d'une fenêtre : le filtre des touches ne lit plus une vue en cours de
+      destruction (défaut de la 430, vu par la vérification mémoire, `puppetOnBackground`).
+- [ ] Jouer dans Photoshop un `.atn` écrit par Imagine avec « set textStyle » et « set paragraphStyle » : leur forme n'a pas été
+      vérifiée.
+- [ ] Styles nommés dans `Txt2` : relever la forme de `/0 /5` dans un PSD de Photoshop qui en contient.
+- [ ] Texte copié vers un document d'une autre résolution : mettre ses styles à l'échelle (#10500) ?
+- [x] Calques et couches, série 432 (`test_431_calques.cpp`) : Suppr et Retour arrière dans la liste des calques (#1534) ; la
+      ligne de filtre dynamique choisie s'efface seule (#4751) ; couche alpha gardée en quittant Multicouche (#7002) ;
+      Remplacement de couleur nomme la cible refusée (#17782, #17783).
+- [ ] Traitement par lots dont la sortie est le dossier source : les originaux sont remplacés sans question, sauf les photos RAW,
+      comme dans PhotoCraft. Poser une question unique avant le lot ? À décider.
+- [x] XMP d'origine mal formé, non gardé : un message le dit aussi en TIFF, PSD et PDF Photoshop.
+- [x] Suppr et Retour arrière dans les panneaux : la ligne choisie part dans Couches, Tracés, Styles, Actions et styles de texte.
+      Écart voulu : dans Tracés avec un autre outil, Pinceaux, Outils prédéfinis et Compositions, le calque reste, alors que
+      PhotoCraft le supprime (#17650, #31171).
+- [x] Pertes de données, série 432 (`test_431_pertes.cpp`) : une exportation vers un dossier ou un lot de Correction de l'objectif
+      ne remplace plus le fichier d'un autre document ouvert ; un clic du panneau Calques suivi d'un changement d'onglet n'agit
+      plus sur l'autre document ; des métadonnées XMP d'origine non gardées, trop longues pour un JPEG ou mal formées, sont
+      signalées.
+- [x] Transformation, série 431 (`test_431_objetsb.cpp`) : une poignée de côté garde les proportions, Maj étire (#1873, #4174) ;
+      une boîte déformée se met à l'échelle dans son repère (#11096) ; coins de Torsion et de Perspective arrêtés avant le repli
+      (#1323, #10085) ; aperçus coupés au canevas (#2027).
+- [x] Vue, série 431 : molette de 10 % par cran, page avec Maj (#293, #12029) ; règles sur une vue tournée ou en miroir (#1835) ;
+      grille de pixels selon la clarté (#1491, #2990) ; Annuler pendant un recadrage reste sur le cadre (#7730).
+- [x] Sélection, texte et tracés, série 431 : Maj au plus petit côté (#16790), proportions fixes dans le tracé (#18142) ; Couper,
+      Copier et Tout sélectionner pendant la saisie (#1448, #2893) ; texte composé souligné (#101, #1381) ; tolérance de Convertir
+      en forme (#214) ; Ctrl + clic combiné sur une vignette de tracé (#3449) ; jeux de données (#2742).
+- [x] Convertir en forme : la tolérance s'enregistre avec l'étape ; une ancienne étape garde 2 px. `tolerance` et
+      `simplifyTolerance` en ligne de commande (#214).
+- [x] Fichiers déposés sur les onglets : ouverts à la place visée, montrée par un trait (#739).
+- [x] Écran à 125 ou 200 % : image nette quand un pixel tombe sur un pixel (#8321). Vue OpenGL et vrai écran dense non essayés.
+- [ ] Écran à 125 ou 200 % : 100 % doit montrer un pixel de l'image par pixel de l'écran (#1978, #2121, #5089). En cours.
+- [ ] Préférence de taille de police de l'interface (#616). À décider.
+- [ ] Message quand le bureau garde Alt + clic pour lui (#3137). Demande un vrai bureau.
+- [x] Actions Photoshop, série 431 (`test_429_fichiers.cpp`, #10603) : Importer, Dispersion avec sa carte et les quatre étapes de
+      fichier des objets dynamiques prennent un chemin local complet ; Attribuer un profil, courbes de dégradé, plans de travail
+      d'après des groupes, fond de plan, compositions de calques et Réduire tous les groupes sont lus, joués et réécrits.
+- [x] Exporter le contenu et Convertir en objet lié refusent une photo RAW ou un fichier PostScript, quel que soit son nom. Une
+      étape d'action refuse aussi le fichier d'un document ouvert et ceux dont viennent ses objets liés et ses métrages.
+- [ ] Étapes Photoshop encore gardées sans être jouées : Dispersion en Juxtaposer ou Boucler, Enregistrer pour le Web, étape
+      conditionnelle, orthographe, relevé de mesures, images d'animation d'après les calques (#34810).
+- [ ] Changer le fond d'un plan de travail dans Propriétés ne s'enregistre pas dans une action.
 - [x] Tracés, formes et panneaux, série 430 (`test_430_objetsb.cpp`) : Alt + glisser d'un segment copie le sous-tracé (#13211,
       #13216) ; rotation avec Maj par pas de 15° depuis l'angle du départ (#11099) ; L et H au centième et avec une unité pour
       toute forme (#22745, #28395, #28400) ; échantillonnages de couleur gardés sur leur pixel quand un plan de travail agrandit
@@ -48,15 +117,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Marionnette et Déformation de perspective : l'en-tête du panneau Calques et l'Historique restent utilisables. Boîte de
       Déplacement basé sur le contenu : une action dans Calques, Historique, Couches ou Tracés l'abandonne.
 - [ ] Propriétés d'une forme dynamique : L et H y restent en pixels entiers ; comparer ce panneau à PhotoCraft.
-- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 676
+- Décompte du 29 décembre 2026, domaine des objets (formes, tracés, transformations) : 3 038 numéros PhotoCraft, dont environ 77
   restent à comparer. C'est un ordre de grandeur, d'après les titres des commits.
 - [x] Texte et navigation, série 430 (`test_429_objetsa.cpp`) : une liste posée hors saisie s'enregistre dans une action (#26175)
       ; barre d'espace tenue, le clic droit ouvre le menu de la Main, ou du Zoom avec Ctrl ou Alt (#11271, #20622) ; le curseur de
       l'outil Texte annonce un nouveau texte (#12060). Plume Courbure et changement de document : déjà conforme (#33419).
-- [ ] Enregistrer dans les actions les autres réglages de texte faits hors saisie : police, corps, couleur, alignement.
+- [x] Réglages de texte faits hors saisie enregistrés dans les actions, série 432 (`actionRecordsTextOptions430`).
 - [ ] Défilement : arrêter une image plus grande que la vue à ses bords quand « Défilement au-delà des bords » est décoché
       (#10488, #1718) ? À décider, car le geste habituel changerait.
-- [ ] Dupliquer le document vers un nouveau document : ne copier que les styles de texte utilisés (#10500).
+- [x] Dupliquer vers un nouveau document ne copie que les styles de texte utilisés (#10500, `newDocumentTakesUsedStyles430`).
 - [x] Transformation, cadres et tracés, série 430 (`test_429_objetsb.cpp`) : pendant une transformation, seule une partie de
       l'en-tête du panneau Calques est grisée, l'opacité et le fond se règlent, l'Historique reste clair (#17889, #20038) ;
       Contours du calque pour chaque calque choisi (#2413) ; alerte d'une saisie illisible dans les champs des formes (#28395) ;
@@ -177,7 +246,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sans suggestion (#14181) ; unité tapée en Taille fixe (#18146) ; Rangée et Colonne d'un pixel (#18177).
 - [ ] Mesurer dans Photoshop le cadre de plusieurs calques dont l'un a un masque lié : PhotoCraft le coupe par ce masque (#25373),
       Imagine non, comme pour un calque seul (#28490).
-- [ ] Texte : pas portés, polices similaires (#17347).
+- [x] Polices similaires sous la liste des familles (#17347, `similarFamilies430`), sans modèle appris : l'ordre peut différer de
+      PhotoCraft.
 - [x] Panneaux et vue, série 426 (`test_425_objetsb.cpp`) : flèches des poignées selon l'affichage tourné ou en miroir (#5188) ;
       menu court des onglets de panneau et des icônes de panneaux réduits (#11405, #28301) ; Ctrl+D pour « Ne pas enregistrer »
       (#533) ; « Ajouter un plan de travail » fini avec l'outil (#11386) ; cadre de recadrage à la proportion de l'outil prédéfini
@@ -2600,7 +2670,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Traitement par lots : fichier non ouvert avant une étape « Ouvrir » qui a la priorité ; option lue par `imagine-cli droplet`
       ; étape Ouvrir d'un .atn reconnue.
 - [x] Lignes justifiées : espacements minimum et maximum des mots et des lettres (PhotoCraft #29162)
-- [ ] Lignes justifiées : bornes de la largeur des glyphes, et ces bornes avec la ponctuation marginale ou des tabulations
+- [x] Lignes justifiées : bornes de la largeur des glyphes, ponctuation marginale comprise (#29162, `justifiedGlyphWidths430`).
+      Avec une tabulation, rien ne change, comme PhotoCraft.
 - [x] Barre d'options : Échap et Entrée dans les champs (#16808), Entrée sur l'image pour l'Opacité (#17611), Pinceau mélangeur complet
       (#11948), cadran de rotation (#19013). Croix précise au-delà de 2 000 pixels (#25361, #25589). Forme prédéfinie : question avant un
       outil prédéfini (#17816, #19842), outil masqué (#17653, #18237). Zone de travail : prélèvement par le sélecteur de couleurs
