@@ -2240,7 +2240,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Paramètres de forme** avertit quand la taille suit la pression et qu'aucun stylet n'a servi.
 - **Effacer de l'historique** est grisé quand la source d'historique a une autre taille d'image.
 - **Historique** : quand le pointeur est sur la liste, Suppr supprime la ligne choisie. Un clic droit sur un instantané
-  propose Renommer. Revenir plusieurs états en arrière rend aussi la couche ciblée et les yeux.
+  propose Renommer. Un clic sur un autre état
+  garde la couche ciblée et les yeux ouverts.
 - **Onglets** : un clic du milieu ferme le document.
 - **Barre d'options** : dans un champ cliqué, la molette avec Maj avance de dix pas.
 - **Navigation** : l'aperçu se met à jour à la fin d'un trait. **Histogramme** : un compte sans cache reste quand vous

@@ -2073,7 +2073,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Brush Settings** warns when the size follows pen pressure and no pen has been used.
 - **Erase to History** is grayed when the history source has another canvas size.
 - **History**: with the pointer over the list, Delete removes the selected row. Right-click a snapshot to rename it.
-  Going back several states also restores the targeted channel and the eyes.
+  Clicking another state keeps
+  the targeted channel and the open eyes.
 - **Tabs**: a middle click closes the document.
 - **Options bar**: in a clicked field, the wheel with Shift moves ten steps.
 - **Navigator**: the preview updates when a stroke ends. **Histogram**: an uncached count stays when you select another

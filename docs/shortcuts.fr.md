@@ -221,6 +221,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | `Alt+.` et `Alt+,` | sélectionner le calque tout en haut ou tout en bas de la pile |
 | Ctrl+G, Ctrl+Maj+G, Ctrl+E | associer les calques, dissocier, fusionner (avec le calque inférieur, le groupe ou les calques sélectionnés) |
 | Ctrl+/ | verrouiller les calques |
+| Ctrl+Maj+/ | ouvrir la boîte Verrouiller les calques |
 | Tab, flèches ou molette dans Fusion si | choisir une moitié, déplacer la paire d’un niveau (Maj pour dix, Alt pour la moitié seule) |
 | Début, Fin, Page précédente, Page suivante dans Fusion si | aller à la borne basse ou haute, avancer ou reculer de dix niveaux |
 | Échap pendant un glissement dans Fusion si | annuler uniquement le glissement |

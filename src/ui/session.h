@@ -2147,7 +2147,7 @@ private:
     bool endSmartPreview(bool keep, const QString& label);
     // workChosen : ce que workChosen() disait avant. area : où l'image a changé ; sans elle, partout
     void afterRestore(QSize before, std::optional<bool> workChosen = {}, std::optional<QRect> area = {}, bool quickPlaced = false, bool selectionOnly = false);
-    void stepHistory(const std::function<bool()>& step, bool keepWorkChosen = true, bool command = false); // un pas dans l'historique, puis afterRestore ; command : Annuler ou Rétablir du menu Édition
+    void stepHistory(const std::function<bool()>& step, bool keepWorkChosen = true, bool command = false, bool jump = false); // un pas dans l'historique, puis afterRestore ; command : Annuler ou Rétablir du menu Édition
     std::optional<bool> workChosen() const; // le tracé de travail est choisi, ou rien ne l'est ; vide : aucun, ou un autre l'est
     bool legacyUndo_ = false;
     // Annuler ou Rétablir du menu Édition est le dernier changement de l'historique : pas de dernier état à reprendre (PhotoCraft #29663)

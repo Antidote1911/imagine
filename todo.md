@@ -64,13 +64,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Barre d'options : les morceaux de cran d'une souris à défilement fin ne changent pas un champ et ne s'additionnent pas,
       comme dans PhotoCraft (#19749). À essayer avec une vraie souris de ce type.
 - [x] Nouveautés de PhotoCraft, série 425 (`test_422_nouveautes.cpp`) : Renforcement, Plus net et Contours plus nets arrêtés sur
-      un calque vide (#30252) ; un saut dans l'historique rend la couche ciblée et les yeux comme Annuler et Rétablir pas à pas
-      (#28048) ; trois polices et des tailles fixes au marqueur d'échelle (#25869). Fragment en diagonale, Pixelliser › Tous les
+      un calque vide (#30252) ; un saut dans l'historique laisse la cible
+      et les yeux à leurs couches (#28048) ; trois polices et des tailles fixes au marqueur d'échelle (#25869). Fragment en diagonale, Pixelliser › Tous les
       calques grisé (#30595) et Remplacement des pixels réservé aux calques de pixels (#34895) : déjà conformes.
-- [ ] Ctrl+Maj+/ pour la boîte Verrouiller les calques (PhotoCraft #28590) : pas ajouté. En AZERTY, `/` se tape déjà avec Maj, et
-      la boîte prendrait la place de Ctrl+/, qui bascule les verrous.
-- [ ] Saut dans l'historique par-dessus le mode Masque : la cible du masque de fusion, que PhotoCraft rend aux pixels (#28048),
-      n'est pas comparée.
+- [x] Ctrl+Maj+/ ouvre la boîte Verrouiller les calques (#28590). Là où `/` se tape avec Maj (AZERTY, allemand), la place de la
+      touche fait garder à Ctrl+/ sa bascule ; pas essayé avec un vrai clavier.
+- [x] Saut dans l'historique : la cible et les yeux restent à leurs couches, la composite remplace une cible partie (mesuré par
+      PhotoCraft, b9b657074e, qui abandonne sa première règle).
+- [ ] Saut dans l'historique : pas essayé entre deux modes de couleur, ni en Multicouche.
 - [x] Jeux de données : table des valeurs triable par variable, valeur et calque (6a3b7af51b), déjà conforme.
 - [x] Autres branches fusionnées jusqu'à `5e297bf107` : lues, déjà conformes (miroir par vue #8461, titre au format local #27811, Version
       précédente grisée #29981, Pixelliser tous les calques grisé #30595).

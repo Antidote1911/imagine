@@ -561,6 +561,7 @@ QStringList defaultAlternateKeys(const QString& id)
         // Selon le clavier, le système donne { pour Maj + [
         {"tools.decreaseBrushHardness", "{"}, {"tools.increaseBrushHardness", "}"}, {"tools.firstBrush", "<"}, {"tools.lastBrush", ">"},
         {"select.inverse", "Shift+F7"}, {"view.zoomIn", "Ctrl++"}, {"view.actualPixels", "Ctrl+Alt+0"}, {"window.panel.actions", "F9"},
+        {"layer.lockLayers", "Ctrl+Shift+/"}, // ouvre la boîte (PhotoCraft #28590)
 #ifndef Q_OS_MACOS
         {"file.close", "Ctrl+F4"},
 #endif

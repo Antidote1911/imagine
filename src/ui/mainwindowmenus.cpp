@@ -227,6 +227,42 @@ protected:
 private:
     std::function<bool()> run_;
 };
+
+// La touche de Verrouiller les calques : Ctrl+/ bascule les verrous, Ctrl+Maj+/ ouvre la boîte (PhotoCraft #28590). Là où « / »
+// se tape avec Maj, ailleurs qu'à la place d'un clavier américain (AZERTY, allemand), Ctrl+/ tient aussi Maj : il bascule
+class LockKey final : public QObject {
+public:
+    LockKey(std::function<void()> toggle, QObject* action) : QObject(action), toggle_(std::move(toggle))
+    {
+        action->installEventFilter(this);
+        qApp->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* e) override
+    {
+        if (e->type() == QEvent::ShortcutOverride) away_ = slashElsewhere(*static_cast<QKeyEvent*>(e));
+        if (e->type() != QEvent::Shortcut || watched != parent()) return false;
+        if (!away_ && static_cast<QShortcutEvent*>(e)->key() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Slash)) return false;
+        toggle_();
+        return true;
+    }
+
+private:
+    static bool slashElsewhere(const QKeyEvent& e)
+    {
+        if (e.key() != Qt::Key_Slash || (e.modifiers() & Qt::KeypadModifier)) return false;
+#ifdef Q_OS_WIN
+        return e.nativeScanCode() && (e.nativeScanCode() & 0xff) != 0x35;
+#elif defined(Q_OS_MACOS)
+        return e.nativeVirtualKey() && e.nativeVirtualKey() != 44;
+#else
+        return e.nativeScanCode() && e.nativeScanCode() != 61; // numéro X11, le même sous Wayland
+#endif
+    }
+    std::function<void()> toggle_;
+    bool away_ = false;
+};
 } // namespace
 
 void MainWindow::createMenus()
@@ -656,11 +692,10 @@ void MainWindow::createMenus()
         if (!menu) addAction(a); // sans ligne de menu : le raccourci reste actif dans la fenêtre
         commands_.insert(id, a);
         if (id == QLatin1String("layer.lockLayers"))
-            a->installEventFilter(new ClearKey([this, a] {
+            new LockKey([this, a] {
                 const QScopedValueRollback byKey(lockByKey_, true);
                 a->trigger();
-                return true;
-            }, a));
+            }, a);
         // La touche d'Annuler ne fait rien sur le cadre fini du Recadrage de perspective ; la ligne du menu, si (PhotoCraft #11807)
         if (id == QLatin1String("edit.undo"))
             a->installEventFilter(new ClearKey([this] {

@@ -334,49 +334,78 @@ private slots:
         s->setUnsaved(false);
     }
 
-    // Un saut dans l'historique rend la couche ciblée et les yeux, comme Annuler et Rétablir pas à pas (#28048)
+    // Un saut dans l'historique laisse la cible et les yeux à leurs couches ; partie, la composite la remplace (#28048)
     void historyJumpChannels()
     {
         MainWindow w;
         Session* s = w.newDocument(60, 40, true)->session();
         const int first = s->history().index();
-        QVERIFY(s->newChannel(QStringLiteral("Un")));
-        QVERIFY(s->newChannel(QStringLiteral("Deux")));
-        QVERIFY(s->newChannel(QStringLiteral("Trois")));
-        const int base = img::alphaBase(s->doc());
-        s->selectChannel(base + 1, false);
+        for (const char* name : {"Un", "Deux", "Trois"}) QVERIFY(s->newChannel(QLatin1String(name)));
         QVERIFY(s->deleteChannel(0)); // les rangs se décalent
-        s->selectChannel(-1, false);
-        QVERIFY(s->newChannel(QStringLiteral("Quatre")));
-        s->selectChannel(base, false);
-        QVERIFY(s->deleteChannel(0));
-        const int last = s->history().index();
-        QCOMPARE(last, first + 6);
-        const auto view = [&] {
-            QStringList v{QString::number(s->alphaTarget()), QString::number(s->colorTarget())};
-            for (bool on : s->doc().colorShown) v << QString::number(on);
-            for (const img::AlphaChannel& c : s->doc().channels) v << QString::fromStdString(c.name) + QString::number(c.visible);
+        const int last = s->history().index(), base = img::alphaBase(s->doc());
+        QCOMPARE(last, first + 4);
+        s->selectChannel(base + 1, false); // Trois
+        const auto eyes = [&] {
+            QStringList v;
+            for (const img::AlphaChannel& c : s->doc().channels) v << QString::fromStdString(c.name) + (c.visible ? QStringLiteral("+") : QStringLiteral("-"));
             return v.join(QLatin1Char(' '));
         };
-        // De chaque bout à chaque état : le saut et les pas doivent s'accorder
-        int compared = 0;
-        for (const bool back : {true, false})
-            for (int to = first; to <= last; ++to) {
-                const int from = back ? last : first;
-                while (s->history().index() < from) s->redo();
-                while (s->history().index() > from) s->undo();
-                const QString start = view();
-                while (s->history().index() > to) s->undo();
-                while (s->history().index() < to) s->redo();
-                const QString steps = view();
-                while (s->history().index() < from) s->redo();
-                while (s->history().index() > from) s->undo();
-                if (view() != start) continue; // l'aller-retour n'a pas rendu la même vue de départ
-                s->jumpTo(to);
-                ++compared;
-                QVERIFY2(view() == steps, qPrintable(QStringLiteral("%1 -> %2 : %3 / %4").arg(from).arg(to).arg(view(), steps)));
-            }
-        QVERIFY2(compared >= 10, qPrintable(QString::number(compared)));
+        QCOMPARE(eyes(), QStringLiteral("Deux- Trois+"));
+        s->jumpTo(last - 1); // avant la suppression : Un revient, l'œil fermé
+        QCOMPARE(eyes(), QStringLiteral("Un- Deux- Trois+"));
+        QCOMPARE(s->alphaTarget(), 2);
+        QCOMPARE(img::colorsShown(s->doc()), 0);
+        s->jumpTo(last);
+        QCOMPARE(eyes(), QStringLiteral("Deux- Trois+"));
+        QCOMPARE(s->alphaTarget(), 1);
+        s->jumpTo(first + 1); // Trois n'y est pas : la composite, toutes les couleurs montrées
+        QCOMPARE(eyes(), QStringLiteral("Un-"));
+        QVERIFY(s->allColorsTargeted());
+        QCOMPARE(img::colorsShown(s->doc()), 3);
+        s->jumpTo(last);
+        QCOMPARE(eyes(), QStringLiteral("Deux- Trois-"));
+        QVERIFY(s->allColorsTargeted());
+        // Une seule couleur ciblée le reste
+        s->selectChannel(0, false);
+        s->jumpTo(first);
+        QCOMPARE(int(s->colorTarget()), 1);
+        QCOMPARE(img::colorsShown(s->doc()), 1);
+        s->setUnsaved(false);
+    }
+
+    // Ctrl+Maj+/ ouvre Verrouiller les calques, Ctrl+/ bascule, aussi quand « / » se tape avec Maj (#28590)
+    void lockLayersDialogKey()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->addLayer();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QAction* lock = w.command(QStringLiteral("layer.lockLayers"));
+        QTRY_VERIFY(lock->isEnabled());
+        QCOMPARE(lock->shortcuts().size(), 2);
+        const int layer = s->doc().active();
+        const auto press = [&](int chord, quint32 scan) { // true : la boîte s'est ouverte
+            bool opened = false;
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) opened = true, dlg->reject();
+            });
+            QKeyEvent key(QEvent::ShortcutOverride, Qt::Key_Slash, Qt::ControlModifier | Qt::ShiftModifier, scan, 0, 0);
+            QApplication::sendEvent(&w, &key);
+            QShortcutEvent event(lock->shortcuts().at(chord), 1);
+            QApplication::sendEvent(lock, &event);
+            QCoreApplication::processEvents();
+            return opened;
+        };
+        QVERIFY(press(1, 61)); // à la place américaine
+        QCOMPARE(int(s->doc().layer(layer).locks), 0);
+#ifdef Q_OS_LINUX
+        QVERIFY(!press(1, 60)); // AZERTY : Maj + :
+        QCOMPARE(int(s->doc().layer(layer).locks), int(img::LockAll));
+        QVERIFY(!press(0, 60));
+        QCOMPARE(int(s->doc().layer(layer).locks), 0);
+#endif
+        QVERIFY(press(1, 0)); // place inconnue
         s->setUnsaved(false);
     }
 
