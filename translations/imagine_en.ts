@@ -11423,6 +11423,10 @@ or drop a file in the window.</translation>
         <translation>Add layer mask</translation>
     </message>
     <message>
+        <source>Ajouter un masque vectoriel</source>
+        <translation>Add vector mask</translation>
+    </message>
+    <message>
         <source>Créer un calque de remplissage ou de réglage</source>
         <translation>Create new fill or adjustment layer</translation>
     </message>
@@ -21622,8 +21626,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Make work path from selection</translation>
     </message>
     <message>
-        <source>Ajouter un masque</source>
-        <translation>Add a mask</translation>
+        <source>Ajouter un masque vectoriel</source>
+        <translation>Add vector mask</translation>
     </message>
     <message>
         <source>Créer un tracé</source>

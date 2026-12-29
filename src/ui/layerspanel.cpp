@@ -1723,6 +1723,14 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     connect(addMask, &QToolButton::clicked, this, [this] {
         if (!session_) return;
         const bool alt = QGuiApplication::keyboardModifiers() & Qt::AltModifier, selected = session_->doc().hasSelection();
+        // Déjà masqué : un masque vectoriel, du tracé choisi s'il y en a un (PhotoCraft #2075, #4728)
+        if (session_->hasMask()) {
+            const bool path = session_->chosenPath() >= 0;
+            if (!session_->addVectorMask(path ? (alt ? 3 : 2) : (alt ? 1 : 0))) return;
+            if (path) recorder::command("layer.vectorMask.currentPath", alt ? std::vector<std::string>{"s:hide"} : std::vector<std::string>{});
+            else recorder::command(alt ? "layer.vectorMask.hideAll" : "layer.vectorMask.revealAll");
+            return;
+        }
         using K = Session::MaskKind;
         session_->addMask(selected ? (alt ? K::HideSelection : K::RevealSelection) : (alt ? K::HideAll : K::RevealAll));
         recorder::command(selected ? (alt ? "layer.layerMask.hideSelection" : "layer.layerMask.revealSelection") : (alt ? "layer.layerMask.hideAll" : "layer.layerMask.revealAll"));
@@ -3196,7 +3204,12 @@ void LayersPanel::rebuild()
     const bool single = doc.hasActive() && chosen.size() < 2;
     fx_->setEnabled(single && session_->canStyle(doc.active()) && !(doc.activeLayer()->locks & img::LockAll));
     // Sans calque sélectionné, ni masque à ajouter ni calque à supprimer
-    addMask_->setEnabled(single && !(doc.activeLayer()->allLocks() & img::LockAll));
+    // Un calque qui a son masque de fusion reçoit ensuite un masque vectoriel, puis plus rien (PhotoCraft #2075)
+    const bool masked = single && doc.activeLayer()->mask;
+    addMask_->setEnabled(single && !(doc.activeLayer()->allLocks() & img::LockAll) && !(masked && (doc.activeLayer()->vmask || doc.activeLayer()->shape)));
+    const QString give = masked ? tr("Ajouter un masque vectoriel") : tr("Ajouter un masque de fusion");
+    addMask_->setToolTip(give);
+    addMask_->setAccessibleName(give);
     if (auto* remove = footer_->findChild<QToolButton*>(QStringLiteral("deleteLayerButton"))) {
         remove->setEnabled(doc.hasActive() && (session_->editingMask() || session_->editingVectorMask() || !session_->deletionLocked()));
         const QString label = session_->editingFilterMask() ? tr("Supprimer le masque filtrant")

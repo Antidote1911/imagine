@@ -12094,8 +12094,8 @@ bool Session::addVectorMask(int kind)
     img::Layer* l = doc_.activeLayer();
     if (!l || l->vmask || l->shape) return false;
     img::VectorMask m;
-    if (kind == 1) m.inverted = true; // Tout masquer
-    if (kind == 2) {
+    if (kind == 1 || kind == 3) m.inverted = true; // Tout masquer, ou l'intérieur du tracé
+    if (kind >= 2) {
         const int target = targetPath();
         const img::Path* p = pathAt(target);
         if (!p || target == kLayerPath) return false;
@@ -12108,7 +12108,7 @@ bool Session::addVectorMask(int kind)
     editingMask_ = false;
     vectorMaskTarget_ = l->uid;
     contentsShown_ = 0;
-    if (kind == 2) doc_.activePath = kLayerPath, layerPathChosen_ = true;
+    if (kind >= 2) doc_.activePath = kLayerPath, layerPathChosen_ = true;
     emit layersChanged();
     emit pathsChanged();
     emit pixelsChanged(docRect());

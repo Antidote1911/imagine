@@ -758,7 +758,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.rasterize.vectorMask"), {[this] { if (Session* s = idleSession()) s->rasterizePart(Session::RasterizePart::VectorMask); }}},
         {QStringLiteral("layer.vectorMask.revealAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(0); }}},
         {QStringLiteral("layer.vectorMask.hideAll"), {[this] { if (Session* s = idleSession()) s->addVectorMask(1); }}},
-        {QStringLiteral("layer.vectorMask.currentPath"), {[this] { if (Session* s = idleSession()) s->addVectorMask(2); }}},
+        {QStringLiteral("layer.vectorMask.currentPath"), {[this] {
+             const auto values = actionsPanel_->playing() ? actionsPanel_->takeStepValues() : std::nullopt;
+             const bool hide = values && !values->empty() && values->front() == "s:hide"; // Alt sur le bouton du panneau Calques
+             if (Session* s = idleSession()) s->addVectorMask(hide ? 3 : 2);
+         }}},
         {QStringLiteral("layer.vectorMask.delete"), {[this] { if (Session* s = idleSession()) s->deleteVectorMask(); }}},
         {QStringLiteral("layer.vectorMask.enabled"), {[this] {
              if (Session* s = idleSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->vmask)

@@ -3469,9 +3469,13 @@ private slots:
         // Bouton du bas du panneau : sans sélection, un masque qui laisse tout voir ; Alt : qui cache tout
         run("layer.layerMask.delete");
         QToolButton* addMask = nullptr;
-        for (QToolButton* b : w.findChild<LayersPanel*>()->findChildren<QToolButton*>())
-            if (b->toolTip() == QStringLiteral("Ajouter un masque de fusion")) addMask = b;
-        QVERIFY(addMask && addMask->isEnabled());
+        const auto offered = [&] { // sur un calque masqué, il propose un masque vectoriel (PhotoCraft #2075)
+            for (QToolButton* b : w.findChild<LayersPanel*>()->findChildren<QToolButton*>())
+                if (b->toolTip() == QStringLiteral("Ajouter un masque de fusion")) addMask = b;
+            return addMask != nullptr;
+        };
+        QTRY_VERIFY(offered());
+        QVERIFY(addMask->isEnabled());
         addMask->click();
         QVERIFY(mask() && mask()->outside() == 255);
         QCOMPARE(pixel(200, 200), red);

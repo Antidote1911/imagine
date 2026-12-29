@@ -133,13 +133,14 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     stroke_ = footButton("circle", tr("Contour du tracé avec la forme"));
     selection_ = footButton("circle-dashed", tr("Récupérer le tracé comme sélection"));
     workPath_ = footButton("spline", tr("Créer un tracé de travail à partir de la sélection"));
-    mask_ = footButton("circle-dot", tr("Ajouter un masque"));
+    mask_ = footButton("circle-dot", tr("Ajouter un masque vectoriel"));
     add_ = footButton("square-plus", tr("Créer un tracé"));
     remove_ = footButton("trash-2", tr("Supprimer le tracé"));
     fill_->setObjectName(QStringLiteral("pathFill"));
     stroke_->setObjectName(QStringLiteral("pathStroke"));
     selection_->setObjectName(QStringLiteral("pathSelection"));
     workPath_->setObjectName(QStringLiteral("pathFromSelection"));
+    mask_->setObjectName(QStringLiteral("pathMask"));
     add_->setObjectName(QStringLiteral("pathNew"));
     remove_->setObjectName(QStringLiteral("pathDelete"));
     const std::pair<QToolButton*, Action> buttons[] = {{fill_, Action::Fill},         {stroke_, Action::Stroke}, {selection_, Action::Selection},
@@ -259,7 +260,10 @@ void PathsPanel::updateButtons()
     if (has && session_->chosenPath() == Session::kLayerPath && session_->doc().activeLayer()->shape) remove_->setEnabled(false);
     workPath_->setEnabled(session_ && session_->doc().hasSelection());
     add_->setEnabled(session_ != nullptr);
-    mask_->setEnabled(false); // pas encore fait : les masques vectoriels
+    // Le tracé devient le masque vectoriel du calque, comme Calque › Masque vectoriel › Tracé sélectionné
+    const img::Layer* layer = session_ ? session_->doc().activeLayer() : nullptr;
+    mask_->setEnabled(has && session_->chosenPath() != Session::kLayerPath && layer && session_->doc().selectedLayers().size() < 2 && !layer->vmask && !layer->shape &&
+                      !(layer->locks & img::LockAll));
 }
 
 // Glisser un tracé sur un bouton du bas : la commande de ce bouton pour lui (PhotoCraft #6553)

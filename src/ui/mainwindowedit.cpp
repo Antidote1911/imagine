@@ -1029,7 +1029,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (s->workPathFromSelection(tolerance)) record({.kind = Op::Kind::WorkPath, .v = {tolerance}});
         break;
     }
-    case A::Mask: break; // pas encore fait : les masques vectoriels
+    case A::Mask:
+        if (QAction* a = command(QStringLiteral("layer.vectorMask.currentPath")); a && a->isEnabled()) a->trigger();
+        break;
     }
 }
 
