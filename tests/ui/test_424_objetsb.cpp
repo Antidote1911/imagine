@@ -322,7 +322,7 @@ private slots:
         s->setUnsaved(false);
     }
 
-    // Sélection d'objet : un clic là où le calque actif est vide dit pourquoi rien n'est choisi (PhotoCraft #6549)
+    // Sélection d'objet : là où le calque actif est vide, l'aide au survol le dit ; le clic, lui, reste muet (PhotoCraft #6549)
     void objectClickOnEmptyLayer()
     {
         MainWindow w;
@@ -334,10 +334,18 @@ private slots:
         w.tools().object.finder = true;
         w.tools().object.allLayers = false;
         QSignalSpy said(c, &CanvasWidget::message);
-        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({100, 70}).toPoint());
-        QTRY_VERIFY(!said.isEmpty());
-        QVERIFY(said.last().at(0).toString().startsWith(QStringLiteral("Le calque actif n'a pas de pixels ici")));
+        const auto hint = [&] { return w.statusBar()->currentMessage().startsWith(QStringLiteral("Le calque actif ne contient aucun pixel ici")); };
+        const QPoint empty = c->fromDoc({100, 70}).toPoint();
+        QTest::mouseMove(c, empty);
+        QTRY_VERIFY(hint());
+        QTest::mouseClick(c, Qt::LeftButton, {}, empty);
+        QTest::qWait(50);
+        QCOMPARE(said.count(), 0);
+        QVERIFY(!c->findChild<QMessageBox*>(QStringLiteral("objectNotFound")));
         QVERIFY(!s->doc().hasSelection());
+        w.tools().object.allLayers = true;
+        QTest::mouseMove(c, empty + QPoint(3, 3));
+        QTRY_VERIFY(!hint());
         s->setUnsaved(false);
     }
 };

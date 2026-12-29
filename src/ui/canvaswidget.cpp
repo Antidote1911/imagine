@@ -7715,15 +7715,8 @@ void CanvasWidget::finishObjectSelect()
     }
     QApplication::restoreOverrideCursor();
     if (!done) {
-        // Rien sous le clic dans le calque actif : dire pourquoi (PhotoCraft #6549)
-        const img::Layer* l = session_->doc().activeLayer();
-        const int x = static_cast<int>(std::floor(objStart_.x())), y = static_cast<int>(std::floor(objStart_.y()));
-        const bool bare = !tools_->object.allLayers && l && l->hasPixels() && session_->docRect().contains(x, y) && l->pixels.pixel(x - l->x, y - l->y).a == 0;
-        if (!click) {
-            if (tried) objectNotFoundAlert();
-        } else if (bare) {
-            emit message(tr("Le calque actif n'a pas de pixels ici : activez Échantillonner tous les calques ou choisissez un calque qui a des pixels."));
-        }
+        // Un clic reste muet : là où le calque actif est vide, l'aide au survol l'a déjà dit (PhotoCraft #6549)
+        if (!click && tried) objectNotFoundAlert();
     }
     else if (recorder::on() && (!click || tools_->object.finder)) {
         using Op = recorder::Op;
