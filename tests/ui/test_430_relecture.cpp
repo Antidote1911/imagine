@@ -2,6 +2,7 @@
 
 #include "../rawfixture.h"
 #include "../../src/ui/batchdialog.h"
+#include "../../src/ui/exportdialog.h"
 #include "../../src/ui/lensbatch.h"
 #include "../../src/ui/rawopen.h"
 #include "../../src/ui/recovery.h"
@@ -386,6 +387,35 @@ private slots:
         QVERIFY(readBytes(out.filePath(QStringLiteral("photo.tif"))) == original);
         QVERIFY2(errors.size() == 1 && errors[0].contains(QStringLiteral("photo RAW")), qPrintable(errors.join(QLatin1Char('|'))));
         QCOMPARE(written, QStringList{out.filePath(QStringLiteral("vue.tif"))});
+    }
+
+    // Exporter sous rejoué vers un dossier, où rien n'a demandé : ni une photo RAW, ni le fichier du document n'y sont remplacés
+    void replayedExportKeepsOriginals()
+    {
+        for (const bool raw : {true, false}) {
+            QTemporaryDir dir;
+            const QString path = dir.filePath(QStringLiteral("photo.png"));
+            if (raw) QVERIFY(writeText(path, rawBytes()));
+            else QVERIFY(cliImage().save(path));
+            const QByteArray original = readBytes(path);
+            MainWindow w;
+            w.show();
+            QVERIFY(w.openFile(path));
+            ExportAsDialog dlg(&w, w.currentSession());
+            auto* format = dlg.findChild<QComboBox*>(QStringLiteral("exportFormat"));
+            format->setCurrentIndex(format->findData(QStringLiteral("png")));
+            dlg.findChild<QToolButton*>(QStringLiteral("addScale"))->click();
+            dlg.setProperty("playedValues", true);
+            QString why;
+            QVERIFY(!dlg.exportTo(dir.path(), &why));
+            QVERIFY2(readBytes(path) == original, raw ? "RAW" : "PNG");
+            QVERIFY2(why.contains(QStringLiteral("photo.png")), qPrintable(why));
+            QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), 1); // rien d'écrit avant l'erreur
+            QTemporaryDir other;
+            QVERIFY2(dlg.exportTo(other.path(), &why), qPrintable(why));
+            QCOMPARE(QDir(other.path()).entryList(QDir::Files).size(), 2);
+            w.dropDocuments();
+        }
     }
 };
 
