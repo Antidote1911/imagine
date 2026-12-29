@@ -4174,9 +4174,10 @@ void CanvasWidget::pickMarqueeLayers()
 void CanvasWidget::endLayerMarquee()
 {
     drag_ = Drag::None;
-    // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
+    // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft) ; avec la sélection
+    // automatique, un clic entre les plans de travail aussi (PhotoCraft #25460)
     if (const QPointF p = layerMarqueePress_; !layerMarqueeLeft_ && !layerMarqueeAdd_ &&
-                                      (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
+                                      (layerMarqueeClears_ || p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
         session_->deselectLayers();
     recorder::selection(session_->doc(), recorder::Picked{layerMarqueeFrom_, layerMarqueeActive_});
     updateCursorShape();
