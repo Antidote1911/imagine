@@ -135,6 +135,7 @@ public:
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
     void droppedMaskOnTrash(bool alt);
+    void droppedVectorMaskOnTrash(bool alt); // le masque vectoriel du calque actif, après « Supprimer le masque vectoriel ? »
     // Effets et filtres dynamiques glissés, de code −2 (tous les effets), −3 (tous les filtres), −10 − k (filtre k) ou un effet :
     // le repère, vide si rien ne s'y pose, et le dépôt
     QRect fxDropMark(uint64_t uid, int code, QPoint pos) const { return fxDrop(uid, code, pos).mark; }

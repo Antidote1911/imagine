@@ -2391,6 +2391,18 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
         }
         return true;
     }
+    if (drop->mimeData()->hasFormat(QLatin1String(kVectorMaskMime))) {
+        if (watched->objectName() != QLatin1String("deleteLayerButton")) return false;
+        drop->acceptProposedAction();
+        if (t == QEvent::Drop) {
+            const auto uid = drop->mimeData()->data(QLatin1String(kVectorMaskMime)).toULongLong();
+            const bool alt = drop->modifiers() & Qt::AltModifier;
+            QTimer::singleShot(0, this, [this, owner = session_, uid, alt] {
+                if (owner && owner == session_ && owner->doc().hasActive() && owner->doc().activeLayer()->uid == uid) droppedVectorMaskOnTrash(alt);
+            });
+        }
+        return true;
+    }
     if (const auto fx = fxDragged(drop->mimeData())) {
         if (watched->objectName() != QLatin1String("deleteLayerButton")) return false;
         drop->acceptProposedAction();
@@ -2514,6 +2526,32 @@ void LayersPanel::droppedMaskOnTrash(bool alt)
         owner->applyMask();
         recorder::command("layer.layerMask.apply");
     }
+}
+
+// La question, sauf avec Alt ou après « Ne plus afficher », retenu seulement avec OK (PhotoCraft #3119, #19602, #19603)
+void LayersPanel::droppedVectorMaskOnTrash(bool alt)
+{
+    const auto owner = session_;
+    const auto removable = [&] {
+        const img::Layer* l = owner->doc().activeLayer();
+        return l && l->vmask && !l->shape && !(l->allLocks() & img::LockAll);
+    };
+    if (!owner || !removable()) return;
+    const QString key = QStringLiteral("dialogs/trashVectorMaskSkip");
+    if (!alt && !QSettings().value(key).toBool()) {
+        const auto uid = owner->doc().activeLayer()->uid;
+        QMessageBox box(QMessageBox::Question, tr("Masque vectoriel"), tr("Supprimer le masque vectoriel ?"), QMessageBox::Ok | QMessageBox::Cancel, this);
+        box.setObjectName(QStringLiteral("vectorMaskTrashPrompt"));
+        box.button(QMessageBox::Ok)->setText(QStringLiteral("OK"));
+        box.button(QMessageBox::Cancel)->setText(tr("Annuler"));
+        box.setDefaultButton(QMessageBox::Ok);
+        auto* skip = new QCheckBox(tr("Ne plus afficher"));
+        box.setCheckBox(skip);
+        if (box.exec() != QMessageBox::Ok || !owner || owner != session_ || !removable() || owner->doc().activeLayer()->uid != uid) return;
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    }
+    owner->deleteVectorMask();
+    recorder::command("layer.vectorMask.delete");
 }
 
 // Le geste vise ce calque : il devient actif s'il n'est pas déjà choisi

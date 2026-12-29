@@ -11323,6 +11323,10 @@ or drop a file in the window.</translation>
         <translation>Delete the layer mask?</translation>
     </message>
     <message>
+        <source>Supprimer le masque vectoriel ?</source>
+        <translation>Delete the vector mask?</translation>
+    </message>
+    <message>
         <source>Appliquer</source>
         <translation>Apply</translation>
     </message>
