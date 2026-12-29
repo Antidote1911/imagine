@@ -2,6 +2,7 @@
 
 #include "../rawfixture.h"
 #include "../../src/ui/batchdialog.h"
+#include "../../src/ui/lensbatch.h"
 #include "../../src/ui/rawopen.h"
 #include "../../src/ui/recovery.h"
 
@@ -367,6 +368,24 @@ private slots:
         QVERIFY(readBytes(path) == original);
         QCOMPARE(none.files, 1);
         w.dropDocuments();
+    }
+
+    // Correction de l'objectif par lots : une photo RAW du même nom dans le dossier de destination reste, et le lot continue
+    void rawInTheLensBatchFolder()
+    {
+        QTemporaryDir in, out;
+        const QByteArray original = rawBytes();
+        QVERIFY(cliImage().save(in.filePath(QStringLiteral("photo.png"))) && cliImage().save(in.filePath(QStringLiteral("vue.png"))));
+        QVERIFY(writeText(out.filePath(QStringLiteral("photo.tif")), original));
+        LensBatchSettings st;
+        st.input = in.path();
+        st.output = out.path();
+        st.format = QStringLiteral("tif");
+        QStringList written, errors;
+        runLensBatch(st, written, errors);
+        QVERIFY(readBytes(out.filePath(QStringLiteral("photo.tif"))) == original);
+        QVERIFY2(errors.size() == 1 && errors[0].contains(QStringLiteral("photo RAW")), qPrintable(errors.join(QLatin1Char('|'))));
+        QCOMPARE(written, QStringList{out.filePath(QStringLiteral("vue.tif"))});
     }
 };
 

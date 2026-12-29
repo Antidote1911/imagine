@@ -6,6 +6,7 @@
 #include "imageprocessor.h"
 #include "session.h"
 #include "psdfiles.h"
+#include "rawopen.h"
 
 #include "core/colormanage.h"
 #include "core/colormode.h"
@@ -16,6 +17,7 @@
 #include <QCheckBox>
 #include <QColorSpace>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -147,6 +149,10 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         if (!folder.mkpath(".") || targets.contains(target) || QFileInfo(target) == info ||
             (QFileInfo::exists(target) && QFileInfo(target).canonicalFilePath().startsWith(input.path() + '/') && !outputInside)) {
             errors << QObject::tr("Destination indisponible ou en conflit avec une source (%1).").arg(target);
+            continue;
+        }
+        if (rawio::isRawFile(target)) { // rien ne remplace une photo RAW, quel que soit son suffixe
+            errors << QCoreApplication::translate("MainWindow", "« %1 » est une photo RAW, qu'Imagine ne remplace pas. Enregistrez dans un autre fichier.").arg(stem + '.' + st.format);
             continue;
         }
         targets.insert(target);
