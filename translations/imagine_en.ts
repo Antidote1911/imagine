@@ -30389,10 +30389,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Duplicate Layer</translation>
     </message>
     <message>
-        <source>Dupliquer les calques</source>
-        <translation>Duplicate Layers</translation>
-    </message>
-    <message>
         <source>Propriétés du calque</source>
         <translation>Layer Properties</translation>
     </message>

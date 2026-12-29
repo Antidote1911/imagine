@@ -8268,7 +8268,7 @@ private slots:
             s.undo();
             s.setLayerSelection({0, 1}, 1);
             QVERIFY(s.layerVia(false, blue));
-            QCOMPARE(label(), QStringLiteral("Dupliquer les calques"));
+            QCOMPARE(label(), QStringLiteral("Dupliquer le calque")); // PhotoCraft #14611
             s.undo();
             s.setLayerSelection({1}, 1);
             QVERIFY(s.groupSelected(QStringLiteral("Groupe")));

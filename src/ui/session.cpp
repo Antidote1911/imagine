@@ -10649,7 +10649,7 @@ QString Session::makeLayerVia(bool cut, img::Rgba8 background, bool pixels, cons
     const bool wholeShape = doc_.hasSelection() && !cut && !pixels && layer->shape && doc_.selectedLayers().size() == 1;
     // Plusieurs calques, ou un groupe, se dupliquent : l'état porte ce nom (PhotoCraft #30551)
     const bool several = doc_.selectedLayers().size() > 1, group = layer->group && !layer->artboard && !layer->frame;
-    const QString label = cut ? tr("Calque par Couper") : wholeShape ? tr("Calque de forme par Copier") : several ? tr("Dupliquer les calques") : group ? tr("Dupliquer le calque") : tr("Calque par Copier");
+    const QString label = cut ? tr("Calque par Couper") : wholeShape ? tr("Calque de forme par Copier") : several || group ? tr("Dupliquer le calque") : tr("Calque par Copier");
     if ((!doc_.hasSelection() || wholeShape) && !cut) {
         if (!doc_.duplicateSelected(copySuffix())) return {};
         for (const int i : doc_.selectedLayers()) doc_.layer(i).locks = 0; // la copie n'est pas verrouillée (PhotoCraft)
