@@ -320,10 +320,10 @@ std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeC
     return PathStrokeChoice{static_cast<Tool>(tool->currentData().toInt()), simulate->isChecked()};
 }
 
-std::optional<double> askWorkPathTolerance(QWidget* parent, double last)
+std::optional<double> askWorkPathTolerance(QWidget* parent, double last, const QString& title)
 {
     QDialog dlg(parent);
-    dlg.setWindowTitle(QObject::tr("Créer un tracé de travail"));
+    dlg.setWindowTitle(title.isEmpty() ? QObject::tr("Créer un tracé de travail") : title);
     auto* form = new QFormLayout(&dlg);
     auto* tolerance = new QDoubleSpinBox;
     tolerance->setObjectName(QStringLiteral("pathTolerance"));

@@ -46,6 +46,7 @@
 #include "matchfontdialog.h"
 #include "measurementlogpanel.h"
 #include "optionsbar.h"
+#include "pathdialogs.h"
 #include "printdialog.h"
 #include "propertylinkdialog.h"
 #include "psdfiles.h"
@@ -1611,12 +1612,17 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("select.deselectLayers"), {onSession(&Session::deselectLayers)}},
         {QStringLiteral("select.focusArea"), {[this] { focusArea(); }}},
-        // Sélection › Convertir en forme (règle de PhotoCraft) : le contour de la sélection, tracé avec une tolérance de
-        // 2 px, devient un calque de forme « Forme n » rempli de la couleur de premier plan
+        // Sélection › Convertir en forme (règle de PhotoCraft) : le contour de la sélection, tracé à la tolérance demandée
+        // (2 px d'abord, #214), devient un calque de forme « Forme n » rempli de la couleur de premier plan
         {QStringLiteral("select.convertToShape"), {[this] {
              Session* s = idleSession();
              if (!s || !s->doc().hasSelection()) return;
-             const img::Path path = img::traceSelection(s->doc().selection(), 2.0);
+             if (!actionsPanel_->playing()) {
+                 const auto chosen = askWorkPathTolerance(this, shapeTolerance_, tr("Convertir en forme"));
+                 if (!chosen) return;
+                 shapeTolerance_ = *chosen;
+             }
+             const img::Path path = img::traceSelection(s->doc().selection(), shapeTolerance_);
              if (s->newShapeLayer(path, s->docColor(toToolColor(tools_.foreground)), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
                  statusBar()->showMessage(tr("La sélection n'a pas de contour à convertir."), 5000);
          }}},

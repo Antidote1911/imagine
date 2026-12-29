@@ -71,8 +71,8 @@ struct PathStrokeChoice {
 };
 std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last, bool oneSubpath = false);
 
-// « Créer un tracé de travail » : Tolérance (0,5 à 10 pixels, 2 par défaut)
-std::optional<double> askWorkPathTolerance(QWidget* parent, double last);
+// « Créer un tracé de travail » : Tolérance (0,5 à 10 pixels, 2 par défaut) ; title : le titre d'une autre commande
+std::optional<double> askWorkPathTolerance(QWidget* parent, double last, const QString& title = {});
 
 // « Tracé de détourage » (Photoshop) : Tracé (Aucun, puis les tracés enregistrés), Flèche en pixels de périphérique (0 à
 // 100, une décimale ; 0 : celle de l'imprimante, PhotoCraft clipping_params). names : les tracés enregistrés ; chosen :

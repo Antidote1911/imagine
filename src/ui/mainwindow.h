@@ -913,6 +913,7 @@ private:
     PathStrokeChoice pathStroke_;
     ShapeSizeChoice shapeSize_; // dernière taille de « Créer un rectangle »…
     double workPathTolerance_ = 2.0;
+    double shapeTolerance_ = 2.0; // Sélection › Convertir en forme
     void pathAction(PathsPanel::Action action, bool dialog, const std::vector<int>& subs = {}, int operation = -1); // subs : composants visés (vide : tout) ; operation : celle que propose d'abord « Définir une sélection »
     std::vector<ContextItem> pathContextItems(QPointF docPos);
     void cycleDocuments(int step); // Ctrl+Tab : ordre d'ouverture
