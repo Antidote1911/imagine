@@ -561,7 +561,7 @@ void PropertiesPanel::rebuild()
     } else {
         if (l->adjustment && pagedAdjustment(*l->adjustment)) kindText = tr("Réglage"), iconName = adjustmentIcon(l->adjustment->kind);
         else if (l->adjustment) kindText = QString::fromStdString(l->name), iconName = adjustmentIcon(l->adjustment->kind);
-        else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("shapes");
+        else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("vector-shape"); // PhotoCraft #10787
         else if (l->fill) kindText = tr("Calque de remplissage"), iconName = QStringLiteral("paint-bucket");
         else if (l->frame) kindText = tr("Cadre"), iconName = QStringLiteral("image");
         else if (l->group) kindText = tr("Groupe"), iconName = QStringLiteral("folder");
