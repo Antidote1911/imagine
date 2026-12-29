@@ -867,6 +867,8 @@ bool unseen(char32_t c)
     return c == 0xAD || c == 0x34F || c == 0x61C || c == 0x17B4 || c == 0x17B5 || (c >= 0x180B && c <= 0x180F) || (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) ||
            (c >= 0x2060 && c <= 0x206F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || (c >= 0xE0000 && c <= 0xE0FFF);
 }
+bool invisibleJoiner(QChar c) { return c == QChar(0x200C) || c == QChar(0x200D) || c == QChar(0x2060); }
+
 bool unseenAt(const QString& s, int i)
 {
     if (s[i].isLowSurrogate() && i > 0) --i;
@@ -1715,6 +1717,14 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     for (int i = 0; i <= length; ++i) l.carets.push_back(line.cursorToX(line.textStart() + i));
                     width = wholePixelLine(*info, l, line, rtl ? cellsOf(line, para, rtl) : std::vector<Cell>(), px, squeezed ? 0 : room - hyphenWidth, stretched);
                 }
+                // Texte de point : les espaces de fin pendent hors de la ligne, avec les liants invisibles qui les suivent (PhotoCraft #12326)
+                if (!t.box && !rtl && !vanished(*info)) {
+                    int tail = length;
+                    while (tail > 0 && (para[start + tail - 1].isSpace() || invisibleJoiner(para[start + tail - 1]))) --tail;
+                    while (tail < length && !para[start + tail].isSpace()) ++tail; // un liant collé à une lettre reste avec elle
+                    if (tail < length)
+                        width = std::min(width, l.carets.empty() ? line.cursorToX(start + tail) - line.cursorToX(start) : l.carets[static_cast<size_t>(tail)] - l.carets.front());
+                }
                 // Ce qui sort, mesuré après les arrondis : du bord du signe à sa lettre
                 double hangLeft = 0, hangRight = 0;
                 std::pair<int, int> held{-1, -1};
@@ -1752,9 +1762,9 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                     const auto rooms = roomsOf(*info, squeezed ? least : widest, startsFrom(line), l.start, length);
                     if (const double w = fitLine(*info, l, cellsOf(line, para, false), rooms, px, room - hyphenWidth); w > 0) width = w;
                 }
-                // Les espaces de fin d'une ligne de droite à gauche sortent du cadre, à gauche
+                // Les espaces de fin d'une ligne de droite à gauche sortent du cadre ou de la ligne, à gauche
                 double hung = 0;
-                if (t.box && rtl && !own && !vanished(*info)) {
+                if (rtl && !own && !vanished(*info) && (t.box || (length > 0 && para[start + length - 1].isSpace()))) {
                     std::vector<Cell> cells = cellsOf(line, para, rtl);
                     const Cell ink = inkOf(*info, l, cells);
                     if (!info->glyphOffsets.empty())
@@ -1763,9 +1773,12 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                             cells[static_cast<size_t>(i)].left += by;
                             cells[static_cast<size_t>(i)].right += by;
                         }
-                    caretsAt(l, cells, rtl);
                     hung = ink.left;
-                    width = ink.right - ink.left;
+                    if (px && !t.box) width -= hung; // les points d'insertion sont déjà aux pixels entiers
+                    else {
+                        caretsAt(l, cells, rtl);
+                        width = ink.right - ink.left;
+                    }
                 }
                 const double hyphenAt = cut && rtl ? openForHyphen(*info, l, line, cellsOf(line, para, rtl), hyphenWidth) : width;
                 width += hyphenWidth;

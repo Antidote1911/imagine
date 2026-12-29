@@ -504,6 +504,34 @@ private slots:
         c->cancelTransform();
         s->setUnsaved(false);
     }
+
+    // Les espaces de fin d'un texte de point ne décalent pas la ligne, avec un liant invisible aussi (PhotoCraft #12326)
+    void hangingSpaceBeforeJoiner418()
+    {
+        const auto ends = [](const std::string& text, img::TextContent::Align align, float scaleX, bool whole) {
+            img::TextContent t = content(text, 200, 100, 40);
+            t.align = align;
+            t.hscale = scaleX * 100;
+            t.fractionalWidths = !whole;
+            img::Layer l;
+            l.text = std::make_shared<const img::TextContent>(t);
+            renderTextLayer(l);
+            return img::contentBounds(l);
+        };
+        using A = img::TextContent::Align;
+        for (const bool whole : {false, true})
+            for (const float scale : {1.f, 0.5f})
+                for (const A align : {A::Right, A::Center}) {
+                    const img::Rect plain = ends("ab", align, scale, whole);
+                    QVERIFY(!plain.empty());
+                    for (const char* text : {"ab ", "ab   ", "ab \u200D", "ab  \u200D", "ab \u2060", "ab\u200C \u200C"}) {
+                        const img::Rect r = ends(text, align, scale, whole);
+                        QVERIFY2(r == plain, qPrintable(QStringLiteral("« %1 » %2 %3 : %4 au lieu de %5").arg(QString::fromUtf8(text).toHtmlEscaped()).arg(int(align)).arg(scale).arg(r.x).arg(plain.x)));
+                    }
+                    const img::Rect hebrew = ends("שלום", align, scale, whole), spaced = ends("שלום  ", align, scale, whole);
+                    QVERIFY2(std::abs(spaced.x - hebrew.x) <= 1 && std::abs(spaced.w - hebrew.w) <= 1, qPrintable(QStringLiteral("%1 au lieu de %2").arg(spaced.x).arg(hebrew.x)));
+                }
+    }
 };
 
 static const UiTestsIn<UiTest418ObjetsA> registered;
