@@ -968,6 +968,7 @@ void MainWindow::createMenus()
             if (lastFilter_ && lastFilter_->gallery) lastFilter_->gallery = false;
             updateActions();
         }
+        if (id == QLatin1String("file.save") && !actionsPanel_->stepRefusal().isEmpty()) return false; // l'original est gardé
         if (refused) return false;
         return true;
     };

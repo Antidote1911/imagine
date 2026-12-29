@@ -269,7 +269,7 @@ void Session::markSaved(const QString& path)
     path_ = path;
     stampFile();
     modified_ = false;
-    fileReplaced_ = false;
+    fileReplaced_ = rawOriginal_ = false;
     if (fresh_) { // ouverture d'un fichier : l'instantané d'ouverture prend son nom
         history_.setOpenSnapshotName(title().toStdString());
         fresh_ = false;

@@ -16899,6 +16899,14 @@ Do you want to continue?</translation>
         <translation>“%1” is the document&apos;s own file: choose another folder for the copy.</translation>
     </message>
     <message>
+        <source>« %1 » est un fichier PostScript, qu&apos;Imagine n&apos;écrit pas. Enregistrez dans un autre fichier.</source>
+        <translation>“%1” is a PostScript file, which Imagine cannot write. Save to another file.</translation>
+    </message>
+    <message>
+        <source>« %1 » est une photo RAW, qu&apos;Imagine ne remplace pas. Enregistrez dans un autre fichier.</source>
+        <translation>“%1” is a raw photo, which Imagine does not replace. Save to another file.</translation>
+    </message>
+    <message>
         <source>Dupliquer le plan de travail</source>
         <translation>Duplicate Artboard</translation>
     </message>
@@ -42230,6 +42238,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>c&apos;est un dossier</source>
         <translation>this is a folder</translation>
+    </message>
+    <message>
+        <source>c&apos;est une photo RAW, qu&apos;Imagine ne remplace pas : choisissez un autre fichier</source>
+        <translation>this is a raw photo, which Imagine does not replace: choose another file</translation>
     </message>
     <message>
         <source>`%1` : l&apos;étape de Photoshop « %2 » n&apos;a pas encore d&apos;équivalent dans Imagine</source>

@@ -17,6 +17,7 @@ img::GlobalLight newDocumentLight();
 Session* openedSession(img::Document doc, const QString& path);
 void openHelpPage(); // celle d'En savoir plus
 bool isOwnFile(const Session* s, const QString& path);
+QString keptOriginal(const Session* s, const QString& path); // pourquoi ce fichier ne se remplace pas sans demander ; vide : il le peut
 bool savesCopy(const Session* s, const QString& path, const imageio::WriteOptions& options);
 std::vector<int> chosenComponents(const CanvasWidget* c, Tool tool);
 bool clipboardHasImage(const QMimeData* data);

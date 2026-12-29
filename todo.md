@@ -61,6 +61,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Version 0.48.0
 
+- [x] Une photo RAW n'est plus remplacée, quel que soit son suffixe (`test_430_relecture.cpp`) : Enregistrer, fermeture, actions, lots,
+      droplets, `imagine-cli` et contenu d'un objet lié.
+- [ ] Photos RAW : une étape Enregistrer sous ouvre toujours sa boîte pendant une action ; un RAW forcé par Ouvrir sous, sans signature
+      connue, n'est plus protégé après une récupération automatique ; un lot de correction d'objectif vers un dossier qui contient déjà
+      un RAW du même nom n'a pas été vérifié.
 - [x] Pilotage : les étapes d'action qui portent un chemin (Traitement par lots, calque vidéo d'après un fichier, remplacer le
       métrage) sont fermées aussi quand elles arrivent sous la commande générique `actions.photoshopStep` (`remotePolicy`). Tout
       nouveau genre d'étape à chemin s'ajoute à `stepRefusal`.
