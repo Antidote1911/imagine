@@ -1617,12 +1617,19 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("select.convertToShape"), {[this] {
              Session* s = idleSession();
              if (!s || !s->doc().hasSelection()) return;
-             if (!actionsPanel_->playing()) {
-                 const auto chosen = askWorkPathTolerance(this, shapeTolerance_, tr("Convertir en forme"));
+             // À la lecture, la tolérance de l'étape, sans boîte ; 2 px si elle n'en dit pas (enregistrée avant la boîte)
+             double tolerance = 2;
+             const bool playing = actionsPanel_->playing();
+             if (!playing || actionsPanel_->stepAsks()) {
+                 const auto chosen = askWorkPathTolerance(this, playing ? tolerance : shapeTolerance_, tr("Convertir en forme"));
                  if (!chosen) return;
-                 shapeTolerance_ = *chosen;
+                 tolerance = *chosen;
+                 if (!playing) shapeTolerance_ = tolerance;
+             } else if (const auto values = actionsPanel_->takeStepValues(); values && !values->empty() && values->front().starts_with("s:")) {
+                 bool ok = false;
+                 if (const double v = QString::fromStdString(values->front()).mid(2).toDouble(&ok); ok && std::isfinite(v)) tolerance = std::clamp(v, 0.5, 10.0);
              }
-             const img::Path path = img::traceSelection(s->doc().selection(), shapeTolerance_);
+             const img::Path path = img::traceSelection(s->doc().selection(), tolerance);
              if (s->newShapeLayer(path, s->docColor(toToolColor(tools_.foreground)), tr("Forme"), std::nullopt, tr("Convertir en forme")) < 0)
                  statusBar()->showMessage(tr("La sélection n'a pas de contour à convertir."), 5000);
          }}},

@@ -220,7 +220,7 @@ Outcome Player::play(const img::ActionStep& step)
     if (const auto* c = command(QString::fromStdString(step.command)); c && !c->label.isEmpty()) shown.label = c->label.toStdString();
     shown.hasDialog = true; // une boîte sans réglages donnés garde ses valeurs de départ
     Outcome out = playSteps({shown});
-    if (out.ok && valuesPending_ && !step.values.empty() && step.command != img::kActionPhotoshopStep && !step.values[0].starts_with("x:")) {
+    if (out.ok && valuesPending_ && !window_->actionsPanel()->stepValuesTaken() && !step.values.empty() && step.command != img::kActionPhotoshopStep && !step.values[0].starts_with("x:")) {
         out.ok = false;
         out.why = text(QT_TRANSLATE_NOOP("cli", "cette commande n'ouvre pas de boîte : elle ne prend pas de réglages"));
     }

@@ -1282,6 +1282,7 @@ int ActionsPanel::playStep(const img::ActionStep& s)
         } else if (runRecorded) ran = runRecorded(s);
         if (!ran) {
             applyPending_ = s.hasDialog || s.dialog;
+            valuesTaken_ = false;
             applyValues_ = stepValues ? stepValues(s) : s.values;
             applyInteractive_ = s.dialog;
             // La boîte d'un réglage part du réglage de l'étape : ses champs n'en disent pas toujours tout
@@ -1393,6 +1394,7 @@ std::optional<std::vector<std::string>> ActionsPanel::takeStepValues()
 {
     if (!applyPending_) return std::nullopt;
     applyPending_ = false;
+    valuesTaken_ = true;
     return applyValues_;
 }
 
