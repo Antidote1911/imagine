@@ -94,6 +94,129 @@ private slots:
         QVERIFY(clock.elapsed() < 2500);
         QThread::msleep(3100); // le fil abandonné finit avant les variables de l'essai
     }
+
+    // Remplacer le contenu, Rééditer le lien et Mettre à jour laissent la fenêtre répondre
+    void smartContentsChangeAside()
+    {
+        QTemporaryDir dir;
+        const QString small = dir.filePath(QStringLiteral("petit.png")), big = dir.filePath(QStringLiteral("grand.png")), linked = dir.filePath(QStringLiteral("lie.png"));
+        noise(small, 100, 80);
+        noise(big, 5000, 4000);
+        noise(linked, 100, 80);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(900, 700, true);
+        Session* s = w.currentSession();
+        const auto smart = [&] { return s->doc().activeLayer()->smart; };
+        bool working = false, answered = false;
+        const auto watched = [&](const std::function<bool()>& run) {
+            working = true, answered = false;
+            QTimer::singleShot(0, &w, [&] { answered = working; });
+            const bool done = run();
+            working = false;
+            return done && answered;
+        };
+        w.placeFile(false, small);
+        w.currentCanvas()->commitTransform();
+        QVERIFY(smart());
+        const int before = s->history().index();
+        QVERIFY(watched([&] { return w.replaceSmartContents(big); }));
+        QCOMPARE(smart()->contents->width(), 5000);
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        QCOMPARE(smart()->contents->width(), 100);
+
+        w.placeFile(true, linked);
+        w.currentCanvas()->commitTransform();
+        QVERIFY(smart() && smart()->linked());
+        QVERIFY(QFile::remove(linked) && QFile::copy(big, linked));
+        QVERIFY(watched([&] {
+            w.updateLinkedContent(false);
+            return smart()->contents->width() == 5000;
+        }));
+        QVERIFY(w.relinkSmartObject(small));
+        QCOMPARE(smart()->contents->width(), 100);
+        QCOMPARE(smart()->linkedPath, small.toStdString());
+        QVERIFY(watched([&] { return w.relinkSmartObject(big); }));
+        QCOMPARE(smart()->contents->width(), 5000);
+    }
+
+    // Un document changé, ou qui n'est plus devant, pendant le calcul ne reçoit pas un résultat périmé
+    void staleSmartResultIsDropped()
+    {
+        MainWindow w;
+        w.show();
+        w.newDocument(900, 700, true);
+        Session* s = w.currentSession();
+        const auto slow = [](img::Document& d) {
+            QThread::msleep(200);
+            d.layer(0).name = "Fini";
+            return true;
+        };
+        QVERIFY(w.editLayersAside(s, QStringLiteral("Essai"), slow, QStringLiteral("Essai")));
+        QCOMPARE(s->doc().layer(0).name, std::string("Fini"));
+        s->undo();
+        const std::string name = s->doc().layer(0).name;
+        QTimer::singleShot(0, &w, [&] {
+            s->doc().layer(0).pixels.fillRect({0, 0, 5, 5}, {0, 0, 255, 255});
+            s->commit(QStringLiteral("Autre"));
+        });
+        QVERIFY(!w.editLayersAside(s, QStringLiteral("Essai"), slow, QStringLiteral("Essai")));
+        QCOMPARE(s->doc().layer(0).name, name);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("a changé")));
+        QTimer::singleShot(0, &w, [&] { w.newDocument(20, 20, true); });
+        QVERIFY(!w.editLayersAside(s, QStringLiteral("Essai"), slow, QStringLiteral("Essai")));
+        QCOMPARE(s->doc().layer(0).name, name);
+    }
+
+    // Ouvrir en tant qu'objet dynamique suit la balise sRVB des données EXIF et les règles de couleur, comme Ouvrir (PhotoCraft #204)
+    void smartObjectOpensWithItsColours()
+    {
+        const auto kept = img::colorSettings();
+        const auto restore = qScopeGuard([&] { img::colorSettings() = kept; });
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("photo.jpg"));
+        QImage image(12, 8, QImage::Format_RGB32);
+        image.fill(QColor(200, 60, 40));
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "jpeg"));
+        img::ExifFields fields;
+        fields.photo.push_back({0xA001, 3, 1, {1, 0}});
+        const std::vector<uint8_t> block = img::exifBlock(fields);
+        QByteArray app(reinterpret_cast<const char*>(block.data()), qsizetype(block.size()));
+        if (!app.startsWith("Exif")) app.prepend(QByteArray("Exif\0\0", 6));
+        const int size = int(app.size()) + 2;
+        jpeg.insert(2, QByteArray("\xff\xe1", 2) + char(size >> 8) + char(size & 255) + app);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(jpeg) == jpeg.size());
+        file.close();
+        for (const bool ignore : {false, true}) {
+            Preferences prefs = Preferences::load();
+            prefs.ignoreExifProfile = ignore;
+            prefs.save();
+            MainWindow w; // relit les réglages de couleur
+            img::colorSettings().rgb = "display-p3";
+            img::colorSettings().askMismatch = false;
+            w.openAsSmartObject(path);
+            const img::Document& doc = w.currentSession()->doc();
+            QVERIFY(doc.layer(0).smart);
+            QVERIFY(doc.color.profile == img::IccProfile::builtin(ignore ? "display-p3" : "srgb"));
+            QCOMPARE(doc.layer(0).smart->contents->color.profile != nullptr, !ignore);
+        }
+        // Une règle Convertir s'applique au document, comme à l'ouverture
+        Preferences prefs = Preferences::load();
+        prefs.ignoreExifProfile = false;
+        prefs.save();
+        MainWindow w;
+        img::colorSettings().rgb = "display-p3";
+        img::colorSettings().askMismatch = false;
+        img::colorSettings().policyRgb = img::ColorPolicy::Convert;
+        w.openAsSmartObject(path);
+        QVERIFY(w.currentSession()->doc().color.profile == img::IccProfile::builtin("display-p3"));
+        QVERIFY(w.currentSession()->doc().layer(0).smart);
+    }
 };
 
 static const UiTestsIn<UiTest449Fichiers> registered;
