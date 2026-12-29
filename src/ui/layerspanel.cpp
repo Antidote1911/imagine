@@ -1897,6 +1897,19 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     widenFields(this);
 }
 
+// Une valeur tapée, ou dont l'état d'historique est encore attendu, va au document où elle a été donnée
+void LayersPanel::keepTyped()
+{
+    if (!session_) return;
+    for (QSpinBox* field : {opacity_, fill_}) {
+        if (field->hasFocus()) field->interpretText();
+        QTimer* late = field == opacity_ ? opacityCommit_ : fillCommit_;
+        if (!late->isActive()) continue;
+        late->stop();
+        field == opacity_ ? session_->commitLayerOpacity() : session_->commitLayerFillOpacity();
+    }
+}
+
 void LayersPanel::typeOpacity(int percent, bool fill)
 {
     QSpinBox* field = fill ? fill_ : opacity_;
@@ -2848,6 +2861,7 @@ void LayersPanel::setSession(Session* session)
 {
     if (session_ == session) return;
     stopEyes_();
+    keepTyped();
     if (session_) {
         clearDropPreview();
         filterStates_[session_] = {filterState(), isolation_, list_->verticalScrollBar()->value()};

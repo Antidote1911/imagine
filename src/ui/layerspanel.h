@@ -226,6 +226,7 @@ private:
     class QLabel *opacityLabel_ = nullptr, *lockLabel_ = nullptr, *fillLabel_ = nullptr;
     int footGap_ = 0;
     std::function<void()> stopEyes_;
+    void keepTyped();
     QTimer* opacityCommit_;
     QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
     QToolButton* locks_[5] = {}; // transparence, image, position, imbrication automatique, tout

@@ -129,6 +129,44 @@ private slots:
         QVERIFY2(shown(two) == before, "Échap a rendu les yeux de l'autre document");
         mouse(list, QEvent::MouseButtonRelease, eye(list, 3));
     }
+
+    // Une opacité tapée sans Entrée, puis un autre onglet : la valeur et son état vont au document où elle a été tapée
+    void typedOpacityStaysInItsDocument()
+    {
+        for (const char* name : {"panelOpacity", "fill"}) {
+            MainWindow w;
+            w.show();
+            Session* one = filled(w);
+            Session* two = filled(w);
+            QTabWidget* tabs = w.documentArea()->tabs();
+            tabs->setCurrentIndex(0);
+            QVERIFY(w.currentSession() == one);
+            w.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&w));
+            auto* field = w.findChild<LayersPanel*>()->findChild<QSpinBox*>(QLatin1String(name));
+            QVERIFY(field);
+            const auto value = [name](Session* s) { const img::Layer& l = s->doc().layer(2); return qRound((qstrcmp(name, "fill") ? l.opacity : l.fillOpacity) * 100 / 255.); };
+            const int steps = one->history().index(), other = two->history().index();
+            field->setFocus();
+            field->selectAll();
+            QTest::keyClicks(field, QStringLiteral("40"));
+            tabs->setCurrentIndex(1);
+            QTest::qWait(600);
+            QCOMPARE(value(two), 100);
+            QCOMPARE(two->history().index(), other);
+            QCOMPARE(value(one), 40);
+            QCOMPARE(one->history().index(), steps + 1);
+            one->undo();
+            QCOMPARE(value(one), 100);
+            // La valeur déjà donnée, son état encore attendu
+            tabs->setCurrentIndex(0);
+            field->setValue(60);
+            tabs->setCurrentIndex(1);
+            QTest::qWait(600);
+            QCOMPARE(two->history().index(), other);
+            QCOMPARE(one->history().index(), steps + 1);
+        }
+    }
 };
 
 static const UiTestsIn<UiTest430AutreDocument> registered;
