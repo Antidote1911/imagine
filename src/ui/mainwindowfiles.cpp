@@ -342,6 +342,11 @@ bool MainWindow::closeViews(QWidget* kept, bool fromTab, bool quitting)
         optionsBar_->refresh();
     });
     CloseAnswers answers;
+    // Tout fermer et Fermer les autres sur plusieurs documents, modifiés ou non : la case est là à chaque question (PhotoCraft #29990)
+    std::set<const Session*> closed;
+    for (const View& v : views)
+        if (!kept || static_cast<CanvasWidget*>(kept)->session() != v.canvas->session()) closed.insert(v.canvas->session());
+    answers.several = closed.size() > 1;
     for (const View& v : views)
         if (Session* s = v.canvas->session(); s->isModified() && (!kept || static_cast<CanvasWidget*>(kept)->session() != s) && !answers.has(s)) answers.asked.emplace_back(s);
     // Le contenu ouvert d'un objet dynamique se ferme avant le document qui le porte : l'enregistrer demande ce document
@@ -1337,7 +1342,7 @@ bool MainWindow::closeTab(int index, bool several, CloseAnswers* answers)
                 // Ctrl+D répond « Ne pas enregistrer » (PhotoCraft #533) ; Alt et la lettre soulignée d'un bouton aussi
                 connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_D), &box), &QShortcut::activated, box.button(QMessageBox::Discard), &QAbstractButton::click);
                 QCheckBox* all = nullptr;
-                if (answers && std::ranges::count_if(answers->asked, [this](const QPointer<Session>& o) { return o && o->isModified() && !viewsOf(o).empty(); }) > 1) {
+                if (answers && (answers->several || std::ranges::count_if(answers->asked, [this](const QPointer<Session>& o) { return o && o->isModified() && !viewsOf(o).empty(); }) > 1)) {
                     all = new QCheckBox(tr("Appliquer à tous"));
                     all->setObjectName(QStringLiteral("closeApplyToAll"));
                     box.setCheckBox(all);

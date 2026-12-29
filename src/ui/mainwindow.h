@@ -633,6 +633,7 @@ private:
     struct CloseAnswers {
         std::vector<QPointer<Session>> asked;
         std::optional<QMessageBox::StandardButton> all;
+        bool several = false; // la commande ferme plusieurs documents
         bool has(const Session* s) const { return std::ranges::any_of(asked, [s](const QPointer<Session>& o) { return o == s; }); }
     };
     // faux si l'utilisateur annule ; kept reste ouvert ; quitting : chaque document se demande seul (PhotoCraft #29991)

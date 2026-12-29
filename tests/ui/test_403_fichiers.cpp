@@ -308,9 +308,9 @@ private slots:
             w.command(QLatin1String(id))->trigger();
             return offers.join(QString());
         };
-        // Sans la case, chaque document se demande ; le dernier seul ne l'offre plus
+        // Sans la case, chaque document se demande, et l'offre jusqu'au dernier (PhotoCraft #29990)
         open(3);
-        QCOMPARE(run("file.closeAll", QMessageBox::Discard, false), QStringLiteral("++-"));
+        QCOMPARE(run("file.closeAll", QMessageBox::Discard, false), QStringLiteral("+++"));
         QCOMPARE(w.documentArea()->count(), 0);
         open(3);
         QCOMPARE(run("file.closeAll", QMessageBox::Discard, true), QStringLiteral("+"));
