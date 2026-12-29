@@ -7546,7 +7546,14 @@ void CanvasWidget::finishObjectSelect()
         done = session_->objectSelection(r.toAlignedRect(), {}, tools_->object.allLayers, objOp_, tools_->object.subtract, tools_->object.hardEdge);
     }
     QApplication::restoreOverrideCursor();
-    if (!done) emit message(tr("Aucun objet trouvé."));
+    if (!done) {
+        // Rien sous le clic dans le calque actif : dire pourquoi (PhotoCraft #6549)
+        const img::Layer* l = session_->doc().activeLayer();
+        const int x = static_cast<int>(std::floor(objStart_.x())), y = static_cast<int>(std::floor(objStart_.y()));
+        const bool bare = click && !tools_->object.allLayers && l && l->hasPixels() && session_->docRect().contains(x, y) && l->pixels.pixel(x - l->x, y - l->y).a == 0;
+        emit message(bare ? tr("Le calque actif n'a pas de pixels ici : activez Échantillonner tous les calques ou choisissez un calque qui a des pixels.")
+                          : tr("Aucun objet trouvé."));
+    }
     else if (recorder::on() && (!click || tools_->object.finder)) {
         using Op = recorder::Op;
         const ObjectSelectSettings& o = tools_->object;

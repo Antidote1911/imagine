@@ -3632,6 +3632,10 @@
         <translation>Move</translation>
     </message>
     <message>
+        <source>Le calque actif n&apos;a pas de pixels ici : activez Échantillonner tous les calques ou choisissez un calque qui a des pixels.</source>
+        <translation>The active layer has no pixels here: turn on Sample All Layers or select a layer with pixels.</translation>
+    </message>
+    <message>
         <source>Aucun objet trouvé.</source>
         <translation>No objects found.</translation>
     </message>
@@ -8990,12 +8994,12 @@ or drop a file in the window.</translation>
 <context>
     <name>HistoryPanel</name>
     <message>
-        <source>Avancer d&apos;un pas</source>
-        <translation>Step Forward</translation>
-    </message>
-    <message>
         <source>Renommer</source>
         <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Avancer d&apos;un pas</source>
+        <translation>Step Forward</translation>
     </message>
     <message>
         <source>Reculer d&apos;un pas</source>

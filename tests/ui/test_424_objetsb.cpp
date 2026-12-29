@@ -208,6 +208,25 @@ private slots:
         wheel(0, {}, Qt::ScrollEnd);
         c->session()->setUnsaved(false);
     }
+
+    // Sélection d'objet : un clic là où le calque actif est vide dit pourquoi rien n'est choisi (PhotoCraft #6549)
+    void objectClickOnEmptyLayer()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = w.newDocument(200, 150, true);
+        Session* s = c->session();
+        s->addLayer();
+        w.setTool(Tool::ObjectSelection);
+        w.tools().object.finder = true;
+        w.tools().object.allLayers = false;
+        QSignalSpy said(c, &CanvasWidget::message);
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({100, 70}).toPoint());
+        QTRY_VERIFY(!said.isEmpty());
+        QVERIFY(said.last().at(0).toString().startsWith(QStringLiteral("Le calque actif n'a pas de pixels ici")));
+        QVERIFY(!s->doc().hasSelection());
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest424ObjetsB> registered;
 #include "test_424_objetsb.moc"
