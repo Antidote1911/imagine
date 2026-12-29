@@ -71,6 +71,9 @@ extern const std::array<std::string_view, 17> kAdjustmentKeys;
 std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const Bytes* cged, const Context& c);
 std::optional<Bytes> completeLookupProfile(View block, const Adjustment& adjustment);
 std::vector<Block> writeAdjustment(const Adjustment& a, const Context& c);
+// L'évènement « colorLookup » d'une action (PhotoCraft : la table, son nom et Simuler). Rien : à garder tel quel
+std::optional<Adjustment> lookupFromAction(const Descriptor& d);
+std::optional<Descriptor> lookupToAction(const Adjustment& a);
 
 // Tracés : positions en fractions du document, sur 26 octets par enregistrement.
 Path parsePath(View records, int width, int height, bool* initialFill = nullptr);

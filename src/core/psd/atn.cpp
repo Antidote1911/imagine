@@ -405,7 +405,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
-    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"}, {"Trap", "trap"},
+    {"Btch", "batch"}, {"ASty", "applyStyle"}, {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"}, {"RplC", "replaceColor"}, {"Trap", "trap"},
 };
 
 std::string codeOf(const Item& it)
@@ -431,13 +431,13 @@ constexpr std::pair<Adjustment::Kind, const char*> kAdjustments[] = {
     {Adjustment::Kind::ColorBalance, "ClrB"},   {Adjustment::Kind::Vibrance, "vibrance"}, {Adjustment::Kind::Exposure, "Exps"},
     {Adjustment::Kind::PhotoFilter, "PhtF"},    {Adjustment::Kind::BlackWhite, "BanW"},   {Adjustment::Kind::ChannelMixer, "ChnM"},
     {Adjustment::Kind::SelectiveColor, "SlcC"}, {Adjustment::Kind::GradientMap, "GdMp"}, {Adjustment::Kind::ClarityDehaze, "clarity"},
-    {Adjustment::Kind::Grain, "grainAdjustment"},
+    {Adjustment::Kind::Grain, "grainAdjustment"}, {Adjustment::Kind::ColorLookup, "colorLookup"},
 };
 constexpr std::pair<const char*, const char*> kAdjustmentCommands[] = {
     {"Lvls", "levels"},       {"Crvs", "curves"},   {"HStr", "hueSaturation"}, {"BrgC", "brightnessContrast"}, {"Thrs", "threshold"},
     {"Pstr", "posterize"},    {"ClrB", "colorBalance"}, {"vibrance", "vibrance"}, {"Exps", "exposure"},           {"PhtF", "photoFilter"},
     {"BanW", "blackWhite"},   {"ChnM", "channelMixer"}, {"SlcC", "selectiveColor"}, {"GdMp", "gradientMap"},
-    {"clarity", "clarityDehaze"}, {"grainAdjustment", "grain"},
+    {"clarity", "clarityDehaze"}, {"grainAdjustment", "grain"}, {"colorLookup", "colorLookup"},
 };
 constexpr const char* kTones[] = {"ShdL", "MdtL", "HghL"};
 constexpr const char* kInks[] = {"Rd  ", "Yllw", "Grn ", "Cyn ", "Bl  ", "Mgnt"};
@@ -468,6 +468,7 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
         d.classId = cls;
         return toneAdjustment(d);
     }
+    if (cls == "colorLookup") return psd::lookupFromAction(d);
     const auto within = [](double v, double lo, double hi) { return static_cast<float>(std::clamp(v, lo, hi)); };
     Adjustment a;
     if (cls == "BrgC") {
@@ -596,6 +597,13 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
     return a;
 }
 
+// Des points médians tous au milieu ne disent rien de plus que leur absence
+Adjustment plainMidpoints(Adjustment a)
+{
+    if (std::ranges::all_of(a.gradientMidpoints, [](float m) { return m == 0.5f; })) a.gradientMidpoints.clear();
+    return a;
+}
+
 std::optional<Descriptor> adjustmentTo(const Adjustment& a)
 {
     using K = Adjustment::Kind;
@@ -606,6 +614,22 @@ std::optional<Descriptor> adjustmentTo(const Adjustment& a)
     case K::Levels:
     case K::Curves:
     case K::HueSaturation: return toneDescriptor(a);
+    case K::ColorLookup: return psd::lookupToAction(a);
+    case K::GradientMap: {
+        FillContent f;
+        f.kind = FillContent::Kind::Gradient;
+        f.stops = a.gradientStops;
+        f.midpoints = a.gradientMidpoints;
+        f.smoothness = a.gradientSmoothness;
+        f.method = a.gradientMethod;
+        f.reverse = a.reverse;
+        f.dither = a.dither;
+        Context c;
+        const Descriptor fill = fillToDesc(f, c).second;
+        for (const char* key : {"gradientsInterpolationMethod", "Grad", "Rvrs", "Dthr"})
+            if (const Value* v = fill.get(key)) d.with(key, *v);
+        break;
+    }
     case K::BrightnessContrast: d.with("Brgh", whole(a.brightness)).with("Cntr", whole(a.contrast)).with("useLegacy", Value::boolean(a.legacy)); break;
     case K::Threshold: d.with("Lvl ", whole(a.threshold)); break;
     case K::Posterize: d.with("Lvls", whole(a.levels)); break;
@@ -2288,6 +2312,89 @@ std::optional<Descriptor> matchColorTo(const std::vector<std::string>& values)
     return d;
 }
 
+// Flou de forme sans forme nommée : le rayon, avec le cercle. Une forme de Photoshop, désignée par son identifiant, reste à lui
+// (les formes d'Imagine n'en ont pas)
+Mapped shapeBlurStep(const Descriptor& d)
+{
+    const Value* r = d.get("Rds ");
+    if (!only(d, {"Rds "}) || (r && (r->type != Value::Type::Unit || r->text != "#Pxl" || !(r->number >= 5 && r->number <= 1000)))) return {};
+    std::vector<std::string> values{"-"};
+    field(values, r ? r->number : 10);
+    values.push_back("l:[0]");
+    return {stepOf("filter.blur.shapeBlur", std::move(values), true)};
+}
+std::optional<Descriptor> shapeBlurTo(const std::vector<std::string>& values)
+{
+    const auto f = fieldsOf(values);
+    if (!f || f->numbers.size() != 1 || std::ranges::find(values, "l:[0]") == values.end()) return std::nullopt;
+    return std::move(Descriptor().with("Rds ", Value::unit("#Pxl", f->numbers[0])));
+}
+
+// Remplacement de couleur : la boîte Lab des échantillons, sans passer par le RVB. Une couleur choisie seule n'en a pas : elle
+// reste à Imagine
+constexpr const char* kReplaced[] = {"Fzns", "Mnm ", "Mxm ", "H   ", "Strt", "Lght", "colorModel"};
+const std::vector<std::string> kReplacedLead{"-", "b:0"}; // Aperçu, Couleurs localisées
+constexpr const char* kLab[] = {"Lmnc", "A   ", "B   "};
+std::optional<std::array<double, 3>> labOf(const Descriptor* d)
+{
+    if (!d || d->classId != "LbCl" || d->items.size() != 3) return std::nullopt;
+    std::array<double, 3> lab;
+    for (size_t i = 0; i < 3; ++i) {
+        const Value* v = d->get(kLab[i]);
+        if (!v || v->type != Value::Type::Double || !std::isfinite(v->number)) return std::nullopt;
+        lab[i] = v->number;
+    }
+    return lab;
+}
+Mapped replaceColorStep(const Descriptor& d)
+{
+    const auto lo = labOf(d.obj("Mnm ")), hi = labOf(d.obj("Mxm "));
+    if (d.items.size() != std::size(kReplaced) || !lo || !hi) return {};
+    for (size_t i = 0; i < 3; ++i)
+        if ((*lo)[i] > (*hi)[i]) return {};
+    const auto whole = [&](const char* key, double low, double high) -> std::optional<double> {
+        const Value* v = d.get(key);
+        return v && v->type == Value::Type::Integer ? std::optional(std::clamp(v->number, low, high)) : std::nullopt;
+    };
+    const auto fuzz = whole("Fzns", 0, 200), hue = whole("H   ", -180, 180), sat = whole("Strt", -100, 100), light = whole("Lght", -100, 100), model = whole("colorModel", -1, 1);
+    if (!fuzz || !hue || !sat || !light || model != 0) return {};
+    std::string box = "l:[";
+    for (const auto& corner : {*lo, *hi})
+        for (const double v : corner) box += (box.size() > 3 ? "," : "") + numberText(v);
+    std::vector<std::string> values(kReplacedLead);
+    field(values, *fuzz);
+    values.insert(values.end(), {"-", "-"});
+    for (const double v : {*hue, *sat, *light}) field(values, v);
+    values.push_back(box + "]");
+    return {stepOf("image.adjustments.replaceColor", std::move(values), true)};
+}
+std::optional<Descriptor> replaceColorTo(const std::vector<std::string>& values)
+{
+    const auto f = fieldsOf(values);
+    if (!f || f->numbers.size() != 4 || std::ranges::any_of(f->numbers, [](double v) { return std::fmod(v, 1) != 0; })) return std::nullopt;
+    if (values.size() < 2 || values[1] == "b:1") return std::nullopt; // Couleurs localisées
+    const auto text = std::ranges::find_if(values, [](const std::string& v) { return v.starts_with("l:["); });
+    if (text == values.end() || !text->ends_with("]")) return std::nullopt;
+    std::vector<double> box;
+    for (size_t at = 3; at < text->size(); at = std::min(text->find(',', at), text->size() - 1) + 1) {
+        double v = 0;
+        const char* end = text->data() + std::min(text->find(',', at), text->size() - 1);
+        const auto [stop, error] = std::from_chars(text->data() + at, end, v);
+        if (error != std::errc() || stop != end) return std::nullopt;
+        box.push_back(v);
+    }
+    if (box.size() != 6) return std::nullopt; // une couleur choisie seule
+    const auto lab = [&](size_t at) {
+        Descriptor d("LbCl");
+        for (size_t i = 0; i < 3; ++i) d.with(kLab[i], Value::dbl(box[at + i]));
+        return Value::obj(std::move(d));
+    };
+    const auto whole = [&](size_t i) { return Value::integer(static_cast<int32_t>(f->numbers[i])); };
+    Descriptor d;
+    d.with("Fzns", whole(0)).with("Mnm ", lab(0)).with("Mxm ", lab(3)).with("H   ", whole(1));
+    return std::move(d.with("Strt", whole(2)).with("Lght", whole(3)).with("colorModel", Value::integer(0)));
+}
+
 // Zone de mise au point sans réglage : plage et bruit automatiques, vers la sélection (PhotoCraft #10610)
 const std::vector<std::string> kFocusArea{"-", "-", "-", "b:1", "-", "b:1", "b:0", "c:0"};
 
@@ -2322,6 +2429,8 @@ Mapped map(const Item& it)
     if (code == "adaptCorrect") return shadowsStep(d);
     if (code == "oilPaint") return oilPaintStep(d);
     if (code == "matchColor") return matchColorStep(d);
+    if (code == "shapeBlur") return shapeBlurStep(d);
+    if (code == "RplC") return replaceColorStep(d);
     if (code == "focusMask") return d.items.empty() ? Mapped{stepOf("select.focusArea", kFocusArea, true)} : Mapped{};
     // Ciel, sur le calque actif seul quand l'étape ne dit rien (PhotoCraft #10610)
     if (code == "selectSky" && only(d, {"sampleAllLayers"}) && (!d.get("sampleAllLayers") || d.get("sampleAllLayers")->type == Value::Type::Boolean))
@@ -3442,6 +3551,9 @@ std::optional<Event> eventOf(const ActionStep& s)
         const std::string cls = at == std::end(kAdjustments) ? a->kind == Adjustment::Kind::Invert ? "Invr" : "" : at->second;
         auto d = cls == "Invr" ? std::optional(Descriptor()) : cls.empty() ? std::nullopt : adjustmentTo(*a);
         if (!d) return std::nullopt;
+        // Relevé dans la boîte d'Imagine : seulement si l'évènement le dit tout entier
+        if (!s.values[0].starts_with("x:") && cls != "Invr")
+            if (const auto same = adjustmentFrom(cls, *d); !same || encodeAdjustment(plainMidpoints(*same)) != encodeAdjustment(plainMidpoints(*a))) return std::nullopt;
         std::string name = cls;
         for (const auto& [code, n] : kNames)
             if (cls == code) name = n;
@@ -3455,8 +3567,8 @@ std::optional<Event> eventOf(const ActionStep& s)
         }
         d->classId = "null";
         d->name.clear();
-        // « photoFilter », « blackAndWhite » et « vibrance » n'ont pas de code
-        const bool named = cls == "PhtF" || cls == "BanW" || cls == "vibrance";
+        // « photoFilter », « blackAndWhite », « vibrance » et « colorLookup » n'ont pas de code
+        const bool named = cls == "PhtF" || cls == "BanW" || cls == "vibrance" || cls == "colorLookup";
         return Event{named ? "" : cls, name, name, std::move(*d)};
     }
     for (const Modify& m : kModify) {
@@ -3508,6 +3620,11 @@ std::optional<Event> eventOf(const ActionStep& s)
         return to ? std::optional(Event{"", name, label, std::move(to)}) : std::nullopt;
     };
     if (s.command == "image.adjustments.shadowsHighlights") return settings("adaptCorrect", "Shadows/Highlights", shadowsTo(s.values));
+    if (s.command == "filter.blur.shapeBlur") return settings("shapeBlur", "Shape Blur", shapeBlurTo(s.values));
+    if (s.command == "image.adjustments.replaceColor") {
+        auto d = replaceColorTo(s.values);
+        return d ? std::optional(Event{"RplC", "replaceColor", "Replace Color", std::move(d)}) : std::nullopt;
+    }
     if (s.command == "filter.stylize.oilPaint") return settings("oilPaint", "Oil Paint", oilPaintTo(s.values));
     if (s.command == "image.adjustments.matchColor") return settings("matchColor", "Match Color", matchColorTo(s.values));
     if (s.command == "layer.createClippingMask" && !s.values.empty()) {

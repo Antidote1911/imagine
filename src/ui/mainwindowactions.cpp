@@ -1593,6 +1593,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         if (at >= 0) editAdjustmentLayer(at);
         return at >= 0;
     }
+    if (const img::Layer* l = s->doc().activeLayer(); l && l->smart && !s->grayTarget()) return std::nullopt; // un filtre dynamique : par sa boîte
     if (!s->canAdjust()) return false;
     s->adjust(*adjustment, tr(k->name)); // faux aussi quand le réglage ne change rien
     return true;

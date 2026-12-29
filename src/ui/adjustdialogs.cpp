@@ -3918,6 +3918,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
         const img::Rgba8 o = img::adjustColor(a, {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
         result->setColorQuietly(QColor(o.r, o.g, o.b));
     };
+    std::function<void()> recording; // la couleur ou les échantillons viennent de changer
     // La couleur choisie dans le sélecteur : une seule couleur, sans position
     swatch = new ColorSwatch(initial, [&] {
         if (!samples.updating) {
@@ -3925,6 +3926,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
             fresh.range.range = img::LabRange::point(toLab(swatch->color()));
             samples = fresh;
         }
+        if (recording) recording();
         refreshPreview();
         showResult();
         dlg.changed();
@@ -3969,6 +3971,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
         samples = next;
         if (tool != 2) swatch->setColor(shown);
         else {
+            if (recording) recording();
             refreshPreview();
             dlg.changed();
         }
@@ -4054,8 +4057,42 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
         if (last->size != size) samples.range.at.clear(); // leurs places n'ont de sens que dans la même image
         for (size_t k = 0; k < fields.size(); ++k) fields[k]->setValue(last->values[k]);
     }
+    // Pour une action et un filtre dynamique : la couleur, ou la boîte Lab de plusieurs échantillons. En dernier : une étape déjà
+    // enregistrée, sans lui, garde ses rangs
+    auto* recorded = new QLineEdit(&dlg);
+    recorded->setObjectName(QStringLiteral("replaceRecorded"));
+    recorded->hide();
+    const auto record = [&, recorded] {
+        QJsonArray v;
+        if (samples.several)
+            for (const auto& corner : {samples.range.range.lo, samples.range.range.hi})
+                for (const float c : corner) v.append(double(c));
+        else
+            for (const float c : toFloats(swatch->color())) v.append(double(c));
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromUtf8(QJsonDocument(v).toJson(QJsonDocument::Compact)));
+    };
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [&](const QString& text) {
+        const QJsonArray v = QJsonDocument::fromJson(text.toUtf8()).array();
+        if ((v.size() != 3 && v.size() != 6) || !std::ranges::all_of(v, [](const QJsonValue& n) { return n.isDouble(); })) return;
+        const auto at = [&](qsizetype i) { return static_cast<float>(v[i].toDouble()); };
+        const auto color = [](const std::array<float, 3>& c) {
+            return QColor::fromRgbF(std::clamp(c[0], 0.f, 1.f), std::clamp(c[1], 0.f, 1.f), std::clamp(c[2], 0.f, 1.f));
+        };
+        if (v.size() == 3) return swatch->setColor(color({at(0), at(1), at(2)}));
+        Samples given;
+        given.range.range = {{at(0), at(1), at(2)}, {at(3), at(4), at(5)}};
+        given.picked = 2;
+        given.several = given.updating = true;
+        samples = given;
+        const float middle[3] = {(at(0) + at(3)) / 2, (at(1) + at(4)) / 2, (at(2) + at(5)) / 2};
+        swatch->setColor(color(img::labToSrgb(middle)));
+        samples.updating = false;
+    });
     refreshPreview();
     showResult();
+    record();
+    recording = record;
     const auto recolored = [&](double scale) -> Session::Filter {
         const float h = static_cast<float>(hue->value()), sa = static_cast<float>(sat->value()), li = static_cast<float>(light->value());
         if (byRange()) {

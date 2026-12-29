@@ -151,12 +151,91 @@ Bytes lookupProfile(const Adjustment& a)
     return bytes;
 }
 
+constexpr std::string_view kLookupKeys[] = {"lookupType", "Nm  ", "Dthr", "profile", "LUTFormat", "dataOrder", "tableOrder", "LUT3DFileData", "LUT3DFileName"};
+constexpr std::string_view kLutFormats[] = {"LUTFormatCUBE", "LUTFormat3DL", "LUTFormatLOOK"};
+
+// Le fichier d'une table 3D, tel qu'un PSD ou une action le range
+struct LutRecord {
+    LutFormat format = LutFormat::Cube;
+    std::string data, name;
+    bool bgrData = false, rgbTable = false, dither = false;
+};
+LutRecord lutRecord(const Adjustment& a)
+{
+    // Comme Photoshop, le fichier est rangé tel qu'il a été chargé, dans son format, tant qu'il donne encore la
+    // table du calque ; une table faite ou changée dans Imagine s'écrit en .cube, nommé en conséquence. Sans
+    // table, une table identité 2³ : Photoshop refuse un bloc vide.
+    const int n = a.lutSize;
+    LutRecord out;
+    out.name = a.lutName;
+    out.dither = a.dither;
+    const auto cubeName = [](std::string s) {
+        std::string lower = s;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (const char* ext : {".3dl", ".look"})
+            if (lower.ends_with(ext)) return s.substr(0, s.size() - std::strlen(ext)) + ".cube";
+        return s;
+    };
+    if (validTable(a)) {
+        const size_t len = static_cast<size_t>(n) * n * n * 3;
+        std::optional<LutFile> source;
+        if (a.lutSource && !isLookupProfile(a.lutFormat))
+            source = parseLutFile(std::string("x.") + lutFormatExtension(a.lutFormat), std::string_view(reinterpret_cast<const char*>(a.lutSource->data()), a.lutSource->size()));
+        Adjustment original = a;
+        if (source && source->size == n && source->data.size() == len && setColorLookupOrder(original, false, false) &&
+            std::equal(source->data.begin(), source->data.end(), original.lut->begin())) {
+            out.bgrData = a.lutDataBgr;
+            out.rgbTable = a.lutTableRgb;
+            out.format = a.lutFormat;
+            out.data.assign(a.lutSource->begin(), a.lutSource->end());
+        } else {
+            LutFile file;
+            file.size = n;
+            file.data.assign(a.lut->begin(), a.lut->begin() + static_cast<std::ptrdiff_t>(len));
+            out.data = writeCube(file);
+            out.name = cubeName(out.name);
+        }
+    } else {
+        LutFile id = *identityLut(2);
+        id.title.clear();
+        out.data = writeCube(id);
+        out.name = cubeName(out.name);
+        out.dither = false;
+    }
+    return out;
+}
+
 void writeLookup(Writer& w, const Descriptor& desc)
 {
     w.u16(1);
     writeVersioned(w, desc);
     // Photoshop exige que la longueur déclarée de clrL comprenne l'alignement à quatre octets.
     w.pad(4);
+}
+
+// Une table 3D : le fichier chargé, son nom, son format et l'ordre de ses valeurs
+std::optional<Adjustment> lutFrom(const Descriptor& d)
+{
+    const Value* file = d.get("LUT3DFileData");
+    if (!file || file->type != Value::Type::Raw || file->raw.empty()) return std::nullopt;
+    const std::string tag = d.enumValue("LUTFormat");
+    const LutFormat format = tag == "LUTFormat3DL" ? LutFormat::ThreeDl : tag == "LUTFormatLOOK" ? LutFormat::Look : LutFormat::Cube;
+    const std::string bytes(file->raw.begin(), file->raw.end());
+    // Lu comme PhotoCraft : d'après l'extension du format, un XML marqué .cube étant lu comme .look
+    auto lut = parseLutFile(std::string("x.") + lutFormatExtension(format), bytes);
+    if (!lut || !lut->domainIsDefault()) return std::nullopt;
+    Adjustment a;
+    a.kind = Kind::ColorLookup;
+    a.lutSize = lut->size;
+    a.lut = std::make_shared<const std::vector<float>>(std::move(lut->data));
+    a.lutName = d.text("LUT3DFileName").value_or(d.text("NM  ").value_or(""));
+    // Gardé pour qu'un enregistrement range le fichier tel qu'il a été lu (Photoshop ne le convertit jamais)
+    a.lutSource = std::make_shared<const std::vector<uint8_t>>(file->raw.begin(), file->raw.end());
+    a.lutFormat = format;
+    setColorLookupOrder(a, d.enumValue("dataOrder") == "bgrOrder", d.enumValue("tableOrder") == "rgbOrder");
+    a.tetrahedral = false;
+    a.dither = d.flag("Dthr", false);
+    return a;
 }
 
 std::optional<Adjustment> readLookup(View data, const Context& ctx)
@@ -176,26 +255,7 @@ std::optional<Adjustment> readLookup(View data, const Context& ctx)
         a.dither = d->flag("Dthr", false);
         return a;
     }
-    const Value* file = d->get("LUT3DFileData");
-    if (!file || file->type != Value::Type::Raw || file->raw.empty()) return std::nullopt;
-    const std::string tag = d->enumValue("LUTFormat");
-    const LutFormat format = tag == "LUTFormat3DL" ? LutFormat::ThreeDl : tag == "LUTFormatLOOK" ? LutFormat::Look : LutFormat::Cube;
-    const std::string bytes(file->raw.begin(), file->raw.end());
-    // Lu comme PhotoCraft : d'après l'extension du format, un XML marqué .cube étant lu comme .look
-    auto lut = parseLutFile(std::string("x.") + lutFormatExtension(format), bytes);
-    if (!lut || !lut->domainIsDefault()) return std::nullopt;
-    Adjustment a;
-    a.kind = Kind::ColorLookup;
-    a.lutSize = lut->size;
-    a.lut = std::make_shared<const std::vector<float>>(std::move(lut->data));
-    a.lutName = d->text("LUT3DFileName").value_or(d->text("NM  ").value_or(""));
-    // Gardé pour qu'un enregistrement range le fichier tel qu'il a été lu (Photoshop ne le convertit jamais)
-    a.lutSource = std::make_shared<const std::vector<uint8_t>>(file->raw.begin(), file->raw.end());
-    a.lutFormat = format;
-    setColorLookupOrder(a, d->enumValue("dataOrder") == "bgrOrder", d->enumValue("tableOrder") == "rgbOrder");
-    a.tetrahedral = false;
-    a.dither = d->flag("Dthr", false);
-    return a;
+    return lutFrom(*d);
 }
 
 std::optional<Adjustment> readPhotoFilter(View data, const Context& ctx)
@@ -492,6 +552,29 @@ std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const
     }
 }
 
+// L'évènement « colorLookup » d'une action : une table 3D seulement. Un profil qu'elle porterait pourrait changer le résultat
+std::optional<Adjustment> lookupFromAction(const Descriptor& d)
+{
+    for (const auto& [key, v] : d.items)
+        if (std::ranges::find(kLookupKeys, key) == std::end(kLookupKeys) || std::ranges::count(d.items, key, [](const auto& i) { return i.first; }) > 1) return std::nullopt;
+    const Value *profile = d.get("profile"), *dither = d.get("Dthr");
+    if (d.enumValue("lookupType") != "3DLUT" || (profile && (profile->type != Value::Type::Raw || !profile->raw.empty()))) return std::nullopt;
+    if (!dither || dither->type != Value::Type::Boolean || !d.text("LUT3DFileName") || std::ranges::find(kLutFormats, d.enumValue("LUTFormat")) == std::end(kLutFormats)) return std::nullopt;
+    return lutFrom(d);
+}
+
+std::optional<Descriptor> lookupToAction(const Adjustment& a)
+{
+    if (!validTable(a) || isLookupProfile(a.lutFormat)) return std::nullopt;
+    const LutRecord lut = lutRecord(a);
+    Descriptor d;
+    d.with("lookupType", Value::enumeration("colorLookupType", "3DLUT")).with("Nm  ", Value::str(lut.name)).with("Dthr", Value::boolean(lut.dither));
+    d.with("LUTFormat", Value::enumeration("LUTFormatType", std::string(kLutFormats[static_cast<int>(lut.format)])));
+    if (lut.bgrData) d.with("dataOrder", Value::enumeration("colorLookupOrder", "bgrOrder"));
+    if (lut.rgbTable) d.with("tableOrder", Value::enumeration("colorLookupOrder", "rgbOrder"));
+    return std::move(d.with("LUT3DFileData", Value::rawData(Bytes(lut.data.begin(), lut.data.end()))).with("LUT3DFileName", Value::str(lut.name)));
+}
+
 std::optional<Bytes> completeLookupProfile(View block, const Adjustment& adjustment)
 {
     if (!validTable(adjustment) || block.size() < 2) return {};
@@ -665,68 +748,26 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
             for (const float v : range) w.i16(word(v, -100, 100));
         return one("selc");
     case Kind::ColorLookup: {
-        // Comme Photoshop, le fichier est rangé tel qu'il a été chargé, dans son format, tant qu'il donne encore la
-        // table du calque ; une table faite ou changée dans Imagine s'écrit en .cube, nommé en conséquence. Sans
-        // table, une table identité 2³ : Photoshop refuse un bloc vide.
-        const int n = a.lutSize;
-        const bool usable = validTable(a);
-        LutFormat format = LutFormat::Cube;
-        std::string data, name = a.lutName;
-        bool bgrData = false, rgbTable = false;
-        bool dither = a.dither;
-        const auto cubeName = [](std::string s) {
-            std::string lower = s;
-            for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            for (const char* ext : {".3dl", ".look"})
-                if (lower.ends_with(ext)) return s.substr(0, s.size() - std::strlen(ext)) + ".cube";
-            return s;
-        };
-        if (usable && isLookupProfile(a.lutFormat) && a.lutSource && !a.lutSource->empty()) {
+        if (validTable(a) && isLookupProfile(a.lutFormat) && a.lutSource && !a.lutSource->empty()) {
             const auto* type = a.lutFormat == LutFormat::Abstract ? "abstractProfile" : "deviceLinkProfile";
             writeLookup(w, Descriptor()
                                   .with("lookupType", Value::enumeration("colorLookupType", type))
-                                  .with("Nm  ", Value::str(name))
-                                  .with("Dthr", Value::boolean(dither))
+                                  .with("Nm  ", Value::str(a.lutName))
+                                  .with("Dthr", Value::boolean(a.dither))
                                   .with("profile", Value::rawData(*a.lutSource)));
             return one("clrL");
         }
-        if (usable) {
-            const size_t len = static_cast<size_t>(n) * n * n * 3;
-            std::optional<LutFile> source;
-            if (a.lutSource && !isLookupProfile(a.lutFormat))
-                source = parseLutFile(std::string("x.") + lutFormatExtension(a.lutFormat), std::string_view(reinterpret_cast<const char*>(a.lutSource->data()), a.lutSource->size()));
-            Adjustment original = a;
-            if (source && source->size == n && source->data.size() == len && setColorLookupOrder(original, false, false) &&
-                std::equal(source->data.begin(), source->data.end(), original.lut->begin())) {
-                bgrData = a.lutDataBgr;
-                rgbTable = a.lutTableRgb;
-                format = a.lutFormat;
-                data.assign(a.lutSource->begin(), a.lutSource->end());
-            } else {
-                LutFile file;
-                file.size = n;
-                file.data.assign(a.lut->begin(), a.lut->begin() + static_cast<std::ptrdiff_t>(len));
-                data = writeCube(file);
-                name = cubeName(name);
-            }
-        } else {
-            LutFile id = *identityLut(2);
-            id.title.clear();
-            data = writeCube(id);
-            name = cubeName(name);
-            dither = false;
-        }
-        static const char* const formats[] = {"LUTFormatCUBE", "LUTFormat3DL", "LUTFormatLOOK"};
+        const LutRecord lut = lutRecord(a);
         writeLookup(w, Descriptor()
                               .with("lookupType", Value::enumeration("colorLookupType", "3DLUT"))
-                              .with("NM  ", Value::str(name))
-                              .with("Dthr", Value::boolean(dither))
+                              .with("NM  ", Value::str(lut.name))
+                              .with("Dthr", Value::boolean(lut.dither))
                               .with("profile", Value::rawData(lookupProfile(a)))
-                              .with("LUTFormat", Value::enumeration("LUTFormatType", formats[static_cast<int>(format)]))
-                              .with("dataOrder", Value::enumeration("colorLookupOrder", bgrData ? "bgrOrder" : "rgbOrder"))
-                              .with("tableOrder", Value::enumeration("colorLookupOrder", rgbTable ? "rgbOrder" : "bgrOrder"))
-                              .with("LUT3DFileData", Value::rawData(Bytes(data.begin(), data.end())))
-                              .with("LUT3DFileName", Value::str(name)));
+                              .with("LUTFormat", Value::enumeration("LUTFormatType", std::string(kLutFormats[static_cast<int>(lut.format)])))
+                              .with("dataOrder", Value::enumeration("colorLookupOrder", lut.bgrData ? "bgrOrder" : "rgbOrder"))
+                              .with("tableOrder", Value::enumeration("colorLookupOrder", lut.rgbTable ? "rgbOrder" : "bgrOrder"))
+                              .with("LUT3DFileData", Value::rawData(Bytes(lut.data.begin(), lut.data.end())))
+                              .with("LUT3DFileName", Value::str(lut.name)));
         return one("clrL");
     }
     case Kind::Light:

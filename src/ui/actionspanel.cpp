@@ -1,4 +1,5 @@
 #include "actionspanel.h"
+#include "adjustdialogs.h"
 #include "core/smartadjustment.h"
 #include "filterdialogs.h"
 #include "icons.h"
@@ -1063,6 +1064,9 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
         if (qobject_cast<QCheckBox*>(w) && (label == QStringLiteral("Aperçu") || label == QLatin1String("Preview"))) continue;
         details.push_back(toStd(shown.isEmpty() ? label : label + QStringLiteral(" : ") + shown));
     }
+    // Un réglage d'Image › Réglages : le réglage entier, encodé (couleur, dégradé, table… hors des champs)
+    if (auto* adjust = qobject_cast<AdjustDialog*>(d))
+        if (const auto a = adjust->adjustment()) values.push_back(img::smartAdjustmentValue(*a));
     if (d == currentLensDialog()) values = {captureLensCorrection()};
     if (const auto* whole = dynamic_cast<const RecordedState*>(d)) values = {"l:" + whole->recordedState()};
 }
@@ -1270,6 +1274,12 @@ int ActionsPanel::playStep(const img::ActionStep& s)
             applyPending_ = s.hasDialog || s.dialog;
             applyValues_ = stepValues ? stepValues(s) : s.values;
             applyInteractive_ = s.dialog;
+            // La boîte d'un réglage part du réglage de l'étape : ses champs n'en disent pas toujours tout
+            std::optional<AdjustDialog::SmartEdit> from;
+            if (const auto a = s.command.starts_with("image.adjustments.") ? img::storedSmartAdjustment(applyValues_) : std::nullopt) {
+                from.emplace(*a);
+                applyValues_ = {img::smartAdjustmentValue(*a)};
+            }
             ran = runCommand && runCommand(fromStd(s.command));
             applyPending_ = false;
         }

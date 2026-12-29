@@ -80,9 +80,6 @@ protected:
                 for (const auto& v : values_)
                     if (v.starts_with("x:crPsd=")) values.push_back(v);
             } else ActionsPanel::captureDialog(d, values, details);
-            // Un réglage d'Image › Réglages : le réglage entier, encodé (courbes, dégradé, table… hors des champs)
-            if (auto* adjust = qobject_cast<AdjustDialog*>(d))
-                if (const auto a = adjust->adjustment()) values.push_back(img::smartAdjustmentValue(*a));
             if (accepted_) accepted_(values, details);
         });
         // Les réglages posés dès l'ouverture ; la boîte cachée est validée juste après
