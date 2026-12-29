@@ -13,6 +13,15 @@ namespace img {
 
 namespace {
 const LayerMask* viewedMask(const Document& doc) { return doc.maskView == 0 ? nullptr : doc.chosenMask(); }
+// Ses valeurs telles qu'elles se montrent, avant inversion : avec un contour progressif, celles que le calque applique, flou et
+// densité compris (PhotoCraft #5342) ; sinon celles qui sont peintes
+void readViewedRow(const Document& doc, const LayerMask& m, int x, int y, int n, uint8_t* out)
+{
+    if (!m.enabled || m.feather <= 0.f) return readMaskRow(m, x, y, n, out);
+    readOwnMaskRow(m, doc.bounds(), x, y, n, out);
+    if (m.inverted)
+        for (int i = 0; i < n; ++i) out[i] = static_cast<uint8_t>(255 - out[i]);
+}
 const LayerMask* tintedMask(const Document& doc)
 {
     if (!doc.maskTint) return nullptr;
@@ -280,7 +289,7 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
         // Le masque seul : ses valeurs en gris, opaques (Alt + clic sur la vignette)
         std::vector<uint8_t> row(static_cast<size_t>(r.w));
         for (int y = 0; y < r.h; ++y) {
-            readMaskRow(*m, r.x, r.y + y, r.w, row.data());
+            readViewedRow(doc, *m, r.x, r.y + y, r.w, row.data());
             uint8_t* p = out + y * stride;
             for (int x = 0; x < r.w; ++x, p += 4) p[0] = p[1] = p[2] = row[static_cast<size_t>(x)], p[3] = 255;
         }
@@ -343,7 +352,7 @@ void compositeView(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t str
         const int op = std::clamp<int>(doc.maskOverlayOpacity, 0, 100) * 255 / 100;
         std::vector<uint8_t> mrow(static_cast<size_t>(r.w));
         for (int y = 0; y < r.h; ++y) {
-            readMaskRow(*m, r.x, r.y + y, r.w, mrow.data());
+            readViewedRow(doc, *m, r.x, r.y + y, r.w, mrow.data());
             if (m->inverted) // la couleur va sur ce que le masque cache vraiment
                 for (uint8_t& v : mrow) v = static_cast<uint8_t>(255 - v);
             uint8_t* p = out + y * stride;

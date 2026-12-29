@@ -229,6 +229,40 @@ private slots:
         QVERIFY2(large > small + 100, qPrintable(QStringLiteral("%1 %2").arg(small).arg(large)));
         s->setUnsaved(false);
     }
+
+    // Masque montré seul ou en surimpression : son contour progressif et sa densité s'y voient
+    void shownMaskKeepsItsFeather()
+    {
+        img::Document d(60, 20);
+        d.addLayer("c");
+        d.layer(0).pixels.fillRect({0, 0, 60, 20}, {255, 255, 255, 255});
+        d.layer(0).mask.emplace(uint8_t(255));
+        d.layer(0).mask->pixels.fillRect({0, 0, 30, 20}, {0, 0, 0, 255});
+        d.setActive(0);
+        const auto row = [&](int view) {
+            d.maskView = view;
+            std::vector<uint8_t> out(60 * 4);
+            img::compositeView(d, {0, 10, 60, 1}, out.data(), 60 * 4);
+            std::vector<int> v;
+            for (int x = 0; x < 60; ++x) v.push_back(out[size_t(x) * 4 + 1]); // vert : gris du masque, ou blanc teinté de rouge
+            return v;
+        };
+        QCOMPARE(row(1)[25], 0);
+        QCOMPARE(row(1)[35], 255);
+        const int veiled = row(2)[5];
+        QVERIFY(veiled < 200 && row(2)[35] == 255);
+        d.layer(0).mask->feather = 6;
+        auto soft = row(1);
+        QVERIFY2(soft[25] > 20 && soft[25] < 110 && soft[35] < 240 && soft[35] > 140, qPrintable(QStringLiteral("%1 %2").arg(soft[25]).arg(soft[35])));
+        QVERIFY(row(2)[25] > veiled && row(2)[35] < 255);
+        d.layer(0).mask->density = .5f;
+        QVERIFY(std::abs(row(1)[2] - 128) < 6);
+        // Inversé, il se montre toujours tel qu'il est peint
+        d.layer(0).mask->density = 1;
+        d.layer(0).mask->inverted = true;
+        const auto same = row(1);
+        QVERIFY(std::abs(same[25] - soft[25]) <= 2 && std::abs(same[35] - soft[35]) <= 2);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
