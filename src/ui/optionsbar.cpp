@@ -6873,8 +6873,9 @@ void OptionsBar::refresh()
         }
         for (int i = 0; i < 3; ++i) p.align[i]->setChecked(tools_->textAlign() == i);
         const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
-        p.color->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #222; }").arg(c.name()));
-        p.color->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes
+        const bool unknown = tools_->textMask || tools_->mixedText(img::CharPatch::Color); // « ? » noir sur blanc (PhotoCraft #19548, #12081)
+        p.color->setStyleSheet(QStringLiteral("QToolButton { background: %1; color: black; border: 1px solid #222; }").arg(unknown ? QStringLiteral("#ffffff") : c.name()));
+        p.color->setText(unknown ? QStringLiteral("?") : QString()); // couleurs différentes
         p.cancel->setVisible(textEditing_);
         p.commit->setVisible(textEditing_);
         syncing_ = false;

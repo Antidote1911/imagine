@@ -1083,6 +1083,7 @@ void MainWindow::syncTextOptions()
     const img::TextContent before = tools_.textShown;
     const uint32_t mixed = tools_.textMixed.fields, mixedParagraphs = tools_.paraMixed;
     const std::vector<std::string> mixedAxes = tools_.textMixed.axes;
+    tools_.textMask = false; // showTextOptions le dit pour un masque de texte
     if (c) {
         c->showTextOptions();
     } else {
@@ -1097,7 +1098,8 @@ void MainWindow::syncTextOptions()
         glyphsPanel_->setSelection(glyph);
     }
     // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
-    if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedParagraphs == tools_.paraMixed && mixedAxes == tools_.textMixed.axes) return;
+    if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields && mixedParagraphs == tools_.paraMixed && mixedAxes == tools_.textMixed.axes && maskShown_ == tools_.textMask) return;
+    maskShown_ = tools_.textMask;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
     if (characterPanel_) characterPanel_->refresh();
     if (paragraphPanel_) paragraphPanel_->refresh();

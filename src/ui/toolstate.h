@@ -890,6 +890,7 @@ struct ToolState {
     img::TextContent textShown = text;
     TypeFields::Units textUnits;
     img::CharPatch textMixed;  // réglages différents d'un caractère montré à l'autre : leur champ reste vide
+    bool textMask = false; // un masque de texte est en cours de saisie : aucune couleur ne s'y applique (PhotoCraft #12081)
     bool resetText = false;    // Réinitialiser les caractères : tous les réglages, même ceux que text montrait déjà
     uint32_t textChosen = 0;   // champs de textMixed choisis depuis, même à la valeur du premier caractère
     uint32_t paraMixed = 0, paraChosen = 0; // de même pour les paragraphes (ParaPatch::Field)

@@ -293,9 +293,10 @@ void TypeTaskBar::refresh(bool mask)
     size_->setProperty("scrubStart", size > 0 ? QVariant() : QVariant(t.size * units.scale())); // champ vide : partir du premier corps
     if ((changedUnit || !size_->hasFocus()) && std::abs(size_->value() - size) > 1e-5) size_->setValue(size);
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
-    const QString sheet = QStringLiteral("QToolButton { background: %1; border: 1px solid #222; border-radius: 2px; }").arg(c.name());
+    const bool unknown = tools_->textMask || tools_->mixedText(img::CharPatch::Color); // « ? » noir sur blanc (PhotoCraft #19548, #12081)
+    const QString sheet = QStringLiteral("QToolButton { background: %1; color: black; border: 1px solid #222; border-radius: 2px; }").arg(unknown ? QStringLiteral("#ffffff") : c.name());
     if (color_->styleSheet() != sheet) color_->setStyleSheet(sheet);
-    color_->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes
+    color_->setText(unknown ? QStringLiteral("?") : QString()); // couleurs différentes
     color_->setEnabled(!mask); // un masque de texte fait une sélection, sans couleur (PhotoCraft)
     // Plus d'options de texte
     if (leading_->suffix() != units.suffix()) {

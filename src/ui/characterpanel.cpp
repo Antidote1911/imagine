@@ -698,8 +698,9 @@ void CharacterPanel::refresh()
     // Langue : vide si elle diffère d'un caractère à l'autre, ou si elle n'est pas dans la liste
     language_->setCurrentIndex(tools_->mixedText(img::CharPatch::Language) ? -1 : language_->findData(QString::fromStdString(t.language)));
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
-    color_->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #1e1e1e; }").arg(c.name()));
-    color_->setText(tools_->mixedText(img::CharPatch::Color) ? QStringLiteral("?") : QString()); // couleurs différentes
+    const bool unknown = tools_->textMask || tools_->mixedText(img::CharPatch::Color); // « ? » noir sur blanc (PhotoCraft #19548, #12081)
+    color_->setStyleSheet(QStringLiteral("QToolButton { background: %1; color: black; border: 1px solid #1e1e1e; }").arg(unknown ? QStringLiteral("#ffffff") : c.name()));
+    color_->setText(unknown ? QStringLiteral("?") : QString()); // couleurs différentes
     syncing_ = false;
 }
 

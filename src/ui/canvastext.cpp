@@ -1266,6 +1266,7 @@ void showLayerTextOptions(ToolState& tools, const img::Document& doc)
 
 void CanvasWidget::showTextOptions()
 {
+    tools_->textMask = text_ && text_->mask;
     if (text_) {
         auto [from, to] = textBytes();
         const std::pair paragraphs(from, to);
