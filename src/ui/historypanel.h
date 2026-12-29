@@ -69,6 +69,13 @@ private:
     QToolButton* newDocument_;
     QToolButton* newSnapshot_;
     QToolButton* delete_;
+    // Où l'historique était à la dernière liste : elle ne défile jusqu'à l'état actuel que s'il a bougé
+    struct Mark {
+        const Session* session = nullptr;
+        uint64_t state = 0;
+        int index = -1, count = 0;
+        bool operator==(const Mark&) const = default;
+    } mark_;
     // Instantané choisi : son identifiant, et l'état (identifiant, nombre d'états) où le clic a mis l'historique
     struct Picked {
         uint64_t snapshot = 0, state = 0;

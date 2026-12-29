@@ -124,6 +124,52 @@ private slots:
         QCOMPARE(c->zoom(), zoom);
         c->session()->setUnsaved(false);
     }
+
+    // La liste ne défile jusqu'à l'état actuel que si l'historique a bougé (PhotoCraft #5909)
+    void historyKeepsItsScroll()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        s->setHistoryLimit(200);
+        for (int i = 0; i < 90; ++i) s->commit(QStringLiteral("Étape %1").arg(i));
+        auto* history = panel<HistoryPanel>(w, "history");
+        QVERIFY(history);
+        auto* list = history->findChild<QListWidget*>(QStringLiteral("historyList"));
+        auto* bar = list->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0 && bar->value() == bar->maximum());
+        bar->setValue(0);
+        s->setHistorySource(3);
+        QCoreApplication::processEvents();
+        QCOMPARE(bar->value(), 0);
+        s->commit(QStringLiteral("Encore"));
+        QTRY_COMPARE(bar->value(), bar->maximum());
+        s->setUnsaved(false);
+    }
+
+    // Une icône par sorte d'étape, à droite de la colonne de la source
+    void historyStepIcons()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        for (const char* step : {"Pinceau", "Gomme", "Nouveau calque", "Rectangle de sélection", "Remplir", "Flou gaussien"}) s->commit(QString::fromUtf8(step));
+        auto* history = panel<HistoryPanel>(w, "history");
+        QVERIFY(history);
+        auto* list = history->findChild<QListWidget*>(QStringLiteral("historyList"));
+        const auto icon = [&](int state) { return list->item(history->stateRow(state))->icon().pixmap(QSize(40, 16)).toImage().copy(24, 0, 16, 16); };
+        QTRY_COMPARE(list->count(), history->stateRow(6) + 1);
+        const auto drawn = [](const char* name) {
+            QImage image(16, 16, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter p(&image);
+            icons::get(QLatin1String(name)).paint(&p, image.rect());
+            return image;
+        };
+        const char* const names[] = {"image", "brush", "brush", "layers", "square-dashed", "paint-bucket", "sliders-horizontal"};
+        for (int i = 0; i < 7; ++i) QVERIFY2(icon(i).convertToFormat(QImage::Format_ARGB32_Premultiplied) == drawn(names[i]), names[i]);
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest423ObjetsB> registered;
 #include "test_423_objetsb.moc"

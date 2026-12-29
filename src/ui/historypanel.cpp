@@ -31,6 +31,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
 #include <QToolButton>
@@ -43,6 +44,7 @@ constexpr int kSourceWidth = 24; // colonne de la source, à gauche de chaque li
 
 constexpr int kThumbSide = 32; // largeur en points du panneau de PhotoCraft
 constexpr QSize kSnapshotIcon(kSourceWidth + kThumbSide, kThumbSide);
+constexpr QSize kStateIcon(kSourceWidth + 16, 16); // la source, puis l'icône de l'étape
 
 class HistoryDelegate final : public QStyledItemDelegate {
 public:
@@ -52,6 +54,7 @@ public:
     {
         QStyledItemDelegate::initStyleOption(option, index);
         if (index.data(KindRole).toInt() == SnapshotKind) option->decorationSize = kSnapshotIcon;
+        else if (index.data(KindRole).toInt() == StateKind) option->decorationSize = kStateIcon;
     }
 };
 
@@ -91,6 +94,32 @@ QToolButton* button(const char* icon, const QString& tip, const char* name)
     b->setAutoRaise(true);
     b->setObjectName(QLatin1String(name));
     return b;
+}
+
+// L'icône d'une étape, d'après son nom dans la langue de l'interface (PhotoCraft step_icon)
+QString stepIcon(const QString& step)
+{
+    const auto has = [&step](std::initializer_list<const char*> words) {
+        return std::ranges::any_of(words, [&step](const char* w) { return step.contains(QString::fromUtf8(w), Qt::CaseInsensitive); });
+    };
+    if (has({"Pinceau", "Gomme", "Forme d'historique", "Brush", "Eraser"})) return QStringLiteral("brush");
+    if (has({"Calque", "Opacité", "Layer", "Opacity"})) return QStringLiteral("layers");
+    if (has({"Sélection", "Désélection", "Lasso", "Contour progressif", "Select", "Marquee", "Feather"})) return QStringLiteral("square-dashed");
+    if (has({"Remplir", "Remplissage", "Pot de peinture", "Fill", "Paint Bucket"})) return QStringLiteral("paint-bucket");
+    if (step == QCoreApplication::translate("MainWindow", "Ouvrir") || step == QCoreApplication::translate("MainWindow", "Nouveau")) return QStringLiteral("image");
+    return QStringLiteral("sliders-horizontal");
+}
+
+QIcon stateIcon(bool source, const QString& name, qreal ratio)
+{
+    QPixmap pixmap(kStateIcon * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    if (source) icons::get(QStringLiteral("brush")).paint(&painter, QRect(0, 0, 16, 16));
+    icons::get(name).paint(&painter, QRect(kSourceWidth, 0, 16, 16));
+    painter.end();
+    return QIcon(pixmap);
 }
 
 // Icône de la colonne source : la forme d'historique sur la ligne source, un emplacement vide ailleurs
@@ -571,6 +600,7 @@ void HistoryPanel::rebuild()
 {
     const QSignalBlocker block(list_);
     const qreal ratio = list_->devicePixelRatioF();
+    const int scrolled = list_->verticalScrollBar()->value();
     QHash<quint64, QImage> previews;
     for (int row = 0; row < list_->count() && isSnapshotRow(row); ++row) {
         const auto* item = list_->item(row);
@@ -602,8 +632,12 @@ void HistoryPanel::rebuild()
         item->setFlags(item->flags() | Qt::ItemIsEditable);
         item->setToolTip(h.isOpenSnapshot(i) ? tr("Instantané d'ouverture") : QString());
     }
+    QHash<QString, QIcon> steps; // une image par sorte d'étape, pas par ligne
     for (int i = 0; i < h.count(); ++i) {
-        auto* item = new QListWidgetItem(sourceIcon(i == sourceState), QString::fromStdString(h.label(i)), list_);
+        const QString label = QString::fromStdString(h.label(i)), step = stepIcon(label);
+        QIcon icon = i == sourceState ? stateIcon(true, step, ratio) : steps.value(step);
+        if (icon.isNull()) steps.insert(step, icon = stateIcon(false, step, ratio));
+        auto* item = new QListWidgetItem(icon, label, list_);
         item->setData(KindRole, StateKind);
         item->setData(IndexRole, i);
         if (i > h.index()) item->setForeground(dim); // états rétablissables
@@ -639,6 +673,10 @@ void HistoryPanel::rebuild()
     const int snap = selectedSnapshot();
     if (snap < 0) picked_.on = false;
     list_->setCurrentRow(snap >= 0 ? snapshotRow(snap) : stateRow(h.index()));
-    list_->scrollToItem(list_->currentItem());
+    // Une source, un nom ou un instantané qui change laisse la liste où elle est (PhotoCraft #5909)
+    const Mark now{session_, h.stateId(h.index()), h.index(), h.count()};
+    list_->doItemsLayout();
+    list_->verticalScrollBar()->setValue(scrolled);
+    if (std::exchange(mark_, now) != now && snap < 0) list_->scrollToItem(list_->currentItem());
     delete_->setEnabled(snap >= 0 || h.index() > 0);
 }
