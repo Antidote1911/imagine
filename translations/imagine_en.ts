@@ -6679,6 +6679,54 @@ or drop a file in the window.</translation>
 <context>
     <name>ExportAsDialog</name>
     <message>
+        <source>Préréglage :</source>
+        <translation>Preset:</translation>
+    </message>
+    <message>
+        <source>Options des préréglages</source>
+        <translation>Preset options</translation>
+    </message>
+    <message>
+        <source>Enregistrer le préréglage…</source>
+        <translation>Save Preset…</translation>
+    </message>
+    <message>
+        <source>Renommer le préréglage…</source>
+        <translation>Rename Preset…</translation>
+    </message>
+    <message>
+        <source>Supprimer le préréglage</source>
+        <translation>Delete Preset</translation>
+    </message>
+    <message>
+        <source>Préréglages d&apos;Exporter sous</source>
+        <translation>Export As presets</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Enregistrer le préréglage</source>
+        <translation>Save Preset</translation>
+    </message>
+    <message>
+        <source>Renommer le préréglage</source>
+        <translation>Rename Preset</translation>
+    </message>
+    <message>
+        <source>Le préréglage « %1 » existe déjà. Voulez-vous le remplacer ?</source>
+        <translation>The preset “%1” already exists. Do you want to replace it?</translation>
+    </message>
+    <message>
+        <source>Vous pouvez enregistrer jusqu&apos;à %1 préréglages.</source>
+        <translation>You can save up to %1 presets.</translation>
+    </message>
+    <message>
+        <source>Un autre préréglage porte déjà ce nom.</source>
+        <translation>Another preset already has this name.</translation>
+    </message>
+    <message>
         <source>Sans perte</source>
         <translation>Lossless</translation>
     </message>

@@ -6,6 +6,7 @@
 
 #include <QDialog>
 #include <QImage>
+#include <QJsonObject>
 
 #include "core/document.h"
 #include "core/webexport.h"
@@ -49,6 +50,20 @@ private:
     // L'état de la boîte pour une étape du panneau Actions, avec le fichier ou le dossier choisi
     QString state() const;
     void setState(const QString& text);
+    void applySettings(const QJsonObject& o); // format, taille, métadonnées et couleurs d'une étape ou d'un préréglage
+    // Les préréglages nommés (PhotoCraft #5344) : ces réglages sans l'emplacement, les plans ni la zone de travail
+    struct Named {
+        QString name;
+        QJsonObject settings;
+    };
+    std::vector<Named> named_;
+    QComboBox* preset_ = nullptr;
+    class QAction *renamePreset_ = nullptr, *deletePreset_ = nullptr;
+    void loadPresets();
+    void storePresets(const QString& chosen); // enregistre la liste et montre chosen
+    QString askPresetName(const QString& title, const QString& proposed);
+    void savePreset();
+    void renamePreset();
     QString target_;
     class QLineEdit* state_ = nullptr;
     void sizeEdited(bool fromWidth);

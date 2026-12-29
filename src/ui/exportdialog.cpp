@@ -11,6 +11,7 @@
 #include "fileinfodialog.h"
 #include "icons.h"
 #include "imageio.h"
+#include "presetguard.h"
 #include "session.h"
 #include "webpformat.h"
 
@@ -30,6 +31,7 @@
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -70,6 +72,21 @@ int jpgStep(int quality)
 }
 
 constexpr int kMaxSide = 300000;
+constexpr size_t kMaxPresets = 256;
+constexpr int kMaxPresetName = 255;
+constexpr char kPresetKey[] = "exportAs/presets";
+constexpr const char* kPresetFormats[] = {"png", "jpg", "gif", "svg", "webp"};
+
+// Les réglages d'un préréglage enregistré valent-ils encore ? Un préréglage abîmé est laissé de côté, pas les autres
+bool validPreset(const QJsonObject& o)
+{
+    const auto within = [&](const char* key, double lo, double hi) {
+        const double v = o.value(QLatin1String(key)).toDouble(-1);
+        return v >= lo && v <= hi;
+    };
+    return std::ranges::any_of(kPresetFormats, [&](const char* f) { return o.value(QStringLiteral("format")).toString() == QLatin1String(f); }) &&
+           within("quality", 1, 7) && within("webpQuality", 1, 100) && (o.contains(QStringLiteral("width")) ? within("width", 1, kMaxSide) : within("scale", 1, 7500));
+}
 int sideMin(int source) { return std::max(1, int(std::lround(source / 100.0))); }
 int sideMax(int source) { return int(std::clamp(std::floor(source * 75.0), 1.0, double(kMaxSide))); }
 bool roundedSize(double exact) { return std::abs(exact - std::round(exact)) > 1e-6; }
@@ -310,6 +327,35 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
 
     // Paramètres
     auto* right = new QVBoxLayout;
+    auto* presetBar = new QWidget;
+    presetBar->setProperty("actionSkip", true); // l'étape garde les réglages eux-mêmes
+    auto* presetRow = new QHBoxLayout(presetBar);
+    presetRow->setContentsMargins(0, 0, 0, 0);
+    presetRow->addWidget(new QLabel(tr("Préréglage :")));
+    preset_ = new QComboBox;
+    preset_->setObjectName(QStringLiteral("exportPreset"));
+    preset_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    preset_->setMinimumContentsLength(14);
+    presetRow->addWidget(preset_, 1);
+    auto* presetOptions = new QToolButton;
+    presetOptions->setObjectName(QStringLiteral("exportPresetMenu"));
+    presetOptions->setIcon(icons::get(QStringLiteral("ellipsis")));
+    presetOptions->setToolTip(tr("Options des préréglages"));
+    presetOptions->setPopupMode(QToolButton::InstantPopup);
+    auto* presetActions = new QMenu(presetOptions);
+    presetActions->addAction(tr("Enregistrer le préréglage…"), this, &ExportAsDialog::savePreset)->setObjectName(QStringLiteral("exportPresetSave"));
+    renamePreset_ = presetActions->addAction(tr("Renommer le préréglage…"), this, &ExportAsDialog::renamePreset);
+    renamePreset_->setObjectName(QStringLiteral("exportPresetRename"));
+    deletePreset_ = presetActions->addAction(tr("Supprimer le préréglage"), this, [this] {
+        const int row = preset_->currentIndex() - 1;
+        if (row < 0) return;
+        named_.erase(named_.begin() + row);
+        storePresets({});
+    });
+    deletePreset_->setObjectName(QStringLiteral("exportPresetDelete"));
+    presetOptions->setMenu(presetActions);
+    presetRow->addWidget(presetOptions);
+    right->addWidget(presetBar);
     auto* file = new QGroupBox(tr("Paramètres du fichier"));
     auto* fileForm = new QFormLayout(file);
     format_ = new QComboBox;
@@ -527,7 +573,98 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         webpOptions_->setVisible(f == QLatin1String("webp"));
     });
     emit format_->currentIndexChanged(format_->currentIndex());
+    loadPresets();
+    connect(preset_, &QComboBox::currentIndexChanged, this, [this](int row) {
+        renamePreset_->setEnabled(row > 0);
+        deletePreset_->setEnabled(row > 0);
+        if (row <= 0) return;
+        resetAll(); // la taille d'un préréglage remplace celle qui était saisie
+        applySettings(named_[size_t(row - 1)].settings);
+        updatePreview();
+    });
     updatePreview();
+}
+
+void ExportAsDialog::loadPresets()
+{
+    const QByteArray text = QSettings().value(QLatin1String(kPresetKey)).toByteArray();
+    bool lost = false;
+    if (!text.isEmpty()) {
+        const QJsonDocument json = QJsonDocument::fromJson(text);
+        lost = !json.isArray();
+        for (const QJsonValue& v : json.array()) {
+            const QString name = v.toObject().value(QStringLiteral("name")).toString().trimmed();
+            const QJsonObject settings = v.toObject().value(QStringLiteral("settings")).toObject();
+            const bool taken = std::ranges::any_of(named_, [&](const Named& p) { return !p.name.compare(name, Qt::CaseInsensitive); });
+            if (name.isEmpty() || name.size() > kMaxPresetName || taken || named_.size() >= kMaxPresets || !validPreset(settings)) lost = true;
+            else named_.push_back({name, settings});
+        }
+    }
+    if (lost) presetguard::keep(QLatin1String(kPresetKey), tr("Préréglages d'Exporter sous"), true);
+    preset_->addItem(tr("Aucun"));
+    for (const Named& p : named_) preset_->addItem(p.name);
+    renamePreset_->setEnabled(false);
+    deletePreset_->setEnabled(false);
+}
+
+void ExportAsDialog::storePresets(const QString& chosen)
+{
+    QJsonArray list;
+    for (const Named& p : named_) list << QJsonObject{{QStringLiteral("name"), p.name}, {QStringLiteral("settings"), p.settings}};
+    if (presetguard::mayWrite(QLatin1String(kPresetKey))) QSettings().setValue(QLatin1String(kPresetKey), QJsonDocument(list).toJson(QJsonDocument::Compact));
+    const QSignalBlocker block(preset_);
+    preset_->clear();
+    preset_->addItem(tr("Aucun"));
+    for (const Named& p : named_) preset_->addItem(p.name);
+    const auto it = std::ranges::find(named_, chosen, &Named::name);
+    preset_->setCurrentIndex(chosen.isEmpty() || it == named_.end() ? 0 : int(it - named_.begin()) + 1);
+    renamePreset_->setEnabled(preset_->currentIndex() > 0);
+    deletePreset_->setEnabled(preset_->currentIndex() > 0);
+}
+
+QString ExportAsDialog::askPresetName(const QString& title, const QString& proposed)
+{
+    QInputDialog ask(this);
+    ask.setObjectName(QStringLiteral("exportPresetName"));
+    ask.setWindowTitle(title);
+    ask.setLabelText(tr("Nom :"));
+    ask.setTextValue(proposed);
+    if (auto* field = ask.findChild<QLineEdit*>()) field->setMaxLength(kMaxPresetName);
+    return ask.exec() == QDialog::Accepted ? ask.textValue().trimmed() : QString();
+}
+
+void ExportAsDialog::savePreset()
+{
+    const int row = preset_->currentIndex() - 1;
+    const QString name = askPresetName(tr("Enregistrer le préréglage"), row >= 0 ? named_[size_t(row)].name : QString());
+    if (name.isEmpty()) return;
+    QJsonObject settings = QJsonDocument::fromJson(state().toUtf8()).object();
+    for (const char* key : {"target", "boards", "sizes", "canvas"}) settings.remove(QLatin1String(key));
+    // Un nom déjà pris, à la casse près, remplace ce préréglage à sa place
+    const auto it = std::ranges::find_if(named_, [&](const Named& p) { return !p.name.compare(name, Qt::CaseInsensitive); });
+    if (it != named_.end()) {
+        if (QMessageBox::question(this, tr("Enregistrer le préréglage"), tr("Le préréglage « %1 » existe déjà. Voulez-vous le remplacer ?").arg(it->name)) != QMessageBox::Yes) return;
+        *it = {name, settings};
+    } else if (named_.size() >= kMaxPresets) {
+        QMessageBox::warning(this, tr("Enregistrer le préréglage"), tr("Vous pouvez enregistrer jusqu'à %1 préréglages.").arg(kMaxPresets));
+        return;
+    } else named_.push_back({name, settings});
+    storePresets(name);
+}
+
+void ExportAsDialog::renamePreset()
+{
+    const int row = preset_->currentIndex() - 1;
+    if (row < 0) return;
+    const QString name = askPresetName(tr("Renommer le préréglage"), named_[size_t(row)].name);
+    if (name.isEmpty()) return;
+    for (size_t i = 0; i < named_.size(); ++i)
+        if (i != size_t(row) && !named_[i].name.compare(name, Qt::CaseInsensitive)) {
+            QMessageBox::warning(this, tr("Renommer le préréglage"), tr("Un autre préréglage porte déjà ce nom."));
+            return;
+        }
+    named_[size_t(row)].name = name;
+    storePresets(name);
 }
 
 void ExportAsDialog::addRow(double factor, const QString& suffix)
@@ -636,10 +773,6 @@ void ExportAsDialog::setState(const QString& text)
 {
     const QJsonObject o = QJsonDocument::fromJson(text.toUtf8()).object();
     if (o.isEmpty()) return;
-    const auto check = [&](QCheckBox* box, const char* key) { box->setChecked(o.value(QLatin1String(key)).toBool(box->isChecked())); };
-    const auto choose = [](QComboBox* box, const QVariant& data) {
-        if (const int i = box->findData(data); i >= 0) box->setCurrentIndex(i);
-    };
     target_ = o.value(QStringLiteral("target")).toString();
     if (const QJsonArray boards = o.value(QStringLiteral("boards")).toArray(); !boards.isEmpty()) {
         // Les plans de l'étape, par leur nom et leur rang parmi ceux du même nom ; un plan absent arrête l'étape
@@ -672,6 +805,20 @@ void ExportAsDialog::setState(const QString& text)
         for (const QJsonValue& size : sizes) addRow(size.toArray().at(0).toDouble(1), size.toArray().at(1).toString());
         rowsChanged();
     }
+    applySettings(o);
+    if (const QJsonArray canvas = o.value(QStringLiteral("canvas")).toArray(); canvas.size() == 2) {
+        canvasW_->setValue(canvas.at(0).toInt(canvasW_->value()));
+        canvasH_->setValue(canvas.at(1).toInt(canvasH_->value()));
+    }
+    updatePreview();
+}
+
+void ExportAsDialog::applySettings(const QJsonObject& o)
+{
+    const auto check = [&](QCheckBox* box, const char* key) { box->setChecked(o.value(QLatin1String(key)).toBool(box->isChecked())); };
+    const auto choose = [](QComboBox* box, const QVariant& data) {
+        if (const int i = box->findData(data); i >= 0) box->setCurrentIndex(i);
+    };
     choose(format_, o.value(QStringLiteral("format")).toString());
     check(transparency_, "transparency");
     check(smaller_, "smaller");
@@ -687,11 +834,6 @@ void ExportAsDialog::setState(const QString& text)
         width_->setValue(o.value(QStringLiteral("width")).toInt(width_->value()));
         pixelSize_ = true;
     } else scale_->setValue(o.value(QStringLiteral("scale")).toDouble(100));
-    if (const QJsonArray canvas = o.value(QStringLiteral("canvas")).toArray(); canvas.size() == 2) {
-        canvasW_->setValue(canvas.at(0).toInt(canvasW_->value()));
-        canvasH_->setValue(canvas.at(1).toInt(canvasH_->value()));
-    }
-    updatePreview();
 }
 
 void ExportAsDialog::resetAll()
