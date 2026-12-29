@@ -2,6 +2,7 @@
 
 #include "actionrecorder.h"
 
+#include "i18n.h"
 #include "icons.h"
 #include "imageio.h"
 #include "session.h"
@@ -97,11 +98,14 @@ QToolButton* button(const char* icon, const QString& tip, const char* name)
     return b;
 }
 
-// L'icône d'une étape, d'après son nom dans la langue de l'interface (PhotoCraft step_icon)
+// L'icône d'une étape, d'après son nom
 QString stepIcon(const QString& step)
 {
-    const auto has = [&step](std::initializer_list<const char*> words) {
-        return std::ranges::any_of(words, [&step](const char* w) { return step.contains(QString::fromUtf8(w), Qt::CaseInsensitive); });
+    // Dans une autre langue que le français et l'anglais, le nom anglais du catalogue (PhotoCraft step_icon)
+    const QString english = i18n::englishOf(step);
+    const QString& label = english.isEmpty() ? step : english;
+    const auto has = [&label](std::initializer_list<const char*> words) {
+        return std::ranges::any_of(words, [&label](const char* w) { return label.contains(QString::fromUtf8(w), Qt::CaseInsensitive); });
     };
     if (has({"Pinceau", "Gomme", "Forme d'historique", "Brush", "Eraser"})) return QStringLiteral("brush");
     if (has({"Calque", "Opacité", "Layer", "Opacity"})) return QStringLiteral("layers");

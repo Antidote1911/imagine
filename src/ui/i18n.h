@@ -36,6 +36,8 @@ QString savedLanguage();
 
 // Un texte anglais dans la langue en cours, ou lui-même ; le texte rendu dure autant que le programme.
 const char* fromEnglish(const char* text);
+// Le texte anglais d'un texte montré dans la langue en cours ; vide s'il n'est pas au catalogue (français et anglais compris)
+QString englishOf(const QString& shown);
 
 // Les textes d'Imagine dans une langue de PhotoCraft : le texte anglais, puis sa traduction.
 class CatalogTranslator : public QTranslator {

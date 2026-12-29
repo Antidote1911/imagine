@@ -232,6 +232,26 @@ private slots:
         masked.finish();
         QVERIFY(!s->doc().hasSelection());
     }
+
+    // Une langue tirée de l'anglais garde les icônes des étapes : le nom anglais se retrouve dans son catalogue
+    void historyIcons443()
+    {
+        const auto restore = qScopeGuard([saved = i18n::language()] { i18n::setLanguage(saved); });
+        QVERIFY(i18n::englishOf(QStringLiteral("Neue Ebene")).isEmpty());
+        const auto icon = [](const QString& label) {
+            Session s(img::Document(4, 4), label);
+            HistoryPanel panel;
+            panel.setSession(&s);
+            auto* list = panel.findChild<QListWidget*>(QStringLiteral("historyList"));
+            return list->item(list->count() - 1)->icon().pixmap(32, 16).toImage();
+        };
+        const QImage layers = icon(QStringLiteral("Nouveau calque")), other = icon(QStringLiteral("Neue Ebene"));
+        QVERIFY(layers != other); // en français, un nom inconnu
+        i18n::setLanguage(QStringLiteral("de"));
+        QCOMPARE(i18n::englishOf(QStringLiteral("Neue Ebene")), QStringLiteral("New Layer"));
+        QCOMPARE(icon(QStringLiteral("Neue Ebene")), layers);
+        QVERIFY(i18n::englishOf(QStringLiteral("pas au catalogue")).isEmpty());
+    }
 };
 
 static const UiTestsIn<UiTest443ObjetsA> registered;
