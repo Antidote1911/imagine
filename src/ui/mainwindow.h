@@ -250,7 +250,7 @@ public:
     void panelMenuRows(const QString& id, QMenu& menu) { if (const auto f = panelRows_.value(id)) f(menu); }
     void addContextItems(QMenu& menu, const std::vector<ContextItem>& items); // entrées dans un menu ouvert ailleurs
     // Ouvre le menu (ou, pour les tests, lance l'entrée contextChoice_ sans l'ouvrir) ; vrai si une entrée a été lancée
-    bool execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra = nullptr);
+    bool execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra = nullptr, bool upward = false);
     QString contextChoice_; // pour les tests : le libellé de l'entrée à lancer
     QStringList lastContextLabels_; // pour les tests : les entrées du dernier menu (« --- » pour un séparateur)
     std::vector<struct SearchEntry> searchEntries(); // Edition › Rechercher : commandes de menu, panneaux, outils et paramètres prédéfinis

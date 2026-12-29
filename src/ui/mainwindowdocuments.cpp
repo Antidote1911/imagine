@@ -758,7 +758,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             return;
         }
         // Après Échap dans le menu, la touche suivante doit encore atteindre la transformation en cours.
-        if (!execContextMenu(canvasContextItems(at), global) && currentCanvas() == canvas && canvas->isTransforming() && tools_.transform.contentAware)
+        // Le menu du placement d'un objet dynamique incorporé s'ouvre vers le haut, dans la Déformation aussi (PhotoCraft #27208)
+        const auto items = canvasContextItems(at);
+        const bool placement = canvas->isTransforming() && !items.empty() && items.front().label == tr("Placer");
+        if (!execContextMenu(items, global, nullptr, placement) && currentCanvas() == canvas && canvas->isTransforming() && tools_.transform.contentAware)
             canvas->setFocus(Qt::PopupFocusReason);
     });
     connect(canvas->session(), &Session::slicesChanged, canvas, [this, canvas] {

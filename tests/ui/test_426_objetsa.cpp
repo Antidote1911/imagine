@@ -183,6 +183,56 @@ private slots:
         QCOMPARE(QString::fromStdString(shown()->family), family);
         QCOMPARE(shown()->style, start);
     }
+
+    // Le menu du placement d'un objet dynamique s'ouvre vers le haut, dans la Déformation aussi (PhotoCraft #27208)
+    void placementMenuOpensUpward426()
+    {
+        MainWindow w;
+        w.resize(780, 780);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(300, 300, true);
+        QTRY_VERIFY(c->width() > 100);
+        Session* s = c->session();
+        block(s, QStringLiteral("Bloc"), {20, 20, 260, 260});
+        cmd(w, "layer.smartObjects.convertToSmartObject")->trigger();
+        QVERIFY(s->doc().activeLayer()->smart);
+        const auto shown = [&](const QPoint& at) {
+            QRect frame;
+            QString first;
+            QTimer::singleShot(100, &w, [&] {
+                if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                    frame = menu->geometry();
+                    first = menu->actions().first()->text();
+                    menu->close();
+                }
+            });
+            rightClick(c, at);
+            return std::pair{frame, first};
+        };
+        QVERIFY(c->beginTransform());
+        for (const bool warp : {false, true}) {
+            if (warp) {
+                cmd(w, "edit.transform.warp")->trigger();
+                QVERIFY(w.tools().transform.warp);
+            }
+            const QPoint at(c->fromDoc({150, 200}).toPoint().x(), c->height() - 6);
+            const int y = c->mapToGlobal(at).y();
+            const auto [frame, first] = shown(at);
+            QCOMPARE(first, QStringLiteral("Placer"));
+            if (frame.height() > y) QSKIP(qPrintable(QStringLiteral("menu de %1 pixels, pointeur à %2").arg(frame.height()).arg(y)));
+            QCOMPARE(frame.top() + frame.height(), y);
+        }
+        c->cancelTransform();
+        // Un calque de pixels : vers le bas, comme les autres menus
+        s->undo();
+        QVERIFY(c->beginTransform());
+        const QPoint at = c->fromDoc({150, 30}).toPoint();
+        const auto [frame, first] = shown(at);
+        QVERIFY(first != QStringLiteral("Placer") && !frame.isEmpty());
+        QVERIFY(frame.top() + frame.height() > c->mapToGlobal(at).y());
+        c->cancelTransform();
+    }
 };
 
 static const UiTestsIn<UiTest426ObjetsA> registered;

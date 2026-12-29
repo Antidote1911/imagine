@@ -32,6 +32,7 @@
 #include <QColor>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLineEdit>
@@ -42,6 +43,7 @@
 #include <QPoint>
 #include <QPointF>
 #include <QPointer>
+#include <QScreen>
 #include <QSettings>
 #include <QSplitter>
 #include <QStatusBar>
@@ -64,7 +66,7 @@
 
 using namespace mainwindow;
 
-bool MainWindow::execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra)
+bool MainWindow::execContextMenu(const std::vector<ContextItem>& items, QPoint globalPos, QMenu* extra, bool upward)
 {
     QMenu menu(this);
     std::vector<std::pair<QAction*, std::function<void()>>> runs;
@@ -112,6 +114,11 @@ bool MainWindow::execContextMenu(const std::vector<ContextItem>& items, QPoint g
         if (!chosen || !chosen->isEnabled()) return false;
     } else {
         if (menu.isEmpty()) return false;
+        // Vers le haut depuis le pointeur, tant que l'écran a la place
+        if (upward) {
+            const QScreen* at = QGuiApplication::screenAt(globalPos);
+            if (const int top = globalPos.y() - menu.sizeHint().height(); top >= (at ? at : screen())->availableGeometry().top()) globalPos.setY(top);
+        }
         chosen = menu.exec(globalPos);
     }
     if (!chosen) return false;
