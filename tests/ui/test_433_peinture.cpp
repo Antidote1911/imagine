@@ -539,6 +539,42 @@ private slots:
         QCOMPARE(spacing->accessibleName(), spacing->parentWidget()->findChild<ScaledSlider*>()->accessibleName());
         QVERIFY(!spacing->accessibleName().isEmpty());
     }
+
+    // Correspondance de couleurs : la molette parcourt les tables sans jamais ouvrir « Charger 3D LUT… » (PhotoCraft #3304)
+    void wheelOverTheLutListOpensNoFile()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        bool asked = false, seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            auto* luts = dlg->findChild<QComboBox*>(QStringLiteral("luts"));
+            const QString none = luts->currentText();
+            const auto turn = [&](int delta) {
+                QTimer::singleShot(0, dlg, [&, dlg] {
+                    auto* top = QApplication::activeModalWidget();
+                    if (!top || top == dlg) return;
+                    asked = true;
+                    static_cast<QDialog*>(top)->reject();
+                });
+                const QPointF at = luts->rect().center();
+                QWheelEvent e(at, luts->mapToGlobal(at), {}, {0, delta}, Qt::NoButton, {}, Qt::NoScrollPhase, false);
+                QApplication::sendEvent(luts, &e);
+                QCoreApplication::processEvents();
+            };
+            turn(120);
+            QCOMPARE(luts->currentText(), none);
+            turn(-120);
+            QVERIFY(luts->currentText() != none);
+            seen = true;
+            dlg->reject();
+        });
+        w.command(QStringLiteral("image.adjustments.colorLookup"))->trigger();
+        QVERIFY(seen && !asked);
+        w.currentSession()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;

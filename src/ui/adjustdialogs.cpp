@@ -3641,6 +3641,29 @@ QString builtinLookName(const char* id)
     return QString::fromUtf8(id);
 }
 
+namespace {
+// Une liste fermée que parcourt la molette ou les flèches : sa ligne « Charger… » n'ouvre alors rien (PhotoCraft #3304)
+class CycleWatch final : public QObject {
+public:
+    explicit CycleWatch(QComboBox* box) : QObject(box) { box->installEventFilter(this); }
+    bool cycling = false;
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::Wheel) cycling = true;
+        else if (e->type() == QEvent::MouseButtonPress) cycling = false;
+        else if (e->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(e);
+            const int k = key->key();
+            cycling = !(key->modifiers() & Qt::AltModifier) &&
+                      (k == Qt::Key_Up || k == Qt::Key_Down || k == Qt::Key_PageUp || k == Qt::Key_PageDown || k == Qt::Key_Home || k == Qt::Key_End);
+        }
+        return false;
+    }
+};
+} // namespace
+
 bool runColorLookup(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Correspondance de couleurs"));
@@ -3806,8 +3829,10 @@ bool runColorLookup(QWidget* parent, Session* session)
         refresh();
         dlg.changed();
     };
+    const std::array<const CycleWatch*, 3> watch{new CycleWatch(boxes[0]), new CycleWatch(boxes[1]), new CycleWatch(boxes[2])};
     const auto activate = [=, &dlg](int row, int item) {
         if (row && item == 0) {
+            if (watch[size_t(row)]->cycling) return refresh();
             const auto path = QFileDialog::getOpenFileName(&dlg, labels[row], {}, QObject::tr("Profils ICC (*.icc *.icm *.ICC *.ICM)"));
             if (path.isEmpty()) refresh();
             else load(path, row, true);
@@ -3833,6 +3858,7 @@ bool runColorLookup(QWidget* parent, Session* session)
     QObject::connect(files, &QComboBox::activated, &dlg, [=, &dlg](int i) {
         const QStringList data = files->itemData(i).toStringList();
         if (i == 0) {
+            if (watch[0]->cycling) return refresh();
             const QString path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Charger 3D LUT"), folder,
                                                               QObject::tr("Tables 3D (*.cube *.3dl *.look *.CUBE *.3DL *.LOOK)"));
             if (path.isEmpty()) refresh();
