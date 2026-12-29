@@ -3,6 +3,8 @@
 #include "actionrecorder.h"
 #include "actionspanel.h"
 #include "mainwindow.h"
+#include "documentio.h"
+#include "mainwindow_p.h"
 #include "layerspanel.h"
 #include "affinityfile.h"
 
@@ -475,6 +477,24 @@ void MainWindow::reportSkippedFilters(const Session* s, uint64_t contents)
     if (!names.isEmpty()) statusBar()->showMessage(tr("Filtres dynamiques non appliqués au nouveau contenu : %1.").arg(names.join(QStringLiteral(", "))), 15000);
 }
 
+// Ni photo RAW, quel que soit son nom, ni PostScript ; et une action, qui ne demande rien, ne prend ni le fichier d'un document ouvert,
+// ni un fichier dont il se sert
+bool MainWindow::keepsFile(const QString& path)
+{
+    const bool playing = actionsPanel_->playing();
+    QString why;
+    for (int i = 0; why.isEmpty() && i < tabs_->count(); ++i)
+        if (const CanvasWidget* c = canvasAt(i); c && mainwindow::isOwnFile(c->session(), path)) {
+            why = mainwindow::keptOriginal(c->session(), path);
+            if (why.isEmpty() && playing) why = tr("« %1 » est le fichier d'un document ouvert, que l'action ne remplace pas.").arg(QFileInfo(path).fileName());
+        } else if (c && playing) why = documentio::keptOriginal(c->session(), path); // ni un fichier lié, ni un métrage
+    if (why.isEmpty()) why = mainwindow::keptOriginal(currentSession(), path);
+    if (why.isEmpty()) return false;
+    if (playing) actionsPanel_->setStepRefusal(why);
+    else QMessageBox::warning(this, tr("Enregistrement impossible"), why);
+    return true;
+}
+
 bool MainWindow::exportSmartContents(const QString& given)
 {
     Session* s = idleSession();
@@ -486,7 +506,7 @@ bool MainWindow::exportSmartContents(const QString& given)
     const QString path = !given.isEmpty() ? given
                          : QFileDialog::getSaveFileName(this, tr("Exporter le contenu"), lastDir() + QLatin1Char('/') + name,
                                                         tr("Imagine (*.imagine);;Photoshop (*.psd);;Format de document volumineux (*.psb);;PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp);;TIFF (*.tif *.tiff);;BMP (*.bmp)"));
-    if (path.isEmpty()) return false;
+    if (path.isEmpty() || keepsFile(path)) return false;
     Session contents(*l->smart->contents, tr("Ouvrir"));
     if (!writeSessionFile(&contents, path, true)) return false;
     recorder::instead({smartFile(recorder::Op::ExportContents, path)});
@@ -1067,8 +1087,8 @@ bool MainWindow::convertToLinked(const QString& given)
     if (path.isEmpty()) return false;
     if (const QString chosen = path; QFileInfo(path).suffix().isEmpty()) {
         path += QLatin1Char('.') + QLatin1String(kNative);
-        if (!mayReplace(this, chosen, path)) return false;
-    }
+        if (keepsFile(path) || !mayReplace(this, chosen, path)) return false;
+    } else if (keepsFile(path)) return false;
     Session contents(*l->smart->contents, tr("Ouvrir"));
     if (!writeSessionFile(&contents, path, true)) return false;
     // Ce calque seul est lié, avec un contenu à lui : les copies qui partageaient le sien le gardent (PhotoCraft #26917)

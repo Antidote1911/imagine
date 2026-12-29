@@ -12263,6 +12263,10 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>« %1 » est le fichier d&apos;un document ouvert, que l&apos;action ne remplace pas.</source>
+        <translation>“%1” is the file of an open document, which the action does not replace.</translation>
+    </message>
+    <message>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : les transformations de l&apos;objet dynamique ne peuvent pas être réinitialisées.</source>
         <translation>The “%1” smart filter is not supported, so the smart object&apos;s transform can&apos;t be reset.</translation>
     </message>

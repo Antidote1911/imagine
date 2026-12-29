@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include "../rawfixture.h"
 #include "actionspanel.h"
 #include "core/psd/atn.h"
 #include "core/base64.h"
@@ -305,6 +306,78 @@ private slots:
         QVERIFY(panel->playSteps({relink}));
         QCOMPARE(QString::fromStdString(active().smart->linkedPath), red);
         QCOMPARE(int(active().pixelAt(20, 10).r), 255);
+    }
+
+    // Exporter le contenu et Convertir en objet lié : une étape ne remplace ni une photo RAW, même nommée .tif ou .png, ni le fichier
+    // d'un document ouvert ; elle dit pourquoi. Un autre fichier se remplace
+    void smartFilesKept()
+    {
+        QTemporaryDir dir;
+        const auto raw = bayerDng();
+        const QByteArray original(reinterpret_cast<const char*>(raw.data()), qsizetype(raw.size()));
+        const QString red = picture(dir, "rouge.png", 10, 10, Qt::red), opened = picture(dir, "ouvert.png", 12, 12, Qt::green), other = picture(dir, "autre.png", 12, 12, Qt::green);
+        const QByteArray before = readBytes(opened);
+        const QString link = dir.filePath(QStringLiteral("alias.png"));
+        QVERIFY(QFile::link(opened, link)); // le même fichier sous un autre nom
+        MainWindow w;
+        QVERIFY(w.openFile(opened));
+        w.newDocument(40, 20, true);
+        Session* s = w.currentSession();
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel->playSteps({event("Plc ", std::move(Descriptor().with("null", file(red))))}));
+        const auto linked = [&] { return s->doc().layer(s->doc().active()).smart->linked(); };
+        const int state = s->history().index();
+        QString said;
+        const auto refusal = [&](const img::ActionStep& step) {
+            said.clear();
+            QTimer stop;
+            connect(&stop, &QTimer::timeout, panel, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) said = box->text() + box->informativeText(), box->reject();
+            });
+            stop.start(20);
+            return !panel->playSteps({step});
+        };
+        for (const char* name : {"placedLayerExportContents", "placedLayerConvertToLinked"}) {
+            const auto to = [&](const QString& path) {
+                return event(name, std::move(Descriptor().with(std::strcmp(name, "placedLayerConvertToLinked") == 0 ? "Usng" : "null", file(path))));
+            };
+            for (const char* photo : {"photo.dng", "photo.tif", "photo.png"}) {
+                const QString path = dir.filePath(QLatin1String(photo));
+                QVERIFY(writeText(path, original));
+                QVERIFY2(refusal(to(path)), photo);
+                QVERIFY2(said.contains(QStringLiteral("photo RAW")), qPrintable(said));
+                QVERIFY2(readBytes(path) == original, photo);
+            }
+            for (const QString& path : {opened, link}) {
+                QVERIFY(refusal(to(path)));
+                QVERIFY2(said.contains(QStringLiteral("document ouvert")), qPrintable(said));
+                QVERIFY(readBytes(opened) == before);
+            }
+            QVERIFY(!linked());
+            QCOMPARE(s->history().index(), state);
+        }
+        // Ni le fichier auquel un objet du document est lié
+        const QString source = picture(dir, "source.png", 10, 10, Qt::yellow);
+        const QByteArray yellow = readBytes(source);
+        QVERIFY(panel->playSteps({event("Plc ", std::move(Descriptor().with("null", file(source)).with("Lnkd", Value::boolean(true))))}));
+        s->setActiveLayer(s->doc().active() - 1);
+        QVERIFY(s->doc().activeLayer()->smart && !linked());
+        QVERIFY(refusal(event("placedLayerExportContents", std::move(Descriptor().with("null", file(source))))));
+        QVERIFY2(said.contains(QStringLiteral("fichier source")), qPrintable(said));
+        QVERIFY(readBytes(source) == yellow);
+        // Par la boîte non plus, une photo RAW ne se remplace pas
+        const QString photo = dir.filePath(QStringLiteral("photo.tif"));
+        for (const bool convert : {false, true}) {
+            QTimer stop;
+            connect(&stop, &QTimer::timeout, panel, [] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->reject();
+            });
+            stop.start(20);
+            QVERIFY(!(convert ? w.convertToLinked(photo) : w.exportSmartContents(photo)));
+            QVERIFY(readBytes(photo) == original);
+        }
+        QVERIFY(panel->playSteps({event("placedLayerExportContents", std::move(Descriptor().with("null", file(other))))}));
+        QCOMPARE(QImage(other).pixelColor(5, 5), QColor(Qt::red));
     }
 
     // Plan de travail d'après un groupe, avec son fond ; un calque ordinaire passe l'étape (PhotoCraft #14560). Puis le fond d'un

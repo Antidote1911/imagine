@@ -161,6 +161,7 @@ public:
     void newSmartObjectViaCopy();
     void editSmartContents();
     bool commitSmartContents(CanvasWidget* canvas, QString* failure = nullptr);
+    bool keepsFile(const QString& path); // le contenu d'un objet dynamique ne s'écrit pas là : le dit, vrai
     bool replaceSmartContents(const QString& path = {}); // ces quatre commandes : vrai si le document ou le fichier est écrit
     bool exportSmartContents(const QString& path = {});
     void convertSmartToLayers();
