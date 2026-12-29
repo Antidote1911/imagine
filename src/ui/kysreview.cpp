@@ -124,7 +124,7 @@ bool reviewShortcuts(QWidget* parent, const Set& set, std::vector<ShortcutEntry>
     QHash<QString, QString> labels;
     QStringList tools, commands;
     for (const auto& e : entries) {
-        if (labels.contains(e.id)) continue;
+        if (labels.contains(e.id) || !e.scope.isEmpty()) continue;
         labels.insert(e.id, path(e));
         (e.tool >= 0 ? tools : commands) << e.id;
     }

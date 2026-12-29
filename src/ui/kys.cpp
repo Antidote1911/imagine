@@ -264,7 +264,7 @@ struct Catalog {
     explicit Catalog(const std::vector<ShortcutEntry>& entries)
     {
         for (const auto& e : entries) {
-            if (ids.contains(e.id)) continue;
+            if (ids.contains(e.id) || !e.scope.isEmpty()) continue; // un fichier Photoshop ne nomme pas les touches des espaces de travail
             ids.insert(e.id, &e);
             auto& names = e.tool >= 0 ? tools : commands;
             const auto add = [&](const QString& name) {
@@ -454,7 +454,7 @@ Export write(const QString& name, const std::vector<ShortcutEntry>& entries)
     QSet<QString> seen;
     for (const bool tools : {false, true}) {
         for (const auto& entry : entries) {
-            if ((entry.tool >= 0) != tools || entry.keys.isEmpty() || seen.contains(entry.id)) continue;
+            if ((entry.tool >= 0) != tools || !entry.scope.isEmpty() || entry.keys.isEmpty() || seen.contains(entry.id)) continue;
             seen.insert(entry.id);
             QStringList shortcuts;
             for (const auto& key : entry.bindings()) {

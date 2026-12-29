@@ -63,18 +63,18 @@ struct ToolDef {
     Tool tool;
     const char* name;
     const char* icon;
-    char key;
+    const char* command; // sa touche (taskspacekeys.h)
     const char* object;
 };
 const ToolDef kTools[] = {
-    {Tool::Quick, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection rapide"), "quick-selection", 'W', "selectMaskQuick"},
-    {Tool::RefineEdge, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau Améliorer le contour"), "sparkles", 'R', "selectMaskRefineEdge"},
-    {Tool::Brush, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau"), "brush", 'B', "selectMaskBrush"},
-    {Tool::Object, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection d'objet"), "square-dashed-mouse-pointer", 'W', "selectMaskObject"},
-    {Tool::Lasso, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Lasso"), "lasso", 'L', "selectMaskLasso"},
-    {Tool::PolygonalLasso, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Lasso polygonal"), "lasso-polygon", 'L', "selectMaskPolygonalLasso"},
-    {Tool::Hand, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Main"), "hand", 'H', "selectMaskHand"},
-    {Tool::Zoom, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Zoom"), "zoom-in", 'Z', "selectMaskZoom"},
+    {Tool::Quick, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection rapide"), "quick-selection", "selectMask.quick", "selectMaskQuick"},
+    {Tool::RefineEdge, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau Améliorer le contour"), "sparkles", "selectMask.refine_edge", "selectMaskRefineEdge"},
+    {Tool::Brush, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Pinceau"), "brush", "selectMask.brush", "selectMaskBrush"},
+    {Tool::Object, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Sélection d'objet"), "square-dashed-mouse-pointer", "selectMask.object", "selectMaskObject"},
+    {Tool::Lasso, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Lasso"), "lasso", "selectMask.lasso", "selectMaskLasso"},
+    {Tool::PolygonalLasso, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Lasso polygonal"), "lasso-polygon", "selectMask.polygonal_lasso", "selectMaskPolygonalLasso"},
+    {Tool::Hand, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Main"), "hand", "selectMask.hand", "selectMaskHand"},
+    {Tool::Zoom, QT_TRANSLATE_NOOP("SelectMaskDialog", "Outil Zoom"), "zoom-in", "selectMask.zoom", "selectMaskZoom"},
 };
 const ToolDef& toolDef(Tool t) { return kTools[static_cast<int>(t)]; }
 
@@ -100,18 +100,18 @@ int sizeIndex(Tool t) { return t == Tool::Quick ? 0 : t == Tool::RefineEdge ? 1 
 
 struct ViewDef {
     const char* name;
-    char key;
+    const char* command; // sa touche (taskspacekeys.h)
     bool opacity; // l'affichage a une opacité (Pelure d'oignon, Incrustation, Sur fond noir, Sur fond blanc)
     const char* id;
 };
 const ViewDef kViews[] = {
-    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Pelure d'oignon"), 'O', true, "onionSkin"},
-    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Tracés de sélection"), 'M', false, "marchingAnts"},
-    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Incrustation"), 'V', true, "overlay"},
-    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Sur fond noir"), 'A', true, "onBlack"},
-    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Sur fond blanc"), 'T', true, "onWhite"},
-    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Noir et blanc"), 'K', false, "blackWhite"},
-    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Sur les calques"), 'Y', false, "onLayers"},
+    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Pelure d'oignon"), "maskView.onion_skin", true, "onionSkin"},
+    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Tracés de sélection"), "maskView.marching_ants", false, "marchingAnts"},
+    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Incrustation"), "maskView.overlay", true, "overlay"},
+    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Sur fond noir"), "maskView.on_black", true, "onBlack"},
+    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Sur fond blanc"), "maskView.on_white", true, "onWhite"},
+    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Noir et blanc"), "maskView.black_and_white", false, "blackWhite"},
+    {QT_TRANSLATE_NOOP("SelectMaskDialog", "Sur les calques"), "maskView.on_layers", false, "onLayers"},
 };
 
 struct OutputDef {
@@ -654,7 +654,7 @@ void SelectMaskDialog::buildUi()
             auto* menu = new QMenu(b);
             for (const Tool t : groups[s]) {
                 const ToolDef& d = toolDef(t);
-                QAction* a = menu->addAction(icons::get(QString::fromLatin1(d.icon)), QStringLiteral("%1\t%2").arg(tr(d.name), QChar::fromLatin1(d.key)));
+                QAction* a = menu->addAction(icons::get(QString::fromLatin1(d.icon)), keys_.shown(d.command).isEmpty() ? tr(d.name) : QStringLiteral("%1\t%2").arg(tr(d.name), keys_.shown(d.command)));
                 a->setObjectName(QString::fromLatin1(d.object));
                 connect(a, &QAction::triggered, this, [this, t] { setTool(t); });
             }
@@ -732,7 +732,7 @@ void SelectMaskDialog::buildUi()
         viewForm_ = f;
         viewCombo_ = new QComboBox;
         viewCombo_->setObjectName(QStringLiteral("selectMaskViewCombo"));
-        for (const ViewDef& v : kViews) viewCombo_->addItem(QStringLiteral("%1 (%2)").arg(tr(v.name), QChar::fromLatin1(v.key)));
+        for (const ViewDef& v : kViews) viewCombo_->addItem(keys_.caption(tr(v.name), v.command));
         connect(viewCombo_, &QComboBox::currentIndexChanged, this, [this](int i) {
             if (!syncing_ && i >= 0) setView(static_cast<View>(i));
         });
@@ -761,9 +761,9 @@ void SelectMaskDialog::buildUi()
             connect(opacitySpin_, &QSpinBox::valueChanged, this, set);
         }
         f->addRow(opacityRow_);
-        showEdgeBox_ = new QCheckBox(tr("Afficher le contour (J)"));
+        showEdgeBox_ = new QCheckBox(keys_.caption(tr("Afficher le contour"), "maskView.show_edge"));
         showEdgeBox_->setObjectName(QStringLiteral("selectMaskShowEdge"));
-        showOriginalBox_ = new QCheckBox(tr("Afficher l'original (P)"));
+        showOriginalBox_ = new QCheckBox(keys_.caption(tr("Afficher l'original"), "maskView.show_original"));
         showOriginalBox_->setObjectName(QStringLiteral("selectMaskShowOriginal"));
         connect(showEdgeBox_, &QCheckBox::toggled, this, [this](bool on) {
             if (syncing_) return;
@@ -777,7 +777,8 @@ void SelectMaskDialog::buildUi()
         });
         f->addRow(showEdgeBox_);
         f->addRow(showOriginalBox_);
-        auto* hint = new QLabel(tr("F fait défiler les affichages ; maintenez X pour voir l'image"));
+        auto* hint = new QLabel(tr("%1 fait défiler les affichages ; maintenez %2 pour voir l'image").arg(keys_.shown("maskView.next_view"), keys_.shown("maskView.hide_view")));
+        if (keys_.shown("maskView.next_view").isEmpty() || keys_.shown("maskView.hide_view").isEmpty()) hint->hide();
         hint->setWordWrap(true);
         hint->setEnabled(false);
         f->addRow(hint);
@@ -941,7 +942,7 @@ void SelectMaskDialog::syncToolControls()
         const Tool shown = s == 0 ? lastW_ : s == 3 ? lastL_ : s == 1 ? Tool::RefineEdge : s == 2 ? Tool::Brush : s == 4 ? Tool::Hand : Tool::Zoom;
         const ToolDef& d = toolDef(shown);
         slots_[s]->setIcon(icons::get(QString::fromLatin1(d.icon)));
-        slots_[s]->setToolTip(QStringLiteral("%1 (%2)").arg(tr(d.name), QChar::fromLatin1(d.key)));
+        slots_[s]->setToolTip(keys_.caption(tr(d.name), d.command));
         slots_[s]->setChecked(static_cast<int>(s) == slotOf(tool_));
     }
     const bool e = edits(tool_);
@@ -1361,7 +1362,7 @@ void SelectMaskDialog::cancelGesture()
 bool SelectMaskDialog::handleKey(int key, Qt::KeyboardModifiers mods, bool press, bool autoRepeat)
 {
     if (!press) {
-        if (key == Qt::Key_X && !autoRepeat && hideView_) {
+        if (key == hideKey_ && !autoRepeat && hideView_) {
             hideView_ = false;
             schedule();
             return true;
@@ -1391,6 +1392,10 @@ bool SelectMaskDialog::handleKey(int key, Qt::KeyboardModifiers mods, bool press
         cancelGesture();
         return true;
     }
+    if (const QStringList ids = keys_.commands(key, mods); !ids.isEmpty()) {
+        runCommand(ids, key, autoRepeat);
+        return true;
+    }
     if (key == Qt::Key_Space && !autoRepeat) {
         view_w_->setSpace(true);
         return true;
@@ -1411,60 +1416,57 @@ bool SelectMaskDialog::handleKey(int key, Qt::KeyboardModifiers mods, bool press
         }
         return false;
     }
-    if (mods != Qt::NoModifier && mods != Qt::ShiftModifier) return false;
-    switch (key) {
-    case Qt::Key_W: setTool(slotOf(tool_) == 0 ? (tool_ == Tool::Quick ? Tool::Object : Tool::Quick) : lastW_); return true;
-    case Qt::Key_L: setTool(slotOf(tool_) == 3 ? (tool_ == Tool::Lasso ? Tool::PolygonalLasso : Tool::Lasso) : lastL_); return true;
-    case Qt::Key_R: setTool(Tool::RefineEdge); return true;
-    case Qt::Key_B: setTool(Tool::Brush); return true;
-    case Qt::Key_H: setTool(Tool::Hand); return true;
-    case Qt::Key_Z: setTool(Tool::Zoom); return true;
-    case Qt::Key_BracketLeft:
-    case Qt::Key_BracketRight: {
-        // × 0,9 ou × 1,1, d'au moins un pixel
-        if (!brushes(tool_)) return true;
-        const double s = brushSize();
-        setBrushSize(key == Qt::Key_BracketRight ? std::max(s * 1.1, s + 1) : std::min(s * 0.9, s - 1));
-        view_w_->update();
-        return true;
+    return false;
+}
+
+void SelectMaskDialog::runCommand(const QStringList& ids, int key, bool autoRepeat)
+{
+    // Les outils d'une même touche alternent ; sinon elle reprend le dernier employé d'un groupe
+    std::vector<Tool> tools;
+    for (const ToolDef& d : kTools)
+        if (ids.contains(QLatin1String(d.command))) tools.push_back(d.tool);
+    if (!tools.empty()) {
+        const auto current = std::ranges::find(tools, tool_);
+        if (current != tools.end()) setTool(current + 1 == tools.end() ? tools.front() : *(current + 1));
+        else if (std::ranges::find(tools, lastW_) != tools.end()) setTool(lastW_);
+        else setTool(std::ranges::find(tools, lastL_) != tools.end() ? lastL_ : tools.front());
+        return;
     }
-    case Qt::Key_E:
+    const QString id = ids.first();
+    const bool larger = id == QLatin1String("selectMask.larger");
+    if (larger || id == QLatin1String("selectMask.smaller")) {
+        // × 0,9 ou × 1,1, d'au moins un pixel
+        if (!brushes(tool_)) return;
+        const double s = brushSize();
+        setBrushSize(larger ? std::max(s * 1.1, s + 1) : std::min(s * 0.9, s - 1));
+        view_w_->update();
+    } else if (id == QLatin1String("selectMask.toggle_mode")) {
         if (edits(tool_)) setAddMode(!add_);
-        return true;
-    case Qt::Key_F: setView(static_cast<View>((static_cast<int>(view_) + 1) % 7)); return true;
-    case Qt::Key_J:
-        showEdge_ = !showEdge_;
+    } else if (id == QLatin1String("maskView.next_view")) {
+        setView(static_cast<View>((static_cast<int>(view_) + 1) % 7));
+    } else if (id == QLatin1String("maskView.show_edge") || id == QLatin1String("maskView.show_original")) {
+        bool& on = id == QLatin1String("maskView.show_edge") ? showEdge_ : showOriginal_;
+        on = !on;
         syncViewControls();
         schedule();
-        return true;
-    case Qt::Key_P:
-        showOriginal_ = !showOriginal_;
-        syncViewControls();
+    } else if (id == QLatin1String("maskView.hide_view")) {
+        if (autoRepeat || hideView_) return;
+        hideView_ = true;
+        hideKey_ = key;
         schedule();
-        return true;
-    case Qt::Key_X:
-        if (!autoRepeat && !hideView_) {
-            hideView_ = true;
-            schedule();
-        }
-        return true;
-    default: break;
     }
     for (int i = 0; i < 7; ++i)
-        if (key == Qt::Key_A + (kViews[i].key - 'A')) {
-            setView(static_cast<View>(i));
-            return true;
-        }
-    return false;
+        if (id == QLatin1String(kViews[i].command)) setView(static_cast<View>(i));
 }
 
 void SelectMaskDialog::keyPressEvent(QKeyEvent* e)
 {
-    if (e->matches(QKeySequence::Undo)) {
+    const bool own = !keys_.commands(e->key(), e->modifiers()).isEmpty(); // une touche donnée à l'espace passe avant
+    if (!own && e->matches(QKeySequence::Undo)) {
         undo();
         return;
     }
-    if (e->matches(QKeySequence::Redo)) {
+    if (!own && e->matches(QKeySequence::Redo)) {
         redo();
         return;
     }

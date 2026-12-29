@@ -1,4 +1,5 @@
 #include "shortcutsdialog.h"
+#include "taskspacekeys.h"
 #include "theme.h"
 #include "kys.h"
 
@@ -54,6 +55,7 @@ namespace {
 constexpr int kEntryRole = Qt::UserRole + 1; // index de l'entrée ; -1 pour un menu
 constexpr int kPanelRole = Qt::UserRole + 2; // le menu d'un panneau
 constexpr int kSubmenuRole = Qt::UserRole + 3; // onglet Menus : index du sous-menu, plus un ; 0 : ce n'en est pas un
+constexpr int kSpaceRole = Qt::UserRole + 5; // les touches d'un espace de travail
 constexpr int kInHiddenRole = Qt::UserRole + 4; // onglet Menus : la ligne est dans un sous-menu masqué
 
 // Un genre d'ensembles : menus ou raccourcis clavier
@@ -566,6 +568,7 @@ QStringList defaultAlternateKeys(const QString& id)
         {"file.close", "Ctrl+F4"},
 #endif
     };
+    if (const auto* own = taskspaces::find(id)) return taskspaces::defaults(*own).mid(1);
     const auto key = defaults.value(id);
     return key.isEmpty() ? QStringList{} : QStringList{key};
 }
@@ -635,7 +638,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
     for (const ShortcutEntry& e : entries) {
         if (e.keys.isEmpty() || seen.contains(e.id)) continue;
         seen << e.id;
-        const QString menu = e.path.section(QLatin1Char('/'), 0, 0);
+        const QString menu = e.scope.isEmpty() ? e.path.section(QLatin1Char('/'), 0, 0) : e.path.section(QLatin1Char('/'), 0, 1).replace(u'/', QLatin1String(" > "));
         if (!menus.contains(menu)) menus << menu;
         QStringList keys = e.bindings();
         for (QString& key : keys) key = shown(key);
@@ -670,6 +673,15 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* top = new QFormLayout;
     top->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), keySets.row);
     top->addRow(QCoreApplication::translate("ShortcutsDialog", "Raccourcis pour :"), kind);
+    // Outils et Espaces de travail : la touche d'un outil va aussi au même outil de chaque espace (PhotoCraft #25170)
+    auto* applyAll = new QCheckBox(QCoreApplication::translate("ShortcutsDialog", "Appliquer à toutes les commandes"));
+    applyAll->setObjectName(QStringLiteral("shortcutsApplyToAll"));
+    applyAll->setToolTip(QCoreApplication::translate("ShortcutsDialog", "Mettre à jour les raccourcis des commandes communes aux outils et aux espaces de travail"));
+    applyAll->setChecked(panelMenus && panelMenus->applyToAll);
+    QObject::connect(applyAll, &QCheckBox::toggled, &dlg, [panelMenus](bool on) {
+        if (panelMenus) panelMenus->applyToAll = on;
+    });
+    top->addRow(QString(), applyAll);
 
     auto* tree = new QTreeWidget;
     tree->setObjectName(QStringLiteral("shortcutsTree"));
@@ -704,13 +716,16 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             continue;
         }
         if (!e.panel.isEmpty()) sofar = QStringLiteral("panneau");
-        for (const QString& part : e.panel.isEmpty() ? e.path.split(QLatin1Char('/')) : QStringList{e.panel}) {
+        if (!e.scope.isEmpty()) sofar = QStringLiteral("espace");
+        const QStringList parts = e.panel.isEmpty() ? e.path.split(QLatin1Char('/')) : QStringList{e.panel};
+        for (const QString& part : e.scope.isEmpty() ? parts : parts.mid(1)) {
             sofar += QLatin1Char('/') + part;
             QTreeWidgetItem*& slot = menus[sofar];
             if (!slot) {
                 slot = parentItem ? new QTreeWidgetItem(parentItem, {part}) : new QTreeWidgetItem(tree, {part});
                 slot->setData(0, kEntryRole, -1);
                 slot->setData(0, kPanelRole, !e.panel.isEmpty());
+                slot->setData(0, kSpaceRole, !e.scope.isEmpty());
             }
             parentItem = slot;
         }
@@ -757,7 +772,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             auto* item = tree->topLevelItem(i);
             const int e = item->data(0, kEntryRole).toInt();
             const bool tool = e >= 0 && entries[static_cast<size_t>(e)].inTools();
-            if (area != (tool ? 2 : item->data(0, kPanelRole).toBool() ? 1 : 0)) item->setHidden(true);
+            if (area != (tool ? 2 : item->data(0, kSpaceRole).toBool() ? 3 : item->data(0, kPanelRole).toBool() ? 1 : 0)) item->setHidden(true);
             else any = filterCommands(item, {}, words, cs) || any;
         }
         // Comme dans PhotoCraft, les commandes qui ouvrent un panneau ou un espace restent dans les menus.
@@ -765,7 +780,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                                                         : QCoreApplication::translate("ShortcutsDialog", "Aucune commande trouvée."));
         empty->setVisible(!any);
     };
-    const auto changeCategory = [tree, keySearch, filterKeys, &category](int area) {
+    const auto changeCategory = [tree, keySearch, filterKeys, applyAll, top, &category](int area) {
         const QStringList headings = {QCoreApplication::translate("ShortcutsDialog", "Commande de menu de l'application"),
                                       QCoreApplication::translate("ShortcutsDialog", "Commande de menu de panneau"),
                                       QCoreApplication::translate("ShortcutsDialog", "Commande du panneau Outils"),
@@ -775,6 +790,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                                    QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les outils"),
                                    QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les espaces de travail")};
         category = area;
+        top->setRowVisible(applyAll, area >= 2);
         tree->headerItem()->setText(0, headings.at(area));
         keySearch->setPlaceholderText(hints.at(area));
         filterKeys();
@@ -787,7 +803,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* warning = new QLabel;
     warning->setObjectName(QStringLiteral("shortcutWarning"));
     warning->setWordWrap(true);
-    const auto where = [&](const ShortcutEntry& e) { return QString(e.path).replace(QLatin1Char('/'), QStringLiteral(" > ")) + QStringLiteral(" > ") + e.label; };
+    const auto where = [&](const ShortcutEntry& e) { return QString(e.scope.isEmpty() ? e.path : e.path.section(u'/', 0, 1)).replace(QLatin1Char('/'), QStringLiteral(" > ")) + QStringLiteral(" > ") + e.label; };
 
     // Une touche déjà prise, tapée ou rendue par « Utiliser par défaut », attend dans sa case (PhotoCraft #14310, #14309) :
     // Accepter, Entrée, OK ou une autre ligne la prend ; Échap ou « Annuler les modifications » rend la case
@@ -864,9 +880,21 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         refreshKeys();
     });
 
+    // Des outils peuvent partager une lettre, même de groupes différents (PhotoCraft #21295) ; une touche d'espace de travail
+    // ne vaut que dans cet espace
+    const auto apart = [](const ShortcutEntry& a, const ShortcutEntry& b) {
+        return a.scope != b.scope || (a.tool >= 0 && b.tool >= 0) || (a.scopeTool && b.scopeTool);
+    };
+    // « Appliquer à toutes les commandes » : le même outil de chaque espace, et ce que sa touche y prend
+    const auto twins = [&](const ShortcutEntry& e, const ShortcutEntry& other) { return applyAll->isChecked() && e.tool >= 0 && other.same == e.tool; };
+    const auto spares = [&](const ShortcutEntry& e, const ShortcutEntry& other, const QStringList& keys) {
+        return !other.scope.isEmpty() && !other.scopeTool && std::ranges::any_of(keys, [&](const QString& k) { return other.bindings().contains(k); }) &&
+               std::ranges::any_of(entries, [&](const ShortcutEntry& t) { return t.scope == other.scope && twins(e, t); });
+    };
     // Retirer seulement la combinaison réattribuée. La première touche restante prend la
     // place de la touche principale, comme dans le menu et au prochain démarrage.
     const auto commit = [&](ShortcutEntry& e, const QStringList& keys) {
+        const bool changed = keys != e.bindings();
         pending.reset();
         warning->clear();
         for (auto& other : entries) {
@@ -874,7 +902,11 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                 other.setBindings(keys);
                 continue;
             }
-            if (e.tool >= 0 && other.tool >= 0) continue; // des outils peuvent partager une lettre, même de groupes différents (PhotoCraft #21295)
+            if (changed && twins(e, other)) {
+                other.setBindings(keys);
+                continue;
+            }
+            if (apart(e, other) && !spares(e, other, keys)) continue;
             auto held = other.bindings();
             for (const auto& key : keys)
                 if (held.removeAll(key)) other.setBindings(held);
@@ -884,11 +916,16 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     };
     const auto assign = [&](ShortcutEntry& e, const QStringList& keys) {
         QStringList taken, losers;
-        QString conflict;
+        QString conflict, inUse;
         QSet<QString> seen;
         for (const auto& other : entries) {
-            if (other.id == e.id || seen.contains(other.id) || (e.tool >= 0 && other.tool >= 0)) continue;
+            if (other.id == e.id || seen.contains(other.id)) continue;
             seen.insert(other.id);
+            if (spares(e, other, keys)) {
+                inUse += QStringLiteral("\n- ") + where(other);
+                if (conflict.isEmpty()) conflict = other.id;
+            }
+            if (apart(e, other)) continue;
             const auto held = other.bindings();
             for (const auto& key : keys) {
                 if (!held.contains(key)) continue;
@@ -900,8 +937,12 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         if (conflict.isEmpty()) return commit(e, keys);
         pending = Pending{&e, keys, conflict};
         refreshKeys();
-        warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » est déjà utilisé et sera retiré de %2 si vous l'acceptez.")
-                             .arg(taken.join(QStringLiteral(" », « ")), losers.join(QStringLiteral(", "))));
+        QStringList told;
+        if (!losers.isEmpty())
+            told << QCoreApplication::translate("ShortcutsDialog", "« %1 » est déjà utilisé et sera retiré de %2 si vous l'acceptez.")
+                        .arg(taken.join(QStringLiteral(" », « ")), losers.join(QStringLiteral(", ")));
+        if (!inUse.isEmpty()) told << QCoreApplication::translate("ShortcutsDialog", "Si vous continuez, vous modifierez ces raccourcis déjà utilisés :") + inUse;
+        warning->setText(told.join(u'\n'));
     };
     const auto settle = [&](bool take) {
         if (!pending) return;
@@ -920,7 +961,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         const auto other = std::ranges::find(entries, id, &ShortcutEntry::id);
         QTreeWidgetItem* item = items.value(id);
         if (other == entries.end() || !item) return;
-        kind->setCurrentIndex(other->inTools() ? 2 : other->panel.isEmpty() ? 0 : 1);
+        kind->setCurrentIndex(!other->scope.isEmpty() ? 3 : other->inTools() ? 2 : other->panel.isEmpty() ? 0 : 1);
         if (item->isHidden()) keySearch->clear();
         for (auto* up = item->parent(); up; up = up->parent()) up->setExpanded(true);
         tree->setCurrentItem(item, 1);
@@ -944,14 +985,21 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         auto list = e.bindings();
         if (slot < 0 || slot > list.size() || list.value(slot) == keys) return;
         // Maj sert à parcourir les outils qui partagent une lettre (#14308).
-        if (e.tool >= 0 && keys.startsWith("Shift+") && keys.size() == 7 && keys.back() >= u'A' && keys.back() <= u'Z')
+        if ((e.tool >= 0 || e.scopeTool) && keys.startsWith("Shift+") && keys.size() == 7 && keys.back() >= u'A' && keys.back() <= u'Z')
             keys = keys.right(1);
         if (const auto reason = reservedShortcutWarning(keys); !reason.isEmpty()) {
             refreshKeys();
             warning->setText(reason);
             return;
         }
-        if (e.inTools() && !e.toolCommand && !keys.isEmpty()) {
+        if (!e.scope.isEmpty()) {
+            // Un outil prend une lettre, une autre commande de l'espace la touche qu'on veut
+            if (e.scopeTool && !keys.isEmpty() && (keys.size() != 1 || keys[0] < u'A' || keys[0] > u'Z')) {
+                refreshKeys();
+                warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » n'est pas un raccourci valable. Seules les lettres de A à Z servent aux outils.").arg(shown(keys)));
+                return;
+            }
+        } else if (e.inTools() && !e.toolCommand && !keys.isEmpty()) {
             const bool letter = keys.size() == 1 && keys[0] >= QLatin1Char('A') && keys[0] <= QLatin1Char('Z');
             const QString holder = letter ? fixedLetterCommand(keys[0].toLatin1()) : QString();
             if ((!letter && !(e.held && menuKeysAllowed(keys))) || !holder.isEmpty()) {
@@ -961,7 +1009,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                 return;
             }
         }
-        if ((!e.inTools() || e.toolCommand) && !menuKeysAllowed(keys) && !e.defaultBindings().contains(keys)) {
+        if (e.scope.isEmpty() && (!e.inTools() || e.toolCommand) && !menuKeysAllowed(keys) && !e.defaultBindings().contains(keys)) {
             refreshKeys();
             warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » n'est pas un raccourci valable. Les commandes de menu doivent avoir Ctrl ou une touche F dans leur raccourci.").arg(shown(keys)));
             return;
@@ -974,7 +1022,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         if (!keys.isEmpty()) list.insert(slot, keys);
         assign(e, list);
         // Une action peut recevoir la même touche de fonction, et passe alors avant la commande (PhotoCraft #14310)
-        if (const QKeySequence seq(keys, QKeySequence::PortableText); !pending && !seq.isEmpty() && seq[0].key() >= Qt::Key_F1 && seq[0].key() <= Qt::Key_F35 && seq[0].keyboardModifiers())
+        if (const QKeySequence seq(keys, QKeySequence::PortableText); !pending && e.scope.isEmpty() && !seq.isEmpty() && seq[0].key() >= Qt::Key_F1 && seq[0].key() <= Qt::Key_F35 && seq[0].keyboardModifiers())
             warning->setText(QCoreApplication::translate("ShortcutsDialog", "Cette touche est libre, mais une action peut aussi la recevoir : l'action s'exécute alors à la place de cette commande."));
     };
     QObject::connect(tree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {

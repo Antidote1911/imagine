@@ -1,5 +1,6 @@
 // Menus, recherche, préférences et raccourcis clavier.
 #include "mainwindow.h"
+#include "taskspacekeys.h"
 #include "theme.h"
 #include "mainwindow_p.h"
 #include "mainwindowmenus_p.h"
@@ -647,11 +648,13 @@ void MainWindow::createMenus()
     QHash<QString, QVariant> saved;
     for (const QString& id : settings.childKeys()) saved.insert(id, settings.value(id));
     settings.endGroup();
+    for (const auto& k : taskspaces::all()) saved.remove(QLatin1String(k.id)); // ne valent que dans leur espace de travail
     QSet<QString> assigned;
     for (const auto& shortcut : std::as_const(saved)) assigned.insert(shortcut.toString());
     settings.beginGroup(QStringLiteral("alternateShortcuts"));
     for (const auto& id : settings.childKeys())
-        for (const auto& key : settings.value(id).toStringList()) assigned.insert(key);
+        if (!taskspaces::find(id))
+            for (const auto& key : settings.value(id).toStringList()) assigned.insert(key);
     settings.endGroup();
     setObjectPreviewKeys(QStringList{saved.value(kPreviewMode, kPreviewKey).toString()} +
                          settings.value(QStringLiteral("alternateShortcuts/") + kPreviewMode).toStringList());
@@ -1727,7 +1730,7 @@ void MainWindow::updateChannelShortcuts(Session* s)
     for (const auto& group : {QStringLiteral("shortcuts"), QStringLiteral("alternateShortcuts")}) {
         settings.beginGroup(group);
         for (const auto& id : settings.childKeys())
-            for (const auto& key : settings.value(id).toStringList()) {
+            for (const auto& key : taskspaces::find(id) ? QStringList() : settings.value(id).toStringList()) {
                 user[id] << key;
                 if (!key.isEmpty()) taken.insert(QKeySequence(key));
             }
@@ -1974,6 +1977,19 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
     preview.setBindings(previewKeys);
     preview.importNames = {QStringLiteral("Toggle Preview Mode"), QStringLiteral("Basculer le mode d'aperçu")};
     entries.push_back(preview);
+    // Les touches des espaces de travail (PhotoCraft #25170)
+    const QSettings settings;
+    for (const auto& k : taskspaces::all()) {
+        const auto usual = taskspaces::defaults(k);
+        ShortcutEntry e{QLatin1String(k.id), taskspaces::path(k), QCoreApplication::translate("ShortcutsDialog", k.label), usual.first(), {}};
+        e.shortcutOnly = e.panelOnly = true;
+        e.scope = QLatin1String(k.scope);
+        e.scopeTool = k.tool;
+        e.same = k.same;
+        e.setBindings(QStringList{settings.value(QStringLiteral("shortcuts/") + e.id, usual.first()).toString()} +
+                      settings.value(QStringLiteral("alternateShortcuts/") + e.id, usual.mid(1)).toStringList());
+        entries.push_back(e);
+    }
     return entries;
 }
 
@@ -2046,6 +2062,7 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
     QSettings settings;
     PanelMenuRows panelMenus;
     panelMenus.shown = menusKind_;
+    panelMenus.applyToAll = shortcutsApplyToAll_;
     {
         const QStringList hidden = settings.value(QStringLiteral("menus/hidden")).toStringList();
         const QVariantMap colors = settings.value(QStringLiteral("menus/colors")).toMap();
@@ -2066,6 +2083,7 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
         panelMenus.submenus.push_back({m.id, m.path, m.path.section(u'/', -1), {}, {}, m.action->property(ColorMenu::kHidden).toBool(), m.action->property(ColorMenu::kColor).toInt()});
     const auto result = askShortcuts(this, shortcutEntries(), tab, shortcutCategory_, incoming, legacyUndo_, &panelMenus);
     menusKind_ = panelMenus.shown;
+    shortcutsApplyToAll_ = panelMenus.applyToAll;
     if (!result) return;
     // Onglet Menus : seules les commandes masquées et colorées sont enregistrées
     QStringList hidden;

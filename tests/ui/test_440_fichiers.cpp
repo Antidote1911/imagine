@@ -3,13 +3,44 @@
 #include "adjustdialogs.h"
 #include "brushsettingspanel.h"
 #include "camerarawdialog.h"
+#include "contentawarefilldialog.h"
 #include "fieldcalc.h"
+#include "kys.h"
 #include "scaledslider.h"
+#include "selectmaskdialog.h"
+#include "shortcutsdialog.h"
+#include "taskspacekeys.h"
 #include "unitspin.h"
 
 // Champs numériques, curseurs, sauvegardes et raccourcis : suites du lot de décembre
 class UiTest440Fichiers : public UiTests {
     Q_OBJECT
+
+    static QTreeWidgetItem* row(QTreeWidget* tree, const QStringList& path)
+    {
+        QTreeWidgetItem* at = tree->invisibleRootItem();
+        for (const QString& name : path) {
+            QTreeWidgetItem* next = nullptr;
+            for (int i = 0; i < at->childCount() && !next; ++i)
+                if (at->child(i)->text(0) == name && (name != path.last() || path.size() == 1 || at->child(i)->childCount() == 0)) next = at->child(i);
+            if (!next) return nullptr;
+            at = next;
+        }
+        return at;
+    }
+    static void inShortcuts(MainWindow& w, const std::function<void(QDialog*, QComboBox*, QTreeWidget*)>& run)
+    {
+        bool ran = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            run(dlg, dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind")), dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree")));
+            ran = true;
+        });
+        w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        QVERIFY(ran);
+    }
 
 private slots:
     void init() { QSettings().clear(); }
@@ -176,6 +207,113 @@ private slots:
         QString why;
         QVERIFY(!loadCameraRawXmp(QByteArray(4 * 1024 * 1024 + 1, ' '), {}, nullptr, &why));
         QVERIFY2(why.contains(QStringLiteral("4 Mio")), qPrintable(why));
+    }
+
+    // Raccourcis clavier › Espaces de travail : la touche donnée y vaut dans son espace seulement (PhotoCraft #25170)
+    void taskspaceKeys()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(60, 40, true);
+        inShortcuts(w, [&](QDialog* dlg, QComboBox* kind, QTreeWidget* tree) {
+            auto* all = dlg->findChild<QCheckBox*>(QStringLiteral("shortcutsApplyToAll"));
+            kind->setCurrentIndex(0);
+            QVERIFY(all && !all->isVisible());
+            kind->setCurrentIndex(3);
+            QVERIFY(all->isVisible());
+            auto* mask = row(tree, {"Sélectionner et masquer"});
+            auto* hand = row(tree, {"Sélectionner et masquer", "Outils", "Outil Main"});
+            auto* views = row(tree, {"Sélectionner et masquer", "Propriétés et options d'outil", "Noir et blanc"});
+            auto* tint = row(tree, {"Remplissage d'après le contenu", "Propriétés et options d'outil", "Masquer la zone d'échantillonnage"});
+            QVERIFY(mask && !mask->isHidden() && hand && views && tint);
+            QCOMPARE(hand->text(1), QStringLiteral("H"));
+            hand->setText(1, QStringLiteral("Ctrl+K")); // un outil ne prend qu'une lettre
+            QCOMPARE(hand->text(1), QStringLiteral("H"));
+            hand->setText(1, QStringLiteral("K"));
+            const QString told = dlg->findChild<QLabel*>(QStringLiteral("shortcutWarning"))->text();
+            QVERIFY2(told.contains(QStringLiteral("Sélectionner et masquer > Noir et blanc")) && !told.contains(QStringLiteral("Cadre")), qPrintable(told));
+            dlg->findChild<QPushButton*>(QStringLiteral("shortcutAccept"))->click();
+            QCOMPARE(views->text(1), QString());
+            // G est au Dégradé dans la barre d'outils : libre ici, prise sans question
+            row(tree, {"Remplissage d'après le contenu", "Outils", "Outil Brosse d'échantillonnage"})->setText(1, QStringLiteral("G"));
+            QVERIFY(!dlg->findChild<QWidget*>(QStringLiteral("shortcutPending"))->isVisible());
+            row(tree, {"Remplissage d'après le contenu", "Propriétés et options d'outil", "Mode suivant de l'outil"})->setText(1, QStringLiteral("5"));
+            dlg->accept();
+        });
+        QCOMPARE(QSettings().value(QStringLiteral("shortcuts/selectMask.hand")).toString(), QStringLiteral("K"));
+        QCOMPARE(QSettings().value(QStringLiteral("shortcuts/maskView.black_and_white"), QStringLiteral("?")).toString(), QString());
+        QVERIFY(!QSettings().contains(QStringLiteral("shortcuts/fill.hand")));
+        QCOMPARE(toolKey(Tool::Hand), 'H');
+        QCOMPARE(taskspaces::Keymap("fill").shown("fill.hand"), QStringLiteral("H"));
+
+        Session* s = w.currentSession();
+        s->selectAll();
+        SelectMaskDialog mask(nullptr, s, false);
+        const auto view = mask.view();
+        QTest::keyClick(&mask, Qt::Key_H);
+        QVERIFY(mask.tool() != SelectMaskDialog::Tool::Hand);
+        QTest::keyClick(&mask, Qt::Key_K);
+        QCOMPARE(mask.tool(), SelectMaskDialog::Tool::Hand);
+        QCOMPARE(mask.view(), view);
+        QTest::keyClick(&mask, Qt::Key_W);
+        const auto first = mask.tool();
+        QTest::keyClick(&mask, Qt::Key_W, Qt::ShiftModifier);
+        QVERIFY(mask.tool() != first && mask.tool() != SelectMaskDialog::Tool::Hand);
+        QTest::keyClick(&mask, Qt::Key_B, Qt::ShiftModifier); // Maj sans touche à elle
+        QCOMPARE(mask.tool(), SelectMaskDialog::Tool::Brush);
+        ContentAwareFillDialog fill(nullptr, s);
+        QTest::keyClick(&fill, Qt::Key_H);
+        QCOMPARE(fill.tool(), ContentAwareFillDialog::Tool::Hand);
+        QTest::keyClick(&fill, Qt::Key_B);
+        QCOMPARE(fill.tool(), ContentAwareFillDialog::Tool::Hand);
+        QTest::keyClick(&fill, Qt::Key_G);
+        QCOMPARE(fill.tool(), ContentAwareFillDialog::Tool::Brush);
+        QTest::keyClick(&fill, Qt::Key_H, Qt::ControlModifier);
+        QVERIFY(fill.tintHidden());
+
+        // Un fichier .kys ne nomme pas ces touches
+        ShortcutEntry own{QStringLiteral("selectMask.hand"), QStringLiteral("a/b"), QStringLiteral("Main"), QStringLiteral("H"), QStringLiteral("K")};
+        own.scope = QStringLiteral("selectMask");
+        QVERIFY(!kys::write(QStringLiteral("Essai"), {own}).data.contains("selectMask"));
+    }
+
+    // « Appliquer à toutes les commandes » : la touche d'un outil va au même outil de chaque espace (PhotoCraft #25170)
+    void toolKeysGoToTheTaskspaces()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto hand = [](QTreeWidget* tree) {
+            for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                if (tree->topLevelItem(i)->text(0) == toolName(Tool::Hand)) return tree->topLevelItem(i);
+            return static_cast<QTreeWidgetItem*>(nullptr);
+        };
+        inShortcuts(w, [&](QDialog* dlg, QComboBox* kind, QTreeWidget* tree) {
+            kind->setCurrentIndex(2);
+            QVERIFY(hand(tree));
+            hand(tree)->setText(1, QStringLiteral("N")); // sans la case : la barre d'outils seule
+            QCOMPARE(row(tree, {"Sélectionner et masquer", "Outils", "Outil Main"})->text(1), QStringLiteral("H"));
+            dlg->findChild<QCheckBox*>(QStringLiteral("shortcutsApplyToAll"))->setChecked(true);
+            dlg->reject();
+        });
+        inShortcuts(w, [&](QDialog* dlg, QComboBox* kind, QTreeWidget* tree) {
+            kind->setCurrentIndex(2);
+            QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("shortcutsApplyToAll"))->isChecked()); // gardée après Annuler
+            hand(tree)->setText(1, QStringLiteral("K"));
+            const QString told = dlg->findChild<QLabel*>(QStringLiteral("shortcutWarning"))->text();
+            QVERIFY2(told.contains(QStringLiteral("- Espaces de travail > Sélectionner et masquer > Noir et blanc")), qPrintable(told));
+            dlg->findChild<QPushButton*>(QStringLiteral("shortcutAccept"))->click();
+            QCOMPARE(row(tree, {"Sélectionner et masquer", "Outils", "Outil Main"})->text(1), QStringLiteral("K"));
+            QCOMPARE(row(tree, {"Remplissage d'après le contenu", "Outils", "Outil Main"})->text(1), QStringLiteral("K"));
+            QCOMPARE(row(tree, {"Sélectionner et masquer", "Outils", "Outil Zoom"})->text(1), QStringLiteral("Z"));
+            QCOMPARE(row(tree, {"Sélectionner et masquer", "Propriétés et options d'outil", "Noir et blanc"})->text(1), QString());
+            // Une seule annulation rend tout
+            dlg->findChild<QPushButton*>(QStringLiteral("shortcutUndo"))->click();
+            QCOMPARE(row(tree, {"Sélectionner et masquer", "Outils", "Outil Main"})->text(1), QStringLiteral("H"));
+            QCOMPARE(row(tree, {"Sélectionner et masquer", "Propriétés et options d'outil", "Noir et blanc"})->text(1), QStringLiteral("K"));
+            dlg->reject();
+        });
     }
 };
 

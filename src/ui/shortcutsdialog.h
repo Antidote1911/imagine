@@ -35,6 +35,9 @@ struct ShortcutEntry {
     QStringList defaultBindings() const;
     void setBindings(QStringList list);
     bool toolCommand = false; // commande d'un outil, rangée avec les outils ; ses touches suivent la règle des menus
+    QString scope{};        // touche d'un espace de travail (taskspacekeys.h) : elle n'y rencontre que les autres touches de cet espace
+    bool scopeTool = false; // un outil de l'espace
+    int same = -1;          // le même outil dans la barre d'outils (Tool)
     bool inTools() const { return tool >= 0 || held || toolCommand; }
 };
 
@@ -53,6 +56,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 struct PanelMenuRows {
     std::vector<ShortcutEntry> rows;
     int shown = 0;
+    bool applyToAll = false; // onglet Raccourcis clavier : « Appliquer à toutes les commandes », gardé de même
     std::vector<ShortcutEntry> submenus{}; // sous-menus de l'application (PhotoCraft #14338) : id « Edit > Paste Special », path du menu affiché
 };
 
