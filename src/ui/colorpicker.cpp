@@ -134,6 +134,7 @@ public:
         setSingleStep(bounded ? 0.01 : 1);
         setButtonSymbols(QAbstractSpinBox::NoButtons);
         setFixedWidth(84);
+        setProperty("ownShiftArrows", true); // stepBy
     }
     QString textFromValue(double v) const override
     {

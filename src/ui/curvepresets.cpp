@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSaveFile>
@@ -333,11 +334,18 @@ void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> cur
         const auto name = QFileInfo(path).completeBaseName();
         const bool acv = path.endsWith(QLatin1String(".acv"), Qt::CaseInsensitive);
         const bool amp = path.endsWith(QLatin1String(".amp"), Qt::CaseInsensitive);
-        const auto preset = acv || amp ? fromPhotoshop(file.read((amp ? img::kMaxAmpBytes : img::kMaxAcvBytes) + 1), name, space, mask, amp)
-                                       : decode(file.read(kMaxBytes + 1), name);
+        const qint64 limit = amp ? qint64(img::kMaxAmpBytes) : acv ? qint64(img::kMaxAcvBytes) : kMaxBytes;
+        if (file.size() > limit) { // la taille et la limite, en octets : arrondies, elles se confondraient (PhotoCraft #19829)
+            const QLocale here;
+            QMessageBox::warning(row, load->text(),
+                                 QObject::tr("Ce fichier de courbes est trop gros : %1 octets, pour %2 octets au plus.").arg(here.toString(file.size()), here.toString(limit)));
+            return;
+        }
+        const QByteArray bytes = file.read(limit + 1);
+        const auto preset = acv || amp ? fromPhotoshop(bytes, name, space, mask, amp) : decode(bytes, name);
         if (!preset) {
             QMessageBox::warning(row, load->text(), acv || amp ? QObject::tr("Ce fichier de courbes Photoshop est invalide ou incompatible avec les couches disponibles.")
-                                                        : QObject::tr("Ce fichier de courbes PhotoCraft est invalide ou trop volumineux."));
+                                                        : QObject::tr("Ce fichier de courbes PhotoCraft est invalide."));
             return;
         }
         if (!adapt(preset->adjustment, space, mask)) {

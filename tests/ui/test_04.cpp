@@ -6234,7 +6234,7 @@ private slots:
                     kind->setCurrentIndex(i);
                     headings.insert(tree->headerItem()->text(0));
                     hints.insert(search->placeholderText());
-                    QCOMPARE(empty->isVisible(), i == 3);
+                    QVERIFY(!empty->isVisible()); // Espaces de travail compris (PhotoCraft #25170)
                     if (i != 1) continue;
                     // Les menus des panneaux, dans l'ordre alphabétique (PhotoCraft)
                     QStringList panels;

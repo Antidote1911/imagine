@@ -9,6 +9,7 @@
 #pragma once
 
 #include "session.h"
+#include "taskspacekeys.h"
 
 #include "core/heal.h"
 #include "core/psd/atn.h"
@@ -136,6 +137,7 @@ public:
     };
     const std::optional<Gesture>& gesture() const { return gesture_; }
     bool handleKey(int key, Qt::KeyboardModifiers mods, bool press, bool autoRepeat);
+    void runCommand(const QStringList& ids); // une touche de la catégorie « Espaces de travail »
     void updateTitle(double zoomPercent);
 
 private:
@@ -196,6 +198,7 @@ private:
     bool scale_ = false, mirror_ = false;
     Output output_ = Output::NewLayer;
     bool showOverlay_ = true, indicatesExcluded_ = false, hideTint_ = false;
+    const taskspaces::Keymap keys_{"fill"};
     int opacity_ = 50;
     QColor overlayColor_{133, 208, 68};
     bool applied_ = false;

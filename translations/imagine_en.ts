@@ -25507,8 +25507,12 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Each curve must have 2 to 19 distinct points or 256 pencil levels.</translation>
     </message>
     <message>
-        <source>Ce fichier de courbes PhotoCraft est invalide ou trop volumineux.</source>
-        <translation>This PhotoCraft curves file is invalid or too large.</translation>
+        <source>Ce fichier de courbes PhotoCraft est invalide.</source>
+        <translation>This PhotoCraft curves file is invalid.</translation>
+    </message>
+    <message>
+        <source>Ce fichier de courbes est trop gros : %1 octets, pour %2 octets au plus.</source>
+        <translation>This curves file is too large: %1 bytes; the limit is %2 bytes.</translation>
     </message>
     <message>
         <source>Les courbes du fichier ne correspondent pas aux couches disponibles.</source>
@@ -28842,8 +28846,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>The droplet has no destination folder.</translation>
     </message>
     <message>
-        <source>Le fichier de paramètres est trop gros</source>
-        <translation>The settings file is too large</translation>
+        <source>Le fichier de paramètres est trop gros : 4 Mio au plus</source>
+        <translation>The settings file is too large: the limit is 4 MiB</translation>
     </message>
     <message>
         <source>Ce n&apos;est pas un fichier de paramètres Camera Raw (imbrication trop profonde)</source>
@@ -30675,16 +30679,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Opacity:</translation>
     </message>
     <message>
-        <source>Afficher le contour (J)</source>
-        <translation>Show Edge (J)</translation>
-    </message>
-    <message>
-        <source>Afficher l&apos;original (P)</source>
-        <translation>Show Original (P)</translation>
-    </message>
-    <message>
-        <source>F fait défiler les affichages ; maintenez X pour voir l&apos;image</source>
-        <translation>F cycles the views; hold X to see the image</translation>
+        <source>%1 fait défiler les affichages ; maintenez %2 pour voir l&apos;image</source>
+        <translation>%1 cycles the views; hold %2 to see the image</translation>
     </message>
     <message>
         <source>Affinage en temps réel</source>
@@ -30805,6 +30801,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>au plus %1 points dans tous les traits du Pinceau Améliorer le contour : annulez-en quelques-uns, ou réinitialisez</source>
         <translation>at most %1 points in all Refine Edge Brush strokes: undo some, or reset</translation>
+    </message>
+    <message>
+        <source>Afficher le contour</source>
+        <translation>Show Edge</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;original</source>
+        <translation>Show Original</translation>
     </message>
 </context>
 <context>
@@ -32889,6 +32893,130 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>L&apos;ensemble n&apos;a pas pu être enregistré : %1</source>
         <translation>The set could not be saved: %1</translation>
+    </message>
+    <message>
+        <source>Outil Sélection rapide</source>
+        <translation>Quick Selection Tool</translation>
+    </message>
+    <message>
+        <source>Outil Sélection d&apos;objet</source>
+        <translation>Object Selection Tool</translation>
+    </message>
+    <message>
+        <source>Outil Pinceau Améliorer le contour</source>
+        <translation>Refine Edge Brush Tool</translation>
+    </message>
+    <message>
+        <source>Outil Pinceau</source>
+        <translation>Brush Tool</translation>
+    </message>
+    <message>
+        <source>Outil Lasso</source>
+        <translation>Lasso Tool</translation>
+    </message>
+    <message>
+        <source>Outil Lasso polygonal</source>
+        <translation>Polygonal Lasso Tool</translation>
+    </message>
+    <message>
+        <source>Outil Main</source>
+        <translation>Hand Tool</translation>
+    </message>
+    <message>
+        <source>Outil Zoom</source>
+        <translation>Zoom Tool</translation>
+    </message>
+    <message>
+        <source>Pinceau plus petit</source>
+        <translation>Smaller Brush</translation>
+    </message>
+    <message>
+        <source>Pinceau plus grand</source>
+        <translation>Larger Brush</translation>
+    </message>
+    <message>
+        <source>Ajouter ou soustraire</source>
+        <translation>Add or Subtract</translation>
+    </message>
+    <message>
+        <source>Pelure d&apos;oignon</source>
+        <translation>Onion Skin</translation>
+    </message>
+    <message>
+        <source>Tracés de sélection</source>
+        <translation>Marching Ants</translation>
+    </message>
+    <message>
+        <source>Incrustation</source>
+        <translation>Overlay</translation>
+    </message>
+    <message>
+        <source>Sur fond noir</source>
+        <translation>On Black</translation>
+    </message>
+    <message>
+        <source>Sur fond blanc</source>
+        <translation>On White</translation>
+    </message>
+    <message>
+        <source>Noir et blanc</source>
+        <translation>Black &amp; White</translation>
+    </message>
+    <message>
+        <source>Sur les calques</source>
+        <translation>On Layers</translation>
+    </message>
+    <message>
+        <source>Affichage suivant</source>
+        <translation>Next View</translation>
+    </message>
+    <message>
+        <source>Afficher le contour</source>
+        <translation>Show Edge</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;original</source>
+        <translation>Show Original</translation>
+    </message>
+    <message>
+        <source>Masquer l&apos;affichage (touche maintenue)</source>
+        <translation>Hide View (Hold)</translation>
+    </message>
+    <message>
+        <source>Outil Brosse d&apos;échantillonnage</source>
+        <translation>Sampling Brush Tool</translation>
+    </message>
+    <message>
+        <source>Mode suivant de l&apos;outil</source>
+        <translation>Cycle Tool Mode</translation>
+    </message>
+    <message>
+        <source>Masquer la zone d&apos;échantillonnage</source>
+        <translation>Hide Sampling Area</translation>
+    </message>
+    <message>
+        <source>Sélectionner et masquer</source>
+        <translation>Select and Mask</translation>
+    </message>
+    <message>
+        <source>Remplissage d&apos;après le contenu</source>
+        <translation>Content-Aware Fill</translation>
+    </message>
+    <message>
+        <source>Propriétés et options d&apos;outil</source>
+        <translation>Properties and Tool Options</translation>
+    </message>
+    <message>
+        <source>Appliquer à toutes les commandes</source>
+        <translation>Apply to All Commands</translation>
+    </message>
+    <message>
+        <source>Mettre à jour les raccourcis des commandes communes aux outils et aux espaces de travail</source>
+        <translation>Update shortcuts for shared commands across tools and taskspaces</translation>
+    </message>
+    <message>
+        <source>Si vous continuez, vous modifierez ces raccourcis déjà utilisés :</source>
+        <translation>If you continue, you will change these shortcuts already in use:</translation>
     </message>
 </context>
 <context>

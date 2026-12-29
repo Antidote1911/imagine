@@ -379,6 +379,8 @@ QWidget* BrushSettingsPanel::slider(const QString& objectName, const QString& la
     auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
     s->setRange(min, max);
     s->setAccessibleName(label);
+    setHomeValue(spin, get(img::BrushSettings{})); // un double-clic remet la valeur d'une forme neuve (PhotoCraft #3099)
+    s->bringsHome(spin);
     g->addWidget(s);
     connect(s, &QSlider::valueChanged, spin, &QSpinBox::setValue);
     connect(spin, &QSpinBox::valueChanged, s, &QSlider::setValue);

@@ -819,6 +819,7 @@ private:
     bool toolReturns_ = false; // la touche relâchée rend l'outil d'avant
     bool toolKeyDown_ = false; // touche d'outil en cours : tenue ou brève, on ne le sait pas encore
     std::vector<class QShortcut*> toolShortcuts_;
+    bool shortcutsApplyToAll_ = false; // « Appliquer à toutes les commandes », de même
     int menusKind_ = 0; // onglet Menus : « Menu pour », de même
     int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler
     std::vector<ShortcutEntry> shortcutEntries() const;

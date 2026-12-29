@@ -7,6 +7,7 @@
 #pragma once
 
 #include "session.h"
+#include "taskspacekeys.h"
 
 #include "core/document.h"
 #include "core/mask.h"
@@ -128,6 +129,7 @@ public:
     const std::optional<Gesture>& gesture() const { return gesture_; }
     // Les touches de l'espace de travail (aussi pour les tests)
     bool handleKey(int key, Qt::KeyboardModifiers mods, bool press, bool autoRepeat);
+    void runCommand(const QStringList& ids, int key, bool autoRepeat); // une touche de la catégorie « Espaces de travail »
     void updateTitle(double zoomPercent);
 
 private:
@@ -172,6 +174,8 @@ private:
     View view_ = View::OnionSkin;
     std::array<double, 7> opacities_{50, 100, 50, 100, 100, 100, 100};
     bool showEdge_ = false, showOriginal_ = false, hideView_ = false;
+    int hideKey_ = 0; // la touche maintenue qui masque l'affichage
+    const taskspaces::Keymap keys_{"selectMask"};
     QColor overlayColor_{255, 0, 0};
     bool indicatesSelected_ = false;
     bool realTime_ = true, highQuality_ = false, remember_ = false;

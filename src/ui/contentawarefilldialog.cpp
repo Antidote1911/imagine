@@ -55,14 +55,14 @@ struct ToolDef {
     Tool tool;
     const char* name;
     const char* icon;
-    char key;
+    const char* command; // sa touche (taskspacekeys.h)
     const char* object;
 };
 const ToolDef kTools[] = {
-    {Tool::Brush, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Brosse d'échantillonnage"), "brush", 'B', "cafBrush"},
-    {Tool::Lasso, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Lasso"), "lasso", 'L', "cafLasso"},
-    {Tool::Hand, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Main"), "hand", 'H', "cafHand"},
-    {Tool::Zoom, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Zoom"), "zoom-in", 'Z', "cafZoom"},
+    {Tool::Brush, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Brosse d'échantillonnage"), "brush", "fill.sampling_brush", "cafBrush"},
+    {Tool::Lasso, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Lasso"), "lasso", "fill.lasso", "cafLasso"},
+    {Tool::Hand, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Main"), "hand", "fill.hand", "cafHand"},
+    {Tool::Zoom, QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Outil Zoom"), "zoom-in", "fill.zoom", "cafZoom"},
 };
 
 const char* const kSamplingNames[] = {QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Automatique"), QT_TRANSLATE_NOOP("ContentAwareFillDialog", "Rectangulaire"),
@@ -610,7 +610,7 @@ void ContentAwareFillDialog::buildUi()
         b->setObjectName(QLatin1String(d.object));
         b->setIcon(icons::get(QLatin1String(d.icon)));
         b->setIconSize(QSize(18, 18));
-        b->setToolTip(QStringLiteral("%1 (%2)").arg(tr(d.name), QChar::fromLatin1(d.key)));
+        b->setToolTip(keys_.caption(tr(d.name), d.command));
         b->setCheckable(true);
         b->setAutoRaise(true);
         const Tool t = d.tool;
@@ -1412,18 +1412,16 @@ bool ContentAwareFillDialog::handleKey(int key, Qt::KeyboardModifiers mods, bool
         rebuildTint();
         return true;
     }
+    if (const QStringList ids = keys_.commands(key, mods); !ids.isEmpty()) {
+        runCommand(ids);
+        return true;
+    }
     if (key == Qt::Key_Space && !autoRepeat) {
         view_->setSpace(true);
         return true;
     }
     mods &= ~Qt::KeypadModifier;
     if (mods & Qt::ControlModifier) {
-        if (key == Qt::Key_H && !(mods & Qt::ShiftModifier)) {
-            // Masquer la teinte de la zone d'échantillonnage
-            hideTint_ = !hideTint_;
-            view_->update();
-            return true;
-        }
         if (key == Qt::Key_0) {
             view_->fit();
             return true;
@@ -1438,39 +1436,46 @@ bool ContentAwareFillDialog::handleKey(int key, Qt::KeyboardModifiers mods, bool
         }
         return false;
     }
-    if (mods != Qt::NoModifier && mods != Qt::ShiftModifier) return false;
-    switch (key) {
-    case Qt::Key_B: setTool(Tool::Brush); return true;
-    case Qt::Key_L: setTool(Tool::Lasso); return true;
-    case Qt::Key_H: setTool(Tool::Hand); return true;
-    case Qt::Key_Z: setTool(Tool::Zoom); return true;
-    case Qt::Key_BracketLeft:
-    case Qt::Key_BracketRight: {
+    return false;
+}
+
+void ContentAwareFillDialog::runCommand(const QStringList& ids)
+{
+    // Les outils d'une même touche alternent
+    std::vector<Tool> tools;
+    for (const ToolDef& d : kTools)
+        if (ids.contains(QLatin1String(d.command))) tools.push_back(d.tool);
+    if (!tools.empty()) {
+        const auto current = std::ranges::find(tools, tool_);
+        setTool(current == tools.end() || current + 1 == tools.end() ? tools.front() : *(current + 1));
+        return;
+    }
+    const QString id = ids.first();
+    const bool larger = id == QLatin1String("fill.larger");
+    if (larger || id == QLatin1String("fill.smaller")) {
         // De 5 en 5 entre 10 et 100 pixels, de 10 % au-delà (d'au moins un pixel)
-        if (tool_ != Tool::Brush) return true;
+        if (tool_ != Tool::Brush) return;
         const double s = brush_;
-        if (key == Qt::Key_BracketRight) setBrushSize(s >= 10 && s < 100 ? s + 5 : std::max(s * 1.1, s + 1));
+        if (larger) setBrushSize(s >= 10 && s < 100 ? s + 5 : std::max(s * 1.1, s + 1));
         else setBrushSize(s > 10 && s <= 100 ? s - 5 : std::min(s * 0.9, s - 1));
         view_->update();
-        return true;
-    }
-    case Qt::Key_E:
-        // Le mode de l'outil suivant
+    } else if (id == QLatin1String("fill.cycle_tool_mode")) {
         if (tool_ == Tool::Brush) setBrushAdd(!brushAdd_);
         else if (tool_ == Tool::Lasso) setLassoMode(static_cast<LassoMode>((static_cast<int>(lassoMode_) + 1) % 4));
-        return true;
-    default: break;
+    } else if (id == QLatin1String("fill.hide_tint")) {
+        hideTint_ = !hideTint_;
+        view_->update();
     }
-    return false;
 }
 
 void ContentAwareFillDialog::keyPressEvent(QKeyEvent* e)
 {
-    if (e->matches(QKeySequence::Undo)) {
+    const bool own = !keys_.commands(e->key(), e->modifiers()).isEmpty(); // une touche donnée à l'espace passe avant
+    if (!own && e->matches(QKeySequence::Undo)) {
         undo();
         return;
     }
-    if (e->matches(QKeySequence::Redo)) {
+    if (!own && e->matches(QKeySequence::Redo)) {
         redo();
         return;
     }

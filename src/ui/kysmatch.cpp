@@ -86,7 +86,7 @@ std::vector<Candidate> catalog(const std::vector<ShortcutEntry>& entries, bool t
     std::vector<Candidate> result;
     QSet<QString> seen;
     for (const auto& entry : entries) {
-        if ((entry.tool >= 0) != tools || seen.contains(entry.id)) continue;
+        if ((entry.tool >= 0) != tools || !entry.scope.isEmpty() || seen.contains(entry.id)) continue;
         seen.insert(entry.id);
         auto id = entry.id;
         auto labels = entry.importNames;

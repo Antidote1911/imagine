@@ -11574,6 +11574,8 @@ static void testTransform()
     CHECK((mappedBounds({10, 20, 40, 30}, r90) == Rect{-50, 10, 30, 40}));
     CHECK((mappedBounds({0, 0, 10, 10}, Affine{0.5, 0, 0, 0.5, 0, 0}) == Rect{0, 0, 5, 5}));
     CHECK(!(Affine{1, 2, 2, 4, 0, 0}.invertible()));
+    // Un inverse qui déborde n'en est pas un ; une grande translation reste permise (PhotoCraft #8651)
+    CHECK(!(Affine{1e-5, 0, 0, 1, 1e305, 0}.invertible()) && !(Affine{1, 0, 0, 1, std::nan(""), 0}.invertible()) && Affine::translation(1e300, 0).invertible());
     const Affine t = Affine::translation(5, 0) * Affine{2, 0, 0, 2, 0, 0}; // agrandir puis déplacer
     CHECK(t.map(1, 1).x == 7 && t.map(1, 1).y == 2);
 
@@ -57456,6 +57458,28 @@ static void testCompositeNative()
     const PxF src[2] = {{0, 0, 0, .5f}, {.3f, .3f, .3f, 1}};
     compositeRow(row, src, 2, BlendMode::Normal, 1, 1, usual, 0, 0);
     CHECK(near(row[0][0], .5f) && near(row[1][0], .3f) && row[1][3] == 1);
+    // Un Fond nul laisse le dessous au bit près, lumières au-delà du blanc comprises (PhotoCraft #10985)
+    for (const BlendMode m : {BlendMode::ColorBurn, BlendMode::LinearBurn, BlendMode::ColorDodge, BlendMode::Add, BlendMode::VividLight, BlendMode::LinearLight,
+                              BlendMode::HardMix, BlendMode::Difference}) {
+        const PxF under[2] = {{2.7f, .1f, 0, 1}, {.123f, .456f, .789f, .3f}}, over[2] = {{.9f, .2f, 1, 1}, {.9f, .2f, 1, .6f}};
+        PxF kept[2] = {under[0], under[1]};
+        compositeRow(kept, over, 2, m, .8f, 0, open, 0, 0);
+        CHECK(kept[0] == under[0] && kept[1] == under[1]);
+        uint8_t low[4] = {7, 3, 1, 9};
+        const uint8_t high[4] = {90, 20, 60, 128};
+        blendRowFill(low, high, 1, 200, 0, m);
+        CHECK(low[0] == 7 && low[1] == 3 && low[2] == 1 && low[3] == 9);
+        auto bright = exactDocument({ColorMode::Rgb, SampleType::F32}, {{2.7f, .1f, .3f, 1}});
+        const auto before = at(bright);
+        Layer tone;
+        tone.adjustment = e;
+        tone.blend = m;
+        tone.fillOpacity = 0;
+        auto layers = bright.layers();
+        layers.push_back(tone);
+        bright.restore(layers, 0);
+        CHECK(at(bright) == before);
+    }
     // Fusion si : hors du RVB 8 bits, la rampe commence au seuil même
     BlendRange r;
     r.black[0] = 100, r.black[1] = 104;

@@ -224,6 +224,7 @@ PxF compositeExactFill(BlendMode m, const PxF& b, const PxF& s, float opacity, f
 void compositeRow(PxF* dst, const PxF* src, int n, BlendMode m, float opacity, float fill, const BlendSpace& sp, int x, int y)
 {
     const bool special = fill < 1.f && fillIsSpecial(m);
+    if (special && fill <= 0.f) return; // un Fond nul laisse le dessous tel quel, sans aller-retour (PhotoCraft #10985)
     const float op = special ? opacity : opacity * fill;
     if (m == BlendMode::Dissolve) {
         // Chaque pixel est entièrement le calque ou entièrement le dessous

@@ -511,6 +511,7 @@ add_library(imagine_ui STATIC
     src/ui/pdfoptions.h src/ui/pdfoptions.cpp
     src/ui/i18n.h src/ui/i18n.cpp
     src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
+    src/ui/taskspacekeys.h src/ui/taskspacekeys.cpp
     src/ui/panelcommands.h src/ui/panelcommands.cpp
     src/ui/launchkeys.h src/ui/launchkeys.cpp src/ui/kys.h src/ui/kys.cpp src/ui/kysmatch.cpp src/ui/kysreview.cpp src/ui/toolcatalog.h
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
