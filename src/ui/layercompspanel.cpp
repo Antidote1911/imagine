@@ -58,7 +58,8 @@ public:
     std::function<void(uint32_t)> applyClicked;
     std::function<void(uint32_t)> optionsAsked;
     std::function<void(uint32_t, int, bool)> optionChanged;
-    std::function<void(bool)> sweeping; // début, puis fin d'un glisser sur les marques
+    enum class Sweep { Begin, End, Drop };
+    std::function<void(Sweep)> sweeping; // glisser sur les marques ; Drop : Échap
 
 protected:
     // Clic sur une marque, puis glisser : chaque composition passée prend l'état donné à la première, en un seul état
@@ -73,11 +74,11 @@ protected:
         on_ = !(at.data(kOptionsRole).toInt() >> k & 1);
         row_ = at.row();
         passed_.clear();
-        sweeping(true);
+        sweeping(Sweep::Begin);
         escape_ = std::make_unique<EscapeWatch>([this] {
             for (const uint32_t id : passed_ | std::views::reverse) optionChanged(id, option_, !on_);
             dropped_ = true;
-            endSweep();
+            endSweep(Sweep::Drop);
         });
         passRow();
         return true;
@@ -90,12 +91,12 @@ protected:
         passed_.push_back(id);
         optionChanged(id, option_, on_); // refait la liste
     }
-    void endSweep()
+    void endSweep(Sweep how = Sweep::End)
     {
         if (option_ < 0) return;
         option_ = -1;
         escape_.reset();
-        sweeping(false);
+        sweeping(how);
     }
     void mouseMoveEvent(QMouseEvent* e) override
     {
@@ -223,8 +224,11 @@ LayerCompsPanel::LayerCompsPanel(QWidget* parent) : QWidget(parent)
     list->applyClicked = [this](uint32_t id) { applyComp(id); };
     list->optionsAsked = [this](uint32_t id) { editOptions(id); };
     list->optionChanged = [this](uint32_t id, int option, bool on) { setOption(id, option, on); };
-    list->sweeping = [this](bool begins) {
-        if (session_) begins ? session_->beginEyeSweep() : session_->endEyeSweep();
+    list->sweeping = [this](CompList::Sweep how) {
+        if (!session_) return;
+        if (how == CompList::Sweep::Begin) session_->beginEyeSweep();
+        else if (how == CompList::Sweep::End) session_->endEyeSweep();
+        else session_->dropEyeSweep();
     };
     list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     auto* names = new CompNameDelegate(list_);

@@ -1298,12 +1298,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 eyeOn_ = !row.data(kVisibleRole).toBool();
                 eyesPassed_ = {{eyeRow_, !eyeOn_}};
                 panel->session_->beginEyeSweep();
-                // Échap rend à chaque œil passé son état d'avant, dans le même état d'historique (PhotoCraft LayerToggle, Cancel)
+                // Échap rend à chaque œil passé son état d'avant (PhotoCraft LayerToggle, Cancel), sans rien laisser dans l'historique
                 eyeEscape_ = std::make_unique<EscapeWatch>([this] {
                     eyesDropped_ = true;
                     for (const auto& [passed, was] : eyesPassed_ | std::views::reverse)
                         if (QListWidgetItem* eye = item(passed); eye && eye->data(kVisibleRole).toBool() != was) eye->setData(kVisibleRole, was);
-                    endEyes();
+                    endEyes(true);
                 });
             }
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
@@ -1379,12 +1379,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 }
             }
         }
-        void endEyes()
+        void endEyes(bool dropped = false)
         {
             eyeEscape_.reset();
             if (std::exchange(eyeRow_, -1) < 0 || !panel->session_) return;
             // L'œil d'un filtre dynamique attend la fin de l'événement : il compte encore
-            QTimer::singleShot(0, panel->session_, [s = panel->session_.data()] { s->endEyeSweep(); });
+            QTimer::singleShot(0, panel->session_, [s = panel->session_.data(), dropped] { dropped ? s->dropEyeSweep() : s->endEyeSweep(); });
         }
         void mouseMoveEvent(QMouseEvent* event) override
         {

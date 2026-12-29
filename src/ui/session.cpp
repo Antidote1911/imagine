@@ -1636,6 +1636,14 @@ bool Session::deleteHistoryFrom(int index)
     return true;
 }
 
+void Session::dropEyeSweep()
+{
+    const int at = history_.index();
+    const bool made = eyeSweep_ && *eyeSweep_ && history_.stateId(at) == *eyeSweep_ && !history_.canRedo() && history_.origin(at) == at - 1;
+    endEyeSweep();
+    if (made && deleteHistoryFrom(at)) setModified(sweepModified_);
+}
+
 bool Session::purgeHistory(bool panel)
 {
     finishHistory();
