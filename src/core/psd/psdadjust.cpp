@@ -238,24 +238,59 @@ std::optional<Adjustment> lutFrom(const Descriptor& d)
     return a;
 }
 
+// Un profil ICC abstrait ou de liaison, chargé pour l'espace d'un document
+bool namesProfile(const Descriptor& d)
+{
+    const auto type = d.enumValue("lookupType");
+    return type == "abstractProfile" || type == "deviceLinkProfile";
+}
+std::optional<Adjustment> profileFrom(const Descriptor& d, const IccProfile* space)
+{
+    const auto* profile = d.get("profile");
+    if (!profile || profile->type != Value::Type::Raw || profile->raw.empty() || profile->raw.size() > kLookupProfileLimit) return std::nullopt;
+    const LutFormat fmt = d.enumValue("lookupType") == "abstractProfile" ? LutFormat::Abstract : LutFormat::DeviceLink;
+    const auto name = d.text("Nm  ").value_or(d.text("NM  ").value_or("Profil.icc"));
+    Adjustment a{.kind = Kind::ColorLookup};
+    if (!loadColorLookup(a, name, std::string(profile->raw.begin(), profile->raw.end()), nullptr, fmt, space)) return std::nullopt;
+    a.dither = d.flag("Dthr", false);
+    return a;
+}
+Descriptor profileRecord(const Adjustment& a)
+{
+    const auto* type = a.lutFormat == LutFormat::Abstract ? "abstractProfile" : "deviceLinkProfile";
+    Descriptor d;
+    d.with("lookupType", Value::enumeration("colorLookupType", type)).with("Nm  ", Value::str(a.lutName)).with("Dthr", Value::boolean(a.dither));
+    return std::move(d.with("profile", Value::rawData(*a.lutSource)));
+}
+bool holdsProfile(const Adjustment& a) { return validTable(a) && isLookupProfile(a.lutFormat) && a.lutSource && !a.lutSource->empty(); }
+
+// Le profil de liaison que Photoshop range à côté d'une table : la table même, à deux niveaux près
+bool sameTable(const Bytes& profile, const Adjustment& a)
+{
+    const auto link = openLookupProfile(LutFormat::DeviceLink, std::string_view(reinterpret_cast<const char*>(profile.data()), profile.size()), nullptr, nullptr);
+    if (!link || !validTable(a)) return false;
+    const int n = a.lutSize, step = std::max(1, (n - 1) / 16);
+    const auto at = [n](int i) { return static_cast<float>(i) / static_cast<float>(n - 1); };
+    for (int b = 0; b < n; b += step)
+        for (int g = 0; g < n; g += step)
+            for (int r = 0; r < n; r += step) {
+                const float in[] = {at(r), at(g), at(b)};
+                float out[3];
+                link->apply(in, out);
+                const float* want = a.lut->data() + 3 * ((static_cast<size_t>(b) * n + g) * n + r);
+                for (int i = 0; i < 3; ++i)
+                    if (!(std::abs(out[i] - std::clamp(want[i], 0.f, 1.f)) <= 2.5f / 255)) return false;
+            }
+    return true;
+}
+
 std::optional<Adjustment> readLookup(View data, const Context& ctx)
 {
     Reader r(data);
     if (r.u16() != 1) return std::nullopt;
     const auto d = versionedPrefix(r.rest());
     if (!d) return std::nullopt;
-    const auto type = d->enumValue("lookupType");
-    if (type == "abstractProfile" || type == "deviceLinkProfile") {
-        const auto* profile = d->get("profile");
-        if (!profile || profile->type != Value::Type::Raw || profile->raw.empty() || profile->raw.size() > kLookupProfileLimit) return std::nullopt;
-        const LutFormat fmt = type == "abstractProfile" ? LutFormat::Abstract : LutFormat::DeviceLink;
-        const auto name = d->text("Nm  ").value_or(d->text("NM  ").value_or("Profil.icc"));
-        Adjustment a{.kind = Kind::ColorLookup};
-        if (!loadColorLookup(a, name, std::string(profile->raw.begin(), profile->raw.end()), nullptr, fmt, ctx.profile.get())) return std::nullopt;
-        a.dither = d->flag("Dthr", false);
-        return a;
-    }
-    return lutFrom(*d);
+    return namesProfile(*d) ? profileFrom(*d, ctx.profile.get()) : lutFrom(*d);
 }
 
 std::optional<Adjustment> readPhotoFilter(View data, const Context& ctx)
@@ -552,19 +587,23 @@ std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const
     }
 }
 
-// L'évènement « colorLookup » d'une action : une table 3D seulement. Un profil qu'elle porterait pourrait changer le résultat
+// L'évènement « colorLookup » d'une action : une table 3D, ou un profil, lu pour sRVB et repris pour l'espace du document où
+// l'étape se joue (lookupInSpace). Un profil rangé avec une table et qui dit autre chose qu'elle garde l'étape
 std::optional<Adjustment> lookupFromAction(const Descriptor& d)
 {
     for (const auto& [key, v] : d.items)
         if (std::ranges::find(kLookupKeys, key) == std::end(kLookupKeys) || std::ranges::count(d.items, key, [](const auto& i) { return i.first; }) > 1) return std::nullopt;
     const Value *profile = d.get("profile"), *dither = d.get("Dthr");
-    if (d.enumValue("lookupType") != "3DLUT" || (profile && (profile->type != Value::Type::Raw || !profile->raw.empty()))) return std::nullopt;
-    if (!dither || dither->type != Value::Type::Boolean || !d.text("LUT3DFileName") || std::ranges::find(kLutFormats, d.enumValue("LUTFormat")) == std::end(kLutFormats)) return std::nullopt;
-    return lutFrom(d);
+    if ((profile && profile->type != Value::Type::Raw) || !dither || dither->type != Value::Type::Boolean) return std::nullopt;
+    if (namesProfile(d)) return d.items.size() == 4 && d.text("Nm  ") ? profileFrom(d, nullptr) : std::nullopt;
+    if (d.enumValue("lookupType") != "3DLUT" || !d.text("LUT3DFileName") || std::ranges::find(kLutFormats, d.enumValue("LUTFormat")) == std::end(kLutFormats)) return std::nullopt;
+    auto a = lutFrom(d);
+    return a && profile && !profile->raw.empty() && !sameTable(profile->raw, *a) ? std::nullopt : std::move(a);
 }
 
 std::optional<Descriptor> lookupToAction(const Adjustment& a)
 {
+    if (holdsProfile(a)) return profileRecord(a);
     if (!validTable(a) || isLookupProfile(a.lutFormat)) return std::nullopt;
     const LutRecord lut = lutRecord(a);
     Descriptor d;
@@ -748,13 +787,8 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
             for (const float v : range) w.i16(word(v, -100, 100));
         return one("selc");
     case Kind::ColorLookup: {
-        if (validTable(a) && isLookupProfile(a.lutFormat) && a.lutSource && !a.lutSource->empty()) {
-            const auto* type = a.lutFormat == LutFormat::Abstract ? "abstractProfile" : "deviceLinkProfile";
-            writeLookup(w, Descriptor()
-                                  .with("lookupType", Value::enumeration("colorLookupType", type))
-                                  .with("Nm  ", Value::str(a.lutName))
-                                  .with("Dthr", Value::boolean(a.dither))
-                                  .with("profile", Value::rawData(*a.lutSource)));
+        if (holdsProfile(a)) {
+            writeLookup(w, profileRecord(a));
             return one("clrL");
         }
         const LutRecord lut = lutRecord(a);

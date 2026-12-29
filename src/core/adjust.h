@@ -168,6 +168,8 @@ std::optional<Lut3d> parseCube(const std::string& text, std::string* error = nul
 // d'entrée n'est pas 0..1 est refusée : le look serait décalé. Rend faux et le message sinon, a inchangé.
 bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::string& bytes, std::string* error = nullptr,
                      std::optional<LutFormat> format = std::nullopt, const IccProfile* space = nullptr);
+// Une correspondance par profil ICC, refaite pour l'espace d'un autre document ; les autres réglages, tels quels
+Adjustment lookupInSpace(const Adjustment& a, const IccProfile* space);
 // Permuter les composantes d'une ligne ou les axes de la grille sans relire le fichier.
 bool canOrderColorLookup(const Adjustment& a);
 bool setColorLookupOrder(Adjustment& a, bool bgrData, bool rgbTable);

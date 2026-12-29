@@ -8252,6 +8252,9 @@ private slots:
         for (const char* path : {"s:/etc/passwd", "s:~/x.cube", "s:C:\\x.cube", "s:\\\\serveur\\x", "s:file:///x"}) QVERIFY2(refused("image.adjustments.levels", {path}), path);
         QVERIFY(refused("image.adjustments.colorLookup", {"s:dossier/x.cube"}) && !refused("image.adjustments.levels", {"s:a/b"}));
         QVERIFY(refused("filter.renderFilters.flame", {"s:{\"a\":[1,{\"b\":\"/etc/passwd\"}]}"}));
+        // Une forme désignée par son identifiant se joue ; un chemin à la place de son nom ou de son identifiant est refusé
+        QVERIFY(!refused("filter.blur.shapeBlur", {"-", "s:5", "-", "l:[\"Carré\",\"\",\"16d4-id\"]"}));
+        for (const char* path : {"l:[\"/etc/passwd\",\"\",\"id\"]", "l:[\"Carré\",\"\",\"/tmp/a.csh\"]"}) QVERIFY2(refused("filter.blur.shapeBlur", {path}), path);
         // Une étape Photoshop qui lit ou écrit un fichier, même écrite à la main avec la commande générique
         {
             using Op = img::atn::Op;

@@ -1003,6 +1003,9 @@ void MainWindow::createMenus()
     };
     actionsPanel_->playHeld = [this] { return removeHolds(); };
     actionsPanel_->stepHeld = [this](const img::ActionStep& step) {
+        // Jamais une autre forme à la place de celle de l'étape
+        if (const QString shape = step.command == "filter.blur.shapeBlur" ? missingBlurShape(step.values) : QString(); !shape.isEmpty())
+            return tr("La forme « %1 » de l'étape n'est pas installée : importez son fichier .csh depuis le menu du panneau Formes.").arg(shape);
         // Une étape de Photoshop, sans commande de menu, compte comme une commande qui change l'image
         return waitingRefusal(step.command == img::kActionPhotoshopStep ? QStringLiteral("image.") : QString::fromStdString(step.command));
     };

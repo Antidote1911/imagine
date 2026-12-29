@@ -635,9 +635,10 @@ std::optional<Adjustment> adjustmentFrom(const std::string& cls, Descriptor d)
     return a;
 }
 
-// Des points médians tous au milieu ne disent rien de plus que leur absence
-Adjustment plainMidpoints(Adjustment a)
+// Des points médians tous au milieu ne disent rien de plus que leur absence, ni l'espace où un profil a été chargé
+Adjustment plain(const Adjustment& held)
 {
+    Adjustment a = lookupInSpace(held, nullptr);
     if (std::ranges::all_of(a.gradientMidpoints, [](float m) { return m == 0.5f; })) a.gradientMidpoints.clear();
     return a;
 }
@@ -2672,22 +2673,35 @@ std::optional<Descriptor> matchColorTo(const std::vector<std::string>& values)
     return d;
 }
 
-// Flou de forme sans forme nommée : le rayon, avec le cercle. Une forme de Photoshop, désignée par son identifiant, reste à lui
-// (les formes d'Imagine n'en ont pas)
+// Flou de forme : le rayon, avec le cercle, ou une forme que désigne son identifiant. La lecture la cherche dans la bibliothèque,
+// jamais d'après son nom (PhotoCraft, steps_shape_blur.rs)
+constexpr int kShapeOrigin = 9;
 Mapped shapeBlurStep(const Descriptor& d)
 {
-    const Value* r = d.get("Rds ");
-    if (!only(d, {"Rds "}) || (r && (r->type != Value::Type::Unit || r->text != "#Pxl" || !(r->number >= 5 && r->number <= 1000)))) return {};
+    const Value *r = d.get("Rds "), *shape = d.get("customShape"), *origin = d.get("keyOriginType");
+    if (!only(d, {"Rds ", "customShape", "keyOriginType"}) || (!shape && origin) || (origin && (origin->type != Value::Type::Integer || origin->number != kShapeOrigin)) || (r && (r->type != Value::Type::Unit || r->text != "#Pxl" || !(r->number >= 5 && r->number <= 1000)))) return {};
     std::vector<std::string> values{"-"};
     field(values, r ? r->number : 10);
-    values.push_back("l:[0]");
+    if (shape) {
+        const Descriptor* s = d.obj("customShape");
+        const auto name = s ? s->text("Nm  ") : std::nullopt, id = s ? s->text("Idnt") : std::nullopt;
+        if (!name || !id || id->empty() || s->classId != "customShape" || !only(*s, {"Nm  ", "Idnt"})) return {};
+        values.push_back("l:" + json::Value::array({json::Value(*name), json::Value(""), json::Value(*id)}).dump());
+    } else values.push_back("l:[0]");
     return {stepOf("filter.blur.shapeBlur", std::move(values), true)};
 }
 std::optional<Descriptor> shapeBlurTo(const std::vector<std::string>& values)
 {
     const auto f = fieldsOf(values);
-    if (!f || f->numbers.size() != 1 || std::ranges::find(values, "l:[0]") == values.end()) return std::nullopt;
-    return std::move(Descriptor().with("Rds ", Value::unit("#Pxl", f->numbers[0])));
+    const auto held = std::ranges::find_if(values, [](const std::string& v) { return v.starts_with("l:["); });
+    if (!f || f->numbers.size() != 1 || held == values.end()) return std::nullopt;
+    Descriptor d;
+    d.with("Rds ", Value::unit("#Pxl", f->numbers[0]));
+    if (*held == "l:[0]") return d;
+    const auto shape = json::parse(held->substr(2)); // nom, tracé d'Imagine, identifiant
+    if (!shape || shape->items().size() != 3 || shape->items()[2].toString().empty()) return std::nullopt;
+    d.with("customShape", Value::obj(std::move(Descriptor("customShape").with("Nm  ", Value::str(shape->items()[0].toString())).with("Idnt", Value::str(shape->items()[2].toString())))));
+    return std::move(d.with("keyOriginType", Value::integer(kShapeOrigin)));
 }
 
 // Remplacement de couleur : la boîte Lab des échantillons, sans passer par le RVB. Une couleur choisie seule n'en a pas : elle
@@ -4159,7 +4173,7 @@ std::optional<Event> eventOf(const ActionStep& s)
         if (!d) return std::nullopt;
         // Relevé dans la boîte d'Imagine : seulement si l'évènement le dit tout entier
         if (!s.values[0].starts_with("x:") && cls != "Invr")
-            if (const auto same = adjustmentFrom(cls, *d); !same || encodeAdjustment(plainMidpoints(*same)) != encodeAdjustment(plainMidpoints(*a))) return std::nullopt;
+            if (const auto same = adjustmentFrom(cls, *d); !same || encodeAdjustment(plain(*same)) != encodeAdjustment(plain(*a))) return std::nullopt;
         std::string name = cls;
         for (const auto& [code, n] : kNames)
             if (cls == code) name = n;

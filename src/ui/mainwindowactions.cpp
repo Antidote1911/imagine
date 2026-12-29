@@ -157,6 +157,10 @@ std::vector<std::string> MainWindow::actionValues(const img::ActionStep& step) c
 {
     // Un effet de la Galerie enregistré par Photoshop prend les couleurs du moment, pas celles de l'étape
     std::vector<std::string> values = step.values;
+    // Une correspondance par profil prend l'espace du document où l'étape se joue
+    if (const Session* s = step.command.ends_with(".colorLookup") ? currentSession() : nullptr)
+        for (std::string& v : values)
+            if (const auto a = img::storedSmartAdjustment({v}); a && img::isLookupProfile(a->lutFormat)) v = img::smartAdjustmentValue(img::lookupInSpace(*a, s->doc().color.profile.get()));
     const auto at = std::ranges::find(values, img::psd::kGalleryColors);
     if (at == values.end()) return values;
     values.erase(at);
@@ -1499,7 +1503,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         return true;
     }
     case Kind::SetAdjustment: {
-        const auto adj = img::storedSmartAdjustment({op.text});
+        auto adj = img::storedSmartAdjustment({op.text});
+        if (adj) adj = img::lookupInSpace(*adj, d.color.profile.get());
         if (active < 0 || !adj || !d.layer(active).adjustment || d.layer(active).adjustment->kind != adj->kind || (d.layer(active).allLocks() & img::LockAll)) return false;
         if (img::smartAdjustmentValue(*d.layer(active).adjustment) == op.text) return true;
         s->setLayerAdjustment(active, *adj);
@@ -1713,6 +1718,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
     QAction* a = commands_.value(id);
     Session* s = idleSession();
     if (!s || !a || !a->isEnabled()) return false;
+    if (adjustment) adjustment = img::lookupInSpace(*adjustment, s->doc().color.profile.get());
     if (clip || release) {
         // Déjà dans l'état demandé : rien à faire
         const img::Layer* l = s->doc().activeLayer();

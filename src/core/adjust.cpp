@@ -2255,6 +2255,13 @@ bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::stri
     return true;
 }
 
+Adjustment lookupInSpace(const Adjustment& a, const IccProfile* space)
+{
+    if (a.kind != Adjustment::Kind::ColorLookup || !isLookupProfile(a.lutFormat) || !a.lutSource) return a;
+    Adjustment out = a;
+    return loadColorLookup(out, a.lutName, std::string(a.lutSource->begin(), a.lutSource->end()), nullptr, a.lutFormat, space) ? out : a;
+}
+
 bool canOrderColorLookup(const Adjustment& a)
 {
     if (!a.lut || !a.lutSource || a.lutSource->empty() || a.lutFormat != LutFormat::Cube) return false;

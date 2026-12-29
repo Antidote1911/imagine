@@ -40,6 +40,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Importation des formes `.csh` (#5493), série 445. À essayer avec un fichier de Photoshop.
 - [x] Mode portable (#228), série 444.
 - [ ] Mode portable : jamais essayé sous Windows. À décider : livrer `portable.txt` dans l'archive Windows, comme PhotoCraft ; les
       réglages paraîtraient remis à zéro chez ceux qui l'utilisent déjà.
@@ -204,7 +205,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (corps, interligne, décalage vertical, retraits, espaces ; `imagine-cli info` aussi). Les fichiers gardent des pixels ; la
       zone de césure reste en pixels, comme PhotoCraft. Hors de 72 ppp, un outil Texte prédéfini et les longueurs d'une étape
       d'action enregistrés avant sont lus en points. Série 437, `test_434_objetsa.cpp`.
-- [ ] Barre des tâches du Pinceau de réglage : Réglage et taille (#17621).
+- [x] Barre des tâches du Pinceau de réglage : Réglage et taille (#17621), série 445.
 - [x] Calques et réglages, série 434 (`test_432_calques.cpp`, `test_432_reglages.cpp`, `test_432_pilotage.cpp`) : fondu de
       Teinte/Saturation (#9252), tracé de Courbes agrandi (#8984), curseurs de Balance des couleurs (#1256), Répartir l'espacement
       dans Propriétés (#2349), cadre d'un calque glissé (#484), yeux des effets en retrait (#4627), Supprimer et remplir sur un
@@ -437,9 +438,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       de Dispersion (#29756) ; étapes `.atn` jouées et réécrites : Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de
       la couleur sans source, Recouvrement, Zone de mise au point, Sélectionner le ciel, Supprimer l'arrière-plan (#5830, #10609,
       #10610, #25767) ; échantillons de couleur qui suivent la rotation paramétrée (#7372).
-- [ ] Étapes `.atn` encore gardées sans être jouées : Flou de forme avec
-      une forme nommée, Remplacement de couleur d'une couleur choisie seule
-      et Correspondance de couleurs avec un profil.
+- [x] Étapes `.atn` : Flou de forme avec une forme nommée et Correspondance de couleurs avec un profil se jouent, série 445
+      (`test_452_objetsa.cpp`). À vérifier avec de vrais fichiers de Photoshop.
+- [ ] Étape `.atn` encore gardée sans être jouée : Remplacement de couleur d'une couleur choisie seule.
 - [x] Panneaux et vue (`test_424_objetsb.cpp`) : Navigation garde son image pendant un trait (#1631) ; compte sans cache de
       l'Histogramme gardé d'un calque à l'autre (#125) ; Suppr et Renommer dans l'Historique ; molette avec Maj, Alt ou Ctrl et
       geste qui sort d'un champ de la barre d'options (#19749, #5473) ; ajustement d'ouverture refait si la fenêtre change encore
@@ -881,10 +882,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       `frameToolLocksAndStroke` et `shapeFillPaint`). Les couleurs récentes de PhotoCraft n'y sont pas : Imagine n'en garde pas la liste.
 - [x] Maj pendant le glisser d'un point d'ancrage avec la Sélection directe : retenu sur 45° (PhotoCraft #5475)
 - [x] Dégradé classique sur un objet dynamique : bouton En savoir plus dans l'alerte (PhotoCraft #12584).
-- [ ] Maximiser la compatibilité PSD : PhotoCraft part de Demander (#25904). Ici la question n'a pas de « Ne plus afficher » et viendrait
-      à chaque enregistrement ; le départ reste Toujours.
-- [ ] Couleur choisie en Lab hors du sRVB : le Crayon la pose telle quelle dans un document Lab 8 ou 16 bits (#28551, série 428) ;
-      le Pinceau et Remplir posent encore la plus proche en sRVB, comme PhotoCraft.
+- [x] Maximiser la compatibilité PSD : la question a « Ne plus afficher » (#25904), série 445. Écart voulu : le départ reste
+      Toujours, PhotoCraft part de Demander.
+- [ ] Couleur choisie en Lab hors du sRVB : le Crayon et Remplir la posent telle quelle dans un document Lab 8 ou 16 bits
+      (#28551) ; le Pinceau pose encore la plus proche en sRVB, comme PhotoCraft.
 - [x] Afficher le calque actif seul : le Navigateur ne montre que lui, pendant une transformation aussi, série 368 (`showActiveLayerOnly`).
 - [x] Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre d'options, série 369 (`compareWithOriginal`).
 - [x] Comparer avec l'original : les styles et les textes de l'original sont refaits à la nouvelle taille (#28255).

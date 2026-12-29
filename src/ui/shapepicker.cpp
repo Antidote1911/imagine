@@ -1,7 +1,10 @@
 #include "shapepicker.h"
+#include "core/psd/csh.h"
 #include "presetguard.h"
 
 #include <QCoreApplication>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
@@ -37,7 +40,7 @@ ShapeLibrary& ShapeLibrary::instance()
 
 namespace {
 
-// Formes gardées dans des réglages : toute la liste retouchée par le Gestionnaire (« groupe », « nom », « tracé »), ou
+// Formes gardées dans des réglages : toute la liste retouchée (« groupe », « nom », « tracé », et l'identifiant d'un .csh), ou
 // les seules formes créées (« nom », « tracé »), dans « Mes formes ». edited : la liste entière a été lue ; lost : des lignes
 // sont illisibles
 std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited, bool* lost = nullptr)
@@ -50,7 +53,7 @@ std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited,
     if (*edited) {
         for (const QString& line : settings.value(QStringLiteral("shapes/library")).toStringList()) {
             const QStringList f = line.split(QLatin1Char('\t'));
-            if (f.size() != 3) {
+            if (f.size() != 3 && f.size() != 4) {
                 skip();
                 continue;
             }
@@ -64,7 +67,7 @@ std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited,
                 continue;
             }
             if (groups.empty() || groups.back().name != f[0].toStdString()) groups.push_back({f[0].toStdString(), {}});
-            groups.back().items.push_back({f[1].toStdString(), std::move(*path)});
+            groups.back().items.push_back({f[1].toStdString(), std::move(*path), f.value(3).toStdString()});
         }
         return groups;
     }
@@ -133,7 +136,7 @@ void ShapeLibrary::save() const
             if (g.items.empty()) lines << QString::fromStdString(g.name) + QStringLiteral("\t\t");
             for (const img::ShapePreset& s : g.items)
                 lines << QString::fromStdString(g.name) + QLatin1Char('\t') + QString::fromStdString(s.name) + QLatin1Char('\t') +
-                             QString::fromStdString(img::shapeToText(s.path));
+                             QString::fromStdString(img::shapeToText(s.path)) + (s.id.empty() ? QString() : QLatin1Char('\t') + QString::fromStdString(s.id));
         }
         settings.setValue(QStringLiteral("shapes/library"), lines);
         settings.remove(QStringLiteral("shapes/custom"));
@@ -144,6 +147,59 @@ void ShapeLibrary::save() const
         for (const img::ShapePreset& s : groups_.back().items)
             lines << QString::fromStdString(s.name) + QLatin1Char('\t') + QString::fromStdString(img::shapeToText(s.path));
     settings.setValue(QStringLiteral("shapes/custom"), lines);
+}
+
+// Un fichier entier ou rien ; les noms déjà pris reçoivent un numéro (PhotoCraft #5493)
+QString ShapeLibrary::importFile(const QString& path, QString* group)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return file.errorString();
+    const QByteArray data = file.readAll();
+    auto read = img::psd::readCsh({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
+    if (!read.error.empty()) return QString::fromStdString(read.error);
+    const auto single = [](const std::string& text) { return QString::fromStdString(text).simplified(); }; // une ligne des réglages
+    const auto free = [](QSet<QString>& taken, const QString& base) {
+        QString name = base;
+        for (int n = 2; taken.contains(name); ++n) name = QStringLiteral("%1 %2").arg(base).arg(n);
+        taken.insert(name);
+        return name;
+    };
+    QSet<QString> folders, taken;
+    for (const img::ShapeGroup& g : groups_) {
+        folders.insert(QString::fromStdString(g.name));
+        for (const img::ShapePreset& s : g.items) taken.insert(QString::fromStdString(s.name));
+    }
+    const QString stem = QFileInfo(path).completeBaseName().simplified();
+    const QString folder = free(folders, stem.isEmpty() ? tr("Formes importées") : stem);
+    for (img::ShapePreset& s : read.shapes) {
+        const QString name = single(s.name);
+        s.name = free(taken, name.isEmpty() ? tr("Forme") : name).toStdString();
+        if (single(s.id).toStdString() != s.id) s.id.clear();
+    }
+    groups_.push_back({folder.toStdString(), std::move(read.shapes)});
+    if (group) *group = folder;
+    saveLibrary();
+    return {};
+}
+
+void ShapeLibrary::askImport(QWidget* parent)
+{
+    const QString path = QFileDialog::getOpenFileName(parent, tr("Importer des formes"), {}, tr("Formes personnalisées (*.csh *.CSH)"));
+    if (path.isEmpty()) return;
+    if (const QString error = importFile(path); !error.isEmpty()) QMessageBox::warning(parent, tr("Importer des formes"), error);
+}
+
+// Jamais d'après le nom. Un fichier importé deux fois donne la même forme ; des tracés différents ne se départagent pas
+const img::ShapePreset* ShapeLibrary::withId(const std::string& id) const
+{
+    const img::ShapePreset* found = nullptr;
+    for (const img::ShapeGroup& g : groups_)
+        for (const img::ShapePreset& s : g.items) {
+            if (id.empty() || s.id != id) continue;
+            if (found && img::shapeToText(found->path) != img::shapeToText(s.path)) return nullptr;
+            if (!found) found = &s;
+        }
+    return found;
 }
 
 QStringList ShapeLibrary::names() const
@@ -346,6 +402,7 @@ void ShapePicker::fillMenu(QMenu& menu)
 {
     if (!dragEnabled()) return;
     menu.addAction(tr("Nouveau groupe…"), this, &ShapePicker::newGroup)->setObjectName(QStringLiteral("newShapeGroup"));
+    menu.addAction(tr("Importer des formes…"), this, [this] { ShapeLibrary::instance().askImport(this); })->setObjectName(QStringLiteral("importShapes"));
     const auto* item = currentItem();
     if (!item) return;
     const bool group = !item->parent();

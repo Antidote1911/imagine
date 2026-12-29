@@ -156,6 +156,7 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session);
 img::Layer beforeSmartFilters(const img::Layer& layer);
 std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session);
 std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session);
+QString missingBlurShape(const std::vector<std::string>& values); // le nom de la forme de Photoshop qu'une étape demande et qu'aucun .csh n'a donnée
 std::optional<FilterFn> recordedLighting(const std::vector<std::string>& values, img::Rect canvas);
 std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session, CanvasWidget* view);
 // Galerie d'effets de flou ; first : le flou coché à l'ouverture (0 profondeur de champ, 1 diaphragme,
