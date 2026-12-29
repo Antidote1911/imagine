@@ -329,6 +329,46 @@ private slots:
         }
     }
 
+    // Gomme en Bitmap : un disque net, du blanc ou rien, selon l'opacité, à tout flux et à toute dureté (PhotoCraft #17703)
+    void bitmapEraserIsASwitch()
+    {
+        MainWindow w;
+        w.resize(1000, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 100, true);
+        Session* s = canvas->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 100, 100}, {0, 0, 0, 255});
+        img::convertToBitmap(s->doc(), img::BitmapScreen{}, "Fond");
+        s->commit(QStringLiteral("Bitmap"));
+        w.setTool(Tool::Eraser);
+        w.tools().background = Qt::white;
+        img::BrushSettings& e = w.tools().eraser;
+        const auto drag = [&](float opacity, float flow) {
+            e = img::BrushSettings{};
+            e.size = 20;
+            e.hardness = 0;
+            e.pressureSize = false;
+            e.opacity = opacity;
+            e.flow = flow;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({30, 50}).toPoint());
+            QTest::mouseMove(canvas, canvas->fromDoc({50, 50}).toPoint());
+            QTest::mouseMove(canvas, canvas->fromDoc({70, 50}).toPoint());
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({70, 50}).toPoint());
+            int white = 0;
+            for (int y = 0; y < 100; ++y) {
+                const int v = mergedAt(s->doc(), 50, y).r;
+                if (v != 0 && v != 255) return -1;
+                white += v == 255;
+            }
+            return white;
+        };
+        QCOMPARE(drag(0.4f, 1), 0);
+        const int wide = drag(0.6f, 0.01f);
+        QVERIFY2(wide >= 19 && wide <= 21, qPrintable(QString::number(wide)));
+        s->setUnsaved(false);
+    }
+
     // Un dégradé montré avec les pixels de Photoshop se redessine quand le masque qui le cadre est transformé (PhotoCraft #6808)
     void transformedFillDropsItsStoredPixels()
     {
