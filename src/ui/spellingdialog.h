@@ -102,4 +102,4 @@ private:
     QCheckBox* allLayers_ = nullptr;
 };
 
-void runSpelling(QWidget* parent, Session* session, CanvasWidget* canvas);
+void runSpelling(QWidget* parent, Session* session, CanvasWidget* canvas, std::optional<bool> allLayers = {}); // allLayers : ce que dit une étape d'action

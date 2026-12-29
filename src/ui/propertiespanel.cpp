@@ -734,7 +734,7 @@ void PropertiesPanel::artboardBody(QVBoxLayout* v)
             next.color = toToolColor(picked);
         }
         // Les propriétés ciblent le seul plan actif, même avec plusieurs plans sélectionnés.
-        session_->setArtboardBackground(next, session_->doc().active());
+        recorder::boardBackground(*session_, next, false);
     };
     connect(background, &QComboBox::activated, this, choose);
     connect(color, &QToolButton::clicked, this, [choose] { choose(int(Background::Custom)); });

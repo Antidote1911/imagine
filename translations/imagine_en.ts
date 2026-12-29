@@ -239,6 +239,154 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Toujours</source>
+        <translation>Always</translation>
+    </message>
+    <message>
+        <source>Jamais</source>
+        <translation>Never</translation>
+    </message>
+    <message>
+        <source>Un document est ouvert</source>
+        <translation>A document is open</translation>
+    </message>
+    <message>
+        <source>Le document est en paysage</source>
+        <translation>Document is landscape</translation>
+    </message>
+    <message>
+        <source>Le document est carré</source>
+        <translation>Document is square</translation>
+    </message>
+    <message>
+        <source>Le document est en portrait</source>
+        <translation>Document is portrait</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs RVB</source>
+        <translation>Document is RGB Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs CMJN</source>
+        <translation>Document is CMYK Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Niveaux de gris</source>
+        <translation>Document is Grayscale</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs Lab</source>
+        <translation>Document is Lab Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Bitmap</source>
+        <translation>Document is Bitmap</translation>
+    </message>
+    <message>
+        <source>Le document est en Couleurs indexées</source>
+        <translation>Document is Indexed Color</translation>
+    </message>
+    <message>
+        <source>Le document est en Bichromie</source>
+        <translation>Document is Duotone</translation>
+    </message>
+    <message>
+        <source>Le document est en Multicouche</source>
+        <translation>Document is Multichannel</translation>
+    </message>
+    <message>
+        <source>Le document est en 8 bits par couche</source>
+        <translation>Document is 8 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Le document est en 16 bits par couche</source>
+        <translation>Document is 16 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Le document est en 32 bits par couche</source>
+        <translation>Document is 32 Bits/Channel</translation>
+    </message>
+    <message>
+        <source>Le document a des modifications non enregistrées</source>
+        <translation>Document has unsaved changes</translation>
+    </message>
+    <message>
+        <source>Le document a une sélection</source>
+        <translation>Document has a selection</translation>
+    </message>
+    <message>
+        <source>Le document a des calques</source>
+        <translation>Document has layers</translation>
+    </message>
+    <message>
+        <source>Le document a des couches alpha</source>
+        <translation>Document has alpha channels</translation>
+    </message>
+    <message>
+        <source>Le calque est l&apos;arrière-plan</source>
+        <translation>Layer is the background</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de pixels</source>
+        <translation>Layer is a pixel layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de réglage</source>
+        <translation>Layer is an adjustment layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de forme</source>
+        <translation>Layer is a shape layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un calque de texte</source>
+        <translation>Layer is a type layer</translation>
+    </message>
+    <message>
+        <source>Le calque est un objet dynamique</source>
+        <translation>Layer is a smart object</translation>
+    </message>
+    <message>
+        <source>Le calque est un groupe</source>
+        <translation>Layer is a group</translation>
+    </message>
+    <message>
+        <source>Le calque est verrouillé</source>
+        <translation>Layer is locked</translation>
+    </message>
+    <message>
+        <source>Le calque est visible</source>
+        <translation>Layer is visible</translation>
+    </message>
+    <message>
+        <source>Le calque a un masque de fusion</source>
+        <translation>Layer has a layer mask</translation>
+    </message>
+    <message>
+        <source>Le calque a un masque vectoriel</source>
+        <translation>Layer has a vector mask</translation>
+    </message>
+    <message>
+        <source>Le calque a des effets</source>
+        <translation>Layer has effects</translation>
+    </message>
+    <message>
+        <source>Si</source>
+        <translation>If</translation>
+    </message>
+    <message>
+        <source>Enregistrer pour le web</source>
+        <translation>Save for Web</translation>
+    </message>
+    <message>
+        <source>Alors : %1</source>
+        <translation>Then: %1</translation>
+    </message>
+    <message>
+        <source>Sinon : %1</source>
+        <translation>Else: %1</translation>
+    </message>
+    <message>
         <source>Attribuer un profil</source>
         <translation>Assign Profile</translation>
     </message>
@@ -42227,6 +42375,10 @@ Data points must be set before measurements can be recorded.</translation>
 </context>
 <context>
     <name>cli</name>
+    <message>
+        <source>« actions.conditional » demande {&quot;if&quot;: condition}</source>
+        <translation>“actions.conditional” needs {&quot;if&quot;: condition}</translation>
+    </message>
     <message>
         <source>un nombre entier est attendu</source>
         <translation>a whole number is expected</translation>

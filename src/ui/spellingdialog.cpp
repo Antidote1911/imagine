@@ -1,5 +1,6 @@
 #include "spellingdialog.h"
 
+#include "actionrecorder.h"
 #include "canvaswidget.h"
 #include "session.h"
 
@@ -356,10 +357,13 @@ void SpellingDialog::finish()
     if (isVisible()) accept();
 }
 
-void runSpelling(QWidget* parent, Session* session, CanvasWidget* canvas)
+void runSpelling(QWidget* parent, Session* session, CanvasWidget* canvas, std::optional<bool> allLayers)
 {
+    if (allLayers) lastAllLayers = *allLayers;
     SpellingDialog dlg(parent, session, canvas);
     if (!dlg.start()) return;
     dlg.exec();
     dlg.finish(); // Échap, fermeture
+    // L'étape rouvre sa boîte, avec ce seul choix (PhotoCraft recorded_step)
+    recorder::insteadCommand("edit.checkSpelling", {lastAllLayers ? "x:allLayers=1" : "x:allLayers=0"}, true);
 }

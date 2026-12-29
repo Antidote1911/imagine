@@ -1,4 +1,6 @@
 #include "savewebdialog.h"
+#include "startfolder.h"
+#include "actionrecorder.h"
 
 #include "colorpicker.h"
 #include "documentio.h"
@@ -45,7 +47,6 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
-#include <QStandardPaths>
 #include <QTabBar>
 #include <QTimer>
 #include <QToolButton>
@@ -1236,7 +1237,7 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
         return false;
     };
     const auto write = [&](const QString& file, const QByteArray& bytes) {
-        kept = documentio::keptOriginal(QFileInfo(file) == QFileInfo(path) ? nullptr : session_, file);
+        kept = documentio::keptOriginal(!played_ && QFileInfo(file) == QFileInfo(path) ? nullptr : session_, file);
         if (!kept.isEmpty()) return false;
         QDir().mkpath(QFileInfo(file).absolutePath());
         QFile f(file);
@@ -1247,7 +1248,7 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
     const img::Document& doc = session_->doc();
     const QString ext = QString::fromLatin1(img::web::extension(settings_.format));
     // Sans tranche (ou une seule) : l'image entière dans le fichier choisi
-    if (doc.slices.empty()) {
+    if (doc.slices.empty() || whole_) {
         const Encoded e = encode(settings_);
         if (!e.error.isEmpty()) return fail(e.error);
         if (!write(path, e.bytes)) return fail(tr("« %1 » n'a pas pu être écrit.").arg(QFileInfo(path).fileName()));
@@ -1369,19 +1370,50 @@ void SaveForWebDialog::saveClicked()
     const bool slices = !session_->doc().slices.empty();
     const QString ext = QString::fromLatin1(img::web::extension(settings_.format));
     const QString suggested = base_ + QLatin1Char('.') + (slices && html_ ? QStringLiteral("html") : ext);
-    QSettings st;
-    const QString dir = st.value(QStringLiteral("saveForWeb/dir"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).toString();
     const QString filter = slices && html_ ? tr("HTML et images (*.html)") : tr("%1 (*.%2)").arg(formatName(settings_.format), ext);
-    QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une version optimisée"), QDir(dir).filePath(suggested), filter);
-    if (path.isEmpty()) return;
-    st.setValue(QStringLiteral("saveForWeb/dir"), QFileInfo(path).absolutePath());
+    QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une version optimisée"), startFile(exportFolder(session_->saveFolder(), session_->path()), suggested), filter); // PhotoCraft #1866
+    if (!path.isEmpty()) save(path);
+}
+
+void SaveForWebDialog::save(const QString& path)
+{
+    const bool slices = !session_->doc().slices.empty();
+    const QString suggested = base_ + QLatin1Char('.') + (slices && html_ ? QStringLiteral("html") : QString::fromLatin1(img::web::extension(settings_.format)));
     QString error;
     if (!saveTo(path, &error)) {
         QMessageBox::warning(this, windowTitle(), error);
-        return;
+        return; // un échec ne déplace pas la prochaine exportation
     }
+    session_->setSaveFolder(QFileInfo(path).absolutePath());
+    rememberExportFolder(session_->saveFolder());
     remember();
+    // Le nom proposé : l'étape ne garde que le dossier, et chaque document y prendra le sien (PhotoCraft #5305)
+    const bool own = QFileInfo(path).fileName() == suggested;
+    img::atn::WebExport step{.path = (own ? QFileInfo(path).absolutePath() : QFileInfo(path).absoluteFilePath()).toStdString(), .folder = own, .settings = settings_};
+    if (width_ != session_->doc().width() || height_ != session_->doc().height()) step.width = width_, step.height = height_, step.resample = resample_;
+    if (slices) step.slices = slices_, step.html = html_;
+    step.shifted = shifted_;
+    saved_ = std::move(step);
     accept();
+}
+
+bool SaveForWebDialog::play(const img::atn::WebExport& step, QString* error)
+{
+    played_ = true;
+    settings_ = step.settings;
+    shifted_ = step.shifted;
+    width_ = step.width > 0 ? step.width : session_->doc().width();
+    height_ = step.height > 0 ? step.height : session_->doc().height();
+    resample_ = step.resample;
+    const bool sliced = step.slices >= 0 && !session_->doc().slices.empty();
+    whole_ = step.slices < 0;
+    slices_ = std::max(step.slices, 0);
+    html_ = sliced && step.html;
+    QString path = QString::fromStdString(step.path);
+    const QString ext = QLatin1Char('.') + QString::fromLatin1(img::web::extension(settings_.format));
+    if (step.folder) path = QDir(path).filePath(QString(base_).replace(QLatin1Char('/'), QLatin1Char('_')) + ext);
+    else if (step.html && !sliced) path = QFileInfo(path).absoluteDir().filePath(QFileInfo(path).completeBaseName() + ext); // il n'y a plus de page à écrire
+    return saveTo(path, error);
 }
 
 void SaveForWebDialog::previewInBrowser()
@@ -1411,5 +1443,7 @@ void SaveForWebDialog::previewInBrowser()
 bool runSaveForWeb(QWidget* parent, Session* session)
 {
     SaveForWebDialog dialog(parent, session);
-    return dialog.exec() == QDialog::Accepted;
+    const bool accepted = dialog.exec() == QDialog::Accepted;
+    if (accepted && dialog.saved()) recorder::instead({img::atn::webOp(*dialog.saved())});
+    return accepted;
 }

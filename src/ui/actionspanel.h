@@ -50,6 +50,7 @@ public:
     // Étapes sautées pendant la lecture (Traitement par lots : priorité sur « Ouvrir », « Enregistrer sous »)
     std::function<bool(const img::ActionStep& step)> skipStep;
     std::vector<img::ActionSet> library; // les actions qu'emporte le droplet qui se joue
+    std::function<bool(const std::string& condition)> conditionHolds; // Insérer une condition, pour le document actif
     // Une étape dont les réglages dépendent du document où elle se joue : l'étape à jouer à sa place (rien : la même)
     std::function<std::optional<img::ActionStep>(const img::ActionStep& step)> resolveStep;
     // Le tracé choisi dans le panneau Tracés, pour « Insérer des tracés » ; nullptr : aucun

@@ -3,6 +3,7 @@
 #include "mainwindow_p.h"
 
 #include "actionrecorder.h"
+#include "savewebdialog.h"
 #include "actionspanel.h"
 #include "adjustdialogs.h"
 #include "batchdialog.h"
@@ -1198,6 +1199,22 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         statusBar()->showMessage(failure, 10000);
         return false;
     }
+    case Kind::WebFile: {
+        const auto web = img::atn::webExport(op);
+        if (!web) return false;
+        updateActions();
+        const QFileInfo to(QString::fromStdString(web->path));
+        if (!commands_.value(QStringLiteral("file.export.saveForWebLegacy"))->isEnabled() || !(web->folder ? to.isDir() : to.absoluteDir().exists())) return false;
+        s->finishLate();
+        SaveForWebDialog dialog(this, s);
+        QString error;
+        if (!dialog.play(*web, &error)) {
+            actionsPanel_->setStepRefusal(error);
+            return false;
+        }
+        fireScriptEvent(QStringLiteral("export"));
+        return true;
+    }
     case Kind::ScreenView: return (op.text.starts_with("view.") || op.text.starts_with("window.panel.")) && run(op.text.c_str());
     case Kind::CopySelected: {
         const QPoint by(qRound(length(op.v[0], op.v[2], d.width())), qRound(length(op.v[1], op.v[2], d.height())));
@@ -1428,7 +1445,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         if (op.kind == Kind::BoardBackground) { // le fond seul : le cadre enregistré ne change pas la taille
             const int at = active < 0 ? -1 : img::artboardOf(d, active);
             if (at < 0) return false;
-            s->setArtboardBackground(board, at);
+            s->setArtboardBackground(board, op.v[4] != 0 ? -1 : at);
             return true;
         }
         if (active < 0) return false;

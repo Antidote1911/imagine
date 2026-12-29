@@ -558,7 +558,7 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::mixerCommand, this, [this](const QString& id) { commands_[id]->trigger(); });
     connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);
     connect(optionsBar_, &OptionsBar::artboardBackgroundChosen, this, [this] {
-        if (Session* s = idleSession()) s->setArtboardBackground(tools_.artboard.next);
+        if (Session* s = idleSession()) recorder::boardBackground(*s, tools_.artboard.next, true);
     });
     // Outil Plan de travail : la taille va au plan choisi (son coin haut gauche reste), sinon au prochain plan
     connect(optionsBar_, &OptionsBar::artboardSizeChosen, this, [this](int width, int height, const QString& preset) {

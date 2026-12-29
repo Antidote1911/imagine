@@ -964,6 +964,10 @@ void MainWindow::createMenus()
         return s ? s->pathAt(s->activePath()) : nullptr;
     };
     actionsPanel_->stepValues = [this](const img::ActionStep& step) { return actionValues(step); };
+    actionsPanel_->conditionHolds = [this](const std::string& condition) {
+        const Session* s = currentSession();
+        return img::atn::holds(condition, s ? &s->doc() : nullptr, s && s->isModified());
+    };
     actionsPanel_->playHeld = [this] { return removeHolds(); };
     actionsPanel_->stepHeld = [this](const img::ActionStep& step) {
         // Une étape de Photoshop, sans commande de menu, compte comme une commande qui change l'image

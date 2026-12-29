@@ -806,7 +806,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }, false}},
         {QStringLiteral("edit.checkSpelling"), {[this] {
              // Aussi pendant la saisie d'un texte : ce texte seul
-             if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runSpelling(this, c->session(), c);
+             std::optional<bool> all;
+             if (const auto step = actionsPanel_->takeSettings(); !step.empty()) all = step[0] == "x:allLayers=1";
+             else if (const auto quiet = actionsPanel_->takeStepValues(); quiet && !quiet->empty() && quiet->front().starts_with("x:")) return; // sans sa boîte, l'étape ne corrige rien
+             if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runSpelling(this, c->session(), c, all);
          }}},
         {QStringLiteral("edit.findAndReplaceText"), {[this] {
              // Aussi pendant la saisie d'un texte : ce texte seul

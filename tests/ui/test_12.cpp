@@ -8253,6 +8253,7 @@ private slots:
             QVERIFY(step({.kind = Op::Kind::Open, .text = img::atn::joined("/tmp/a.png", "")}));
             for (const int flags : {0, 1}) QVERIFY(step({.kind = Op::Kind::PlaceFile, .v = {double(flags)}, .text = "/tmp/a.png"}) && step({.kind = Op::Kind::PlaceFile, .v = {double(flags)}, .text = "a.png"}));
             for (const int action : {Op::ReplaceContents, Op::RelinkToFile, Op::ExportContents, Op::ConvertToLinked}) QVERIFY(step({.kind = Op::Kind::SmartFile, .v = {double(action)}, .text = "a.png"}));
+            for (const char* path : {"/tmp/a.png", "a.png"}) QVERIFY(step(img::atn::webOp({.path = path})) && step(img::atn::webOp({.path = path, .folder = true})));
             QVERIFY(refused("filter.distort.displace", {"x:map={\"path\":\"/tmp/a.png\"}"}) && refused("filter.distort.displace", {"x:map={\"path\":\"a.png\"}"}));
             img::atn::BatchStep batch;
             batch.input = "/tmp/a", batch.output = "/tmp/b", batch.action = "A", batch.set = "E";

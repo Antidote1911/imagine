@@ -5,6 +5,7 @@
 // l'image). Enregistrer… écrit le fichier, ou les tranches et la page HTML ; Terminé garde les réglages sans écrire.
 #pragma once
 
+#include "core/psd/atn.h"
 #include "core/webexport.h"
 #include "exportpreview.h"
 #include "core/document.h"
@@ -67,6 +68,10 @@ public:
     Encoded encodeImage(QImage image, const img::web::Settings& s) const; // une image donnée (un morceau de tranche)
     // Enregistrer : le fichier, ou les tranches (dans « images ») et la page HTML ; rend faux et remplit error en cas d'échec
     bool saveTo(const QString& path, QString* error = nullptr);
+    void save(const QString& path); // enregistre et ferme ; un refus se dit et la boîte reste
+    // Une étape d'action : ses réglages, sans ceux de la dernière fois, et rien ne remplace un fichier dont le document vient
+    bool play(const img::atn::WebExport& step, QString* error);
+    const std::optional<img::atn::WebExport>& saved() const { return saved_; } // l'étape du dernier enregistrement
     QStringList written() const { return written_; } // fichiers écrits par le dernier enregistrement
 
     // Table des couleurs : couleurs décalées (d'origine, nouvelle), appliquées à la palette générée
@@ -128,6 +133,8 @@ private:
     QStringList written_;
     int slices_ = 0;      // 0 toutes, 1 utilisateur, 2 sélectionnées
     bool html_ = false;   // Enregistrer le HTML et les images
+    bool played_ = false, whole_ = false; // une étape d'action ; l'image entière, malgré les tranches
+    std::optional<img::atn::WebExport> saved_;
 
     QTabBar* tabs_ = nullptr;
     QWidget* paneArea_ = nullptr;

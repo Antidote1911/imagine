@@ -3,11 +3,13 @@
 #include "actionspanel.h"
 #include "blendcombo.h"
 #include "contentawarefilldialog.h"
+#include "core/artboard.h"
 #include "core/base64.h"
 #include "core/document.h"
 #include "core/livegradient.h"
 #include "core/textpath.h"
 #include "layercolors.h"
+#include "toolcolor.h"
 #include "propertylinkdialog.h"
 #include "session.h"
 #include "toolstate.h"
@@ -76,13 +78,34 @@ void drop()
     if (target) target->dropCommand();
 }
 
-void insteadCommand(const char* id, std::vector<std::string> values)
+void insteadCommand(const char* id, std::vector<std::string> values, bool dialog)
 {
     if (!target) return;
     img::ActionStep s = commandStep(id, std::move(values));
     s.hasDialog = true;
+    s.dialog = dialog;
     if (on()) target->addStep(s);
-    else target->replaceCommand(s);
+    else {
+        target->replaceCommand(s);
+        target->keepCommand(); // une boîte fermée par Échap compte aussi
+    }
+}
+
+void boardBackground(Session& s, const img::Artboard& next, bool chosen)
+{
+    const auto state = [&s] { return s.history().stateId(s.history().index()); };
+    const uint64_t before = state();
+    const int active = s.doc().activeOrNone(), at = active < 0 ? -1 : img::artboardOf(s.doc(), active);
+    if (chosen) s.setArtboardBackground(next);
+    else if (at >= 0) s.setArtboardBackground(next, at);
+    if (state() == before || at < 0 || !on()) return;
+    const img::Artboard& now = *s.doc().layer(at).artboard;
+    // Sans couleur personnalisée, Photoshop écrit du blanc
+    const QColor c = now.background == img::Artboard::Background::Custom ? toolColor(now.color) : QColor(Qt::white);
+    const auto level = [](double v) { return std::round(std::clamp(v, 0.0, 1.0) * 255000) / 1000; };
+    Op op{.kind = Kind::BoardBackground, .v = {double(now.background), level(c.redF()), level(c.greenF()), level(c.blueF()), double(chosen && s.selectedArtboards().size() > 1)}};
+    op.text = img::atn::joined(now.preset, QStringLiteral("%1;%2;%3;%4").arg(now.rect.y).arg(now.rect.x).arg(now.rect.bottom()).arg(now.rect.right()).toStdString());
+    add(op);
 }
 
 std::optional<Op> boardCopyOp(const img::Document& doc, uint64_t board, const std::string& name)
@@ -313,6 +336,8 @@ QString label(const Op& op)
     case Kind::BoardFromGroup: return ActionsPanel::tr("Plan de travail d'après un groupe");
     case Kind::BoardBackground: return ActionsPanel::tr("Modifier le plan de travail");
     case Kind::CollapseGroups: return ActionsPanel::tr("Réduire tous les groupes");
+    case Kind::Conditional: return ActionsPanel::tr("Si");
+    case Kind::WebFile: return ActionsPanel::tr("Enregistrer pour le web");
     case Kind::MergeSpot: return ActionsPanel::tr("Fusionner la couche de ton direct");
     case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");
     case Kind::NewPath: return ActionsPanel::tr("Nouveau tracé");
@@ -380,6 +405,47 @@ QString label(const Op& op)
         }
     default: return ActionsPanel::tr("Étape");
     }
+}
+
+static QString conditionName(const std::string& condition)
+{
+    static constexpr std::pair<std::string_view, const char*> names[] = {
+        {"always", QT_TRANSLATE_NOOP("ActionsPanel", "Toujours")},
+        {"never", QT_TRANSLATE_NOOP("ActionsPanel", "Jamais")},
+        {"isOpen", QT_TRANSLATE_NOOP("ActionsPanel", "Un document est ouvert")},
+        {"landscape", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en paysage")},
+        {"square", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est carré")},
+        {"portrait", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en portrait")},
+        {"modeIsRGB", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Couleurs RVB")},
+        {"modeIsCMYK", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Couleurs CMJN")},
+        {"modeIsGrayscale", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Niveaux de gris")},
+        {"modeIsLab", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Couleurs Lab")},
+        {"modeIsBitmap", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Bitmap")},
+        {"modeIsIndexed", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Couleurs indexées")},
+        {"modeIsDuotone", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Bichromie")},
+        {"modeIsMultichannel", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en Multicouche")},
+        {"depth8", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en 8 bits par couche")},
+        {"depth16", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en 16 bits par couche")},
+        {"depth32", QT_TRANSLATE_NOOP("ActionsPanel", "Le document est en 32 bits par couche")},
+        {"unsaved", QT_TRANSLATE_NOOP("ActionsPanel", "Le document a des modifications non enregistrées")},
+        {"hasSelection", QT_TRANSLATE_NOOP("ActionsPanel", "Le document a une sélection")},
+        {"hasLayers", QT_TRANSLATE_NOOP("ActionsPanel", "Le document a des calques")},
+        {"hasAlphaChannels", QT_TRANSLATE_NOOP("ActionsPanel", "Le document a des couches alpha")},
+        {"isBackground", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est l'arrière-plan")},
+        {"isPixelLayer", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est un calque de pixels")},
+        {"isAdjustmentLayer", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est un calque de réglage")},
+        {"isShapeLayer", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est un calque de forme")},
+        {"isTypeLayer", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est un calque de texte")},
+        {"isSmartObject", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est un objet dynamique")},
+        {"isLayerGroup", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est un groupe")},
+        {"isLocked", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est verrouillé")},
+        {"isVisible", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque est visible")},
+        {"hasPixelMask", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque a un masque de fusion")},
+        {"hasVectorMask", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque a un masque vectoriel")},
+        {"hasEffects", QT_TRANSLATE_NOOP("ActionsPanel", "Le calque a des effets")},
+    };
+    const auto at = std::ranges::find(names, condition, &std::pair<std::string_view, const char*>::first);
+    return at == std::end(names) ? QString::fromStdString(condition) : ActionsPanel::tr(at->second);
 }
 
 QStringList details(const Op& op)
@@ -494,6 +560,13 @@ QStringList details(const Op& op)
     case Kind::PerspectiveCrop: if (op.v[0] > 0 && op.v[1] > 0) out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
     case Kind::Open: out << ActionsPanel::tr("Fichier : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
+    case Kind::WebFile: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
+    case Kind::Conditional:
+        if (const auto c = img::atn::conditional(op)) {
+            const auto action = [](const std::string& target) { return target.empty() ? ActionsPanel::tr("Aucune") : QString::fromStdString(img::atn::parted(target).first); };
+            out << conditionName(c->condition) << ActionsPanel::tr("Alors : %1").arg(action(c->then)) << ActionsPanel::tr("Sinon : %1").arg(action(c->otherwise));
+        }
+        break;
     case Kind::ContentFill: out << contentFillDetails(op); break;
     case Kind::PathTransform:
         if (static_cast<int>(op.v[5]) == Op::SavedPath) out << ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(img::atn::parted(img::atn::parted(op.text).first).first));
