@@ -2,6 +2,7 @@
 
 #include "adjustdialogs.h"
 #include "brushsettingspanel.h"
+#include "camerarawdialog.h"
 #include "fieldcalc.h"
 #include "scaledslider.h"
 #include "unitspin.h"
@@ -135,6 +136,46 @@ private slots:
         QTest::mouseDClick(slider, Qt::LeftButton, {}, QPoint(2, slider->height() / 2));
         QTest::mouseRelease(slider, Qt::LeftButton, {}, QPoint(2, slider->height() / 2));
         QCOMPARE(spin->value(), 100);
+    }
+
+    // Un fichier de courbes refusé pour sa taille dit cette taille et la limite (PhotoCraft #19829)
+    void curveFilesNameTheirLimit()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("Gros.pcrv"));
+        QFile big(path);
+        QVERIFY(big.open(QIODevice::WriteOnly) && big.resize((1 << 20) + 5));
+        big.close();
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(20, 20, false);
+        QString told;
+        QTimer answers;
+        connect(&answers, &QTimer::timeout, &w, [&] {
+            QWidget* top = QApplication::activeModalWidget();
+            if (auto* box = qobject_cast<QMessageBox*>(top)) {
+                told = box->text();
+                box->accept();
+            } else if (auto* files = qobject_cast<QFileDialog*>(top)) {
+                files->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(path);
+                QMetaObject::invokeMethod(files, "accept", Qt::QueuedConnection);
+            }
+        });
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            answers.start(20);
+            dialog->findChild<QAction*>(QStringLiteral("curvePresetLoad"))->trigger();
+            answers.stop();
+            QCOMPARE(dialog->findChild<QComboBox*>(QStringLiteral("curvePreset"))->currentIndex(), 0);
+        });
+        w.command(QStringLiteral("image.adjustments.curves"))->trigger();
+        QVERIFY2(told.contains(QLocale().toString((1 << 20) + 5)) && told.contains(QLocale().toString(1 << 20)), qPrintable(told));
+        QString why;
+        QVERIFY(!loadCameraRawXmp(QByteArray(4 * 1024 * 1024 + 1, ' '), {}, nullptr, &why));
+        QVERIFY2(why.contains(QStringLiteral("4 Mio")), qPrintable(why));
     }
 };
 

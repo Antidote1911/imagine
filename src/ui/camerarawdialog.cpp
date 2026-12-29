@@ -759,7 +759,7 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
         if (error) *error = why;
         return std::nullopt;
     };
-    if (bytes.size() > 4 * 1024 * 1024) return fail(QObject::tr("Le fichier de paramètres est trop gros"));
+    if (bytes.size() > 4 * 1024 * 1024) return fail(QObject::tr("Le fichier de paramètres est trop gros : 4 Mio au plus"));
     // Les réglages crs: par nom : texte, ou éléments d'un rdf:Seq
     std::map<QString, std::variant<QString, QStringList, std::monostate>> entries;
     QXmlStreamReader xml(bytes);

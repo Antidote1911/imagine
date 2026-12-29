@@ -25507,8 +25507,12 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Each curve must have 2 to 19 distinct points or 256 pencil levels.</translation>
     </message>
     <message>
-        <source>Ce fichier de courbes PhotoCraft est invalide ou trop volumineux.</source>
-        <translation>This PhotoCraft curves file is invalid or too large.</translation>
+        <source>Ce fichier de courbes PhotoCraft est invalide.</source>
+        <translation>This PhotoCraft curves file is invalid.</translation>
+    </message>
+    <message>
+        <source>Ce fichier de courbes est trop gros : %1 octets, pour %2 octets au plus.</source>
+        <translation>This curves file is too large: %1 bytes; the limit is %2 bytes.</translation>
     </message>
     <message>
         <source>Les courbes du fichier ne correspondent pas aux couches disponibles.</source>
@@ -28842,8 +28846,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>The droplet has no destination folder.</translation>
     </message>
     <message>
-        <source>Le fichier de paramètres est trop gros</source>
-        <translation>The settings file is too large</translation>
+        <source>Le fichier de paramètres est trop gros : 4 Mio au plus</source>
+        <translation>The settings file is too large: the limit is 4 MiB</translation>
     </message>
     <message>
         <source>Ce n&apos;est pas un fichier de paramètres Camera Raw (imbrication trop profonde)</source>
