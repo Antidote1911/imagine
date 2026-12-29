@@ -63,6 +63,7 @@ struct ProcessorSource {
 // La qualité JPEG de Photoshop (0 à 12) en qualité d'encodeur (1 à 100)
 int jpegQuality(int photoshopQuality);
 // Les fichiers d'image d'un dossier (et de ses sous-dossiers), triés par nom
+bool processorReadable(const QString& path); // une image, d'après son nom
 QStringList processorFolderFiles(const QString& dir, bool subfolders);
 QStringList processorInputFiles(const ImageProcessorSettings& settings);
 struct ProcessorReport {

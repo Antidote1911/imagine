@@ -810,7 +810,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         for (const QString& path : st.files) {
             if (QFileInfo(path).isDir())
                 for (const QString& f : processorFolderFiles(path, st.subfolders)) items.push_back({f, nullptr});
-            else items.push_back({path, nullptr});
+            else if (processorReadable(path)) items.push_back({path, nullptr}); // un fichier qui n'est pas une image est passé (PhotoCraft #13717)
         }
     } else if (st.source == BatchSettings::Source::OpenFiles) {
         QSet<Session*> seen;

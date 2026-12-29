@@ -135,11 +135,20 @@ int jpegQuality(int q)
     return int(std::lround(std::clamp(q, 0, 12) / 12.0 * 99.0 + 1.0));
 }
 
-QStringList processorFolderFiles(const QString& dir, bool subfolders)
+static QStringList readablePatterns()
 {
     QStringList patterns{QStringLiteral("*.imagine")};
     patterns << psdfiles::patterns() << affinityfile::patterns();
+    for (const char* f : {"ora", "kra", "krz", "xcf", "xcf.gz", "xcfgz", "pdn"}) patterns << QStringLiteral("*.") + QLatin1String(f);
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
+    return patterns;
+}
+
+bool processorReadable(const QString& path) { return QDir::match(readablePatterns(), QFileInfo(path).fileName()); }
+
+QStringList processorFolderFiles(const QString& dir, bool subfolders)
+{
+    const QStringList patterns = readablePatterns();
     QStringList out;
     QDirIterator it(dir, patterns, QDir::Files, subfolders ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags);
     while (it.hasNext()) out << it.next();
