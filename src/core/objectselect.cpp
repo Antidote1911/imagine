@@ -716,6 +716,19 @@ bool mostlyOneColour(const std::vector<Rgb>& lab, const std::vector<bool>& grown
     return same * 10 >= n * 9;
 }
 
+// sRGB (0 à 1) vers CIELAB (D65), L de 0 à 100, comme slic.rs de PhotoCraft
+Rgb rgbToLab65(const Rgb& c)
+{
+    const auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    const float r = lin(c[0]), g = lin(c[1]), b = lin(c[2]);
+    const float x = (0.4124564f * r + 0.3575761f * g + 0.1804375f * b) / 0.95047f;
+    const float y = 0.2126729f * r + 0.7151522f * g + 0.072175f * b;
+    const float z = (0.0193339f * r + 0.119192f * g + 0.9503041f * b) / 1.08883f;
+    const auto f = [](float t) { return t > 0.008856f ? std::cbrt(t) : 7.787f * t + 16.f / 116.f; };
+    const float fx = f(x), fy = f(y), fz = f(z);
+    return {116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)};
+}
+
 // fine : croissance sur la copie non lissée, avec un pas de bord plus petit, pour un objet uni à peine contrasté
 // (« Choisir un objet ») ; canvas est alors une fenêtre de document
 std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect document, Rect canvas, int px, int py, int step, bool fine, const Work& im)
@@ -725,10 +738,7 @@ std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect document, 
     std::vector<bool> opaque(im.px.size());
     for (size_t i = 0; i < opaque.size(); ++i) opaque[i] = im.alpha[i] >= 0.5f;
     std::vector<Rgb> lab = fine ? im.px : box3(box3(im.px, w, h), w, h);
-    for (Rgb& c : lab) {
-        const float rgb[3] = {c[0], c[1], c[2]};
-        c = srgbToLab(rgb);
-    }
+    for (Rgb& c : lab) c = rgbToLab65(c); // le blanc de PhotoCraft : les écarts entre couleurs vives en dépendent
     const int sx = std::min(w - 1, (px - canvas.x) / step), sy = std::min(h - 1, (py - canvas.y) / step);
     const size_t s0 = static_cast<size_t>(sy) * w + sx;
     if (!opaque[s0]) return std::nullopt;
@@ -857,19 +867,6 @@ std::optional<QuickRegion> objectAreaAt(const Plane& layer, const DocumentColor&
 }
 
 namespace {
-
-// sRGB (0 à 1) vers CIELAB (D65), L de 0 à 100, comme slic.rs de PhotoCraft
-Rgb rgbToLab65(const Rgb& c)
-{
-    const auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-    const float r = lin(c[0]), g = lin(c[1]), b = lin(c[2]);
-    const float x = (0.4124564f * r + 0.3575761f * g + 0.1804375f * b) / 0.95047f;
-    const float y = 0.2126729f * r + 0.7151522f * g + 0.072175f * b;
-    const float z = (0.0193339f * r + 0.119192f * g + 0.9503041f * b) / 1.08883f;
-    const auto f = [](float t) { return t > 0.008856f ? std::cbrt(t) : 7.787f * t + 16.f / 116.f; };
-    const float fx = f(x), fy = f(y), fz = f(z);
-    return {116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)};
-}
 
 // Superpixels SLIC (Achanta et al., PAMI 2012) : k-moyennes en Lab + xy dans une fenêtre 2S × 2S
 std::vector<uint32_t> slic(const std::vector<Rgb>& lab, int w, int h, int target, float compactness, int iters, int& count)

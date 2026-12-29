@@ -6466,6 +6466,25 @@ static void testHdrMerge()
     CHECK(hdr::shift(one, 2, 1, 1, 0)[1][0] == 0 && hdr::shift(one, 2, 1, 1, 0)[0][0] == 0);
 }
 
+// Un clic sur un carré vert à peine distinct de son fond : le bord ne se voit que dans le Lab de PhotoCraft (blanc D65)
+static void testObjectClickWhitePoint()
+{
+    const int w = 240, h = 180;
+    const Rect square{80, 60, 80, 60};
+    const QuickSampler sampler([&](Rect r, std::vector<std::array<float, 4>>& out) {
+        out.resize(static_cast<size_t>(r.w) * r.h);
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x)
+                out[static_cast<size_t>(y) * r.w + x] = square.contains(x + r.x, y + r.y) ? std::array<float, 4>{19 / 255.f, 162 / 255.f, 7 / 255.f, 1}
+                                                                                          : std::array<float, 4>{94 / 255.f, 160 / 255.f, 73 / 255.f, 1};
+    });
+    const auto found = img::objectAt(sampler, w, h, 120, 90);
+    CHECK(found.has_value());
+    if (!found) return;
+    const Rect b = found->bounds;
+    CHECK(std::abs(b.x - square.x) <= 3 && std::abs(b.y - square.y) <= 3 && std::abs(b.right() - square.right()) <= 3 && std::abs(b.bottom() - square.bottom()) <= 3);
+}
+
 static void testSelectSky()
 {
     // Les cas de PhotoCraft : ciel bleu en dégradé au-dessus d'un sol texturé, avec un arbre rond sur un tronc
@@ -59045,6 +59064,7 @@ static void testEllipseEdge()
     X(testLiquify) \
     X(testFocusArea) \
     X(testSelectSky) \
+    X(testObjectClickWhitePoint) \
     X(testExif) \
     X(testLensDistortionStrength) X(testDodgeProtectTones) \
     X(testWrapMove) \
