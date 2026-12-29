@@ -24,7 +24,7 @@ std::optional<QString> askPathName(QWidget* parent, const QString& title, const 
 
 // Nom d'une forme personnalisée : gardé tel quel, espaces compris, coupé à 240 caractères ; vide, il est refusé et la
 // boîte reste ouverte
-std::optional<QString> askShapeName(QWidget* parent, const QString& name);
+std::optional<QString> askShapeName(QWidget* parent, const QString& name, const img::Path& path = {}); // path : montré en vignette
 
 // « Définir une sélection » : Rendu (contour progressif, lissage), Opération
 struct PathSelectionChoice {

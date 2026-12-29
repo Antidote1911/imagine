@@ -1151,7 +1151,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (refusal == img::ShapeRefusal::Empty)
                  QMessageBox::warning(this, tr("Imagine"), tr("Impossible de définir la forme personnalisée : le tracé est vide."));
              if (refusal != img::ShapeRefusal::None) return;
-             const auto name = askShapeName(this, ShapeLibrary::instance().nextName());
+             const auto name = askShapeName(this, ShapeLibrary::instance().nextName(), path);
              if (name) ShapeLibrary::instance().add({name->toStdString(), path});
          }}},
         {QStringLiteral("image.imageRotation.180"), {[this] { if (Session* s = sessionToTurn()) s->turn(img::Turn::Rotate180); }}},
