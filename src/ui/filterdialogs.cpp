@@ -370,6 +370,7 @@ void resetsToOpening(AdjustDialog& dlg)
 // pour le bouton à cocher. more remet ce qui n'est pas un champ
 void resetsToFactory(AdjustDialog& dlg, std::vector<std::pair<QWidget*, double>> factory, std::function<void()> more = {})
 {
+    for (const auto& [w, v] : factory) setHomeValue(w, v); // le double-clic d'un curseur aussi (PhotoCraft #3099)
     dlg.setReset([factory = std::move(factory), more = std::move(more)] {
         for (const auto& [w, v] : factory) {
             if (auto* number = qobject_cast<QDoubleSpinBox*>(w)) number->setValue(v);
@@ -1249,6 +1250,7 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
         slider->setProperty("actionSkip", true); // il double son champ : une action enregistrée garde ses rangs
         slider->setRange(f->minimum(), f->maximum());
         slider->setValue(f->value());
+        slider->bringsHome(f);
         QObject::connect(slider, &QSlider::valueChanged, f, [f](int v) {
             f->setValue(v);
             if (f->edited) f->edited();
@@ -3731,6 +3733,7 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
             const int decimals = integer ? 0 : (p.max - p.min <= 10 ? 2 : 1);
             QDoubleSpinBox* f = dlg.addSlider(label(p.name), p.min, p.max, v ? v->toNumber() : p.def, decimals);
             f->setObjectName(QStringLiteral("plugin_") + QString::fromStdString(p.name));
+            setHomeValue(f, p.def);
             if (p.pixels) f->setSuffix(QStringLiteral(" ") + QObject::tr("pixels"));
             readers.push_back([f, name = p.name, integer](img::json::Value& out) { out.set(name, integer ? std::round(f->value()) : f->value()); });
             writers.push_back([f](const auto& value) { f->setValue(value.toNumber()); });

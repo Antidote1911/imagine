@@ -179,6 +179,19 @@ void ScaledSlider::mousePressEvent(QMouseEvent* e)
     if (!onHandle) setSliderPosition(valueAt(x));
 }
 
+void setHomeValue(QWidget* field, double value) { field->setProperty("homeValue", value); }
+
+void ScaledSlider::mouseDoubleClickEvent(QMouseEvent* e)
+{
+    const QVariant home = field_ ? field_->property("homeValue") : QVariant();
+    if (!home.isValid() || e->button() != Qt::LeftButton) return mousePressEvent(e);
+    e->accept();
+    grab_ = 0;
+    setSliderDown(true); // le bouton relâché finit le geste, comme après un glissement
+    const double low = field_->property("minimum").toDouble(), span = field_->property("maximum").toDouble() - low;
+    setValue(minimum() + static_cast<int>(std::lround((home.toDouble() - low) * (maximum() - minimum()) / std::max(span, 1e-9))));
+}
+
 void ScaledSlider::mouseMoveEvent(QMouseEvent* e)
 {
     if (!isSliderDown()) return e->ignore();

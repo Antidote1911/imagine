@@ -2,6 +2,7 @@
 // sa place le long de la piste change. Un clic sur la piste y amène la valeur.
 #pragma once
 
+#include <QPointer>
 #include <QSlider>
 
 enum class TrackScale {
@@ -36,6 +37,9 @@ class QSpinBox;
 enum class SliderEscape { Closes, Start, LastStep };
 void addSliderArrow(QSpinBox* field, SliderEscape escape = SliderEscape::Closes, bool pageKeys = true);
 
+// La valeur d'origine d'un champ, celle d'un réglage neuf
+void setHomeValue(QWidget* field, double value);
+
 class ScaledSlider : public QSlider {
     Q_OBJECT
 public:
@@ -44,6 +48,8 @@ public:
     // Aucune valeur à montrer : la piste seule, sans bouton
     void setBlank(bool blank);
     bool blank() const { return blank_; }
+    // Un double-clic remet le champ qui va avec lui à sa valeur d'origine, si setHomeValue la lui a donnée (PhotoCraft #3099)
+    void bringsHome(QWidget* field) { field_ = field; }
 
 protected:
     void initStyleOption(QStyleOptionSlider* option) const override;
@@ -51,10 +57,12 @@ protected:
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;
 
 private:
     int valueAt(int x) const;
     TrackScale scale_;
     bool blank_ = false;
+    QPointer<QWidget> field_;
     int grab_ = 0; // écart entre le pointeur et le centre du bouton
 };

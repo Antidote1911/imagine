@@ -2321,6 +2321,8 @@ void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QStr
         spin->setDecimals(r.decimals);
         spin->setSuffix(r.suffix);
         spin->setValue(r.value);
+        setHomeValue(spin, k == 0 ? 100 : 0);
+        slider->bringsHome(spin);
         spin->setKeyboardTracking(false);
         spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
         spin->setFixedWidth(72);

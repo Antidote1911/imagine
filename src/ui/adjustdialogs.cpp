@@ -669,6 +669,7 @@ QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double
         slider->setToolTip(range);
         slider->setAccessibleDescription(range);
     }
+    slider->bringsHome(field);
     slider->setRange(static_cast<int>(std::lround(min * scale)), static_cast<int>(std::lround(max * scale)));
     slider->setValue(static_cast<int>(std::lround(value * scale)));
     connect(slider, &QSlider::valueChanged, field, [field, scale](int v) { field->setValue(v / scale); });
@@ -1463,6 +1464,7 @@ bool runBrightnessContrast(QWidget* parent, Session* session)
     legacy->setChecked(init.legacy); // comme les autres réglages, elle ne garde rien d'une ouverture à l'autre (PhotoCraft adjust_dialog.rs)
     QDoubleSpinBox* brightness = dlg.addSlider(QObject::tr("Luminosité :"), -150, 150, init.brightness);
     QDoubleSpinBox* contrast = dlg.addSlider(QObject::tr("Contraste :"), -100, 100, init.contrast);
+    for (QDoubleSpinBox* f : {brightness, contrast}) setHomeValue(f, 0);
     dlg.addRow(legacy);
     auto* autoButton = new QPushButton(QObject::tr("Auto"));
     autoButton->setEnabled(false); // pas encore fait
@@ -1495,6 +1497,7 @@ bool runPosterize(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     // Champ et curseur, comme dans la boîte Exposition (PhotoCraft #25894)
     QDoubleSpinBox* levels = dlg.addSlider(QObject::tr("Niveaux :"), 2, 255, dlg.start(Adjustment::Kind::Posterize).levels);
+    setHomeValue(levels, Adjustment{}.levels);
     dlg.setReset([=] {
         levels->setValue(Adjustment{}.levels);
     });
@@ -1509,6 +1512,7 @@ bool runThreshold(QWidget* parent, Session* session)
     auto* histogram = new HistogramView(dlg.editingLayer() ? belowLuminosity(session, dlg.editedLayer()) : luminosityHistogram(session));
     dlg.addRow(histogram);
     QDoubleSpinBox* level = dlg.addSlider(QObject::tr("Seuil :"), 1, 255, dlg.start(Adjustment::Kind::Threshold).threshold);
+    setHomeValue(level, Adjustment{}.threshold);
     histogram->setMarker(static_cast<int>(level->value()));
     QObject::connect(level, &QDoubleSpinBox::valueChanged, histogram, [histogram](double v) { histogram->setMarker(static_cast<int>(v)); });
     dlg.setReset([=] {
@@ -1533,6 +1537,8 @@ bool runExposure(QWidget* parent, Session* session)
     exposure->setSingleStep(.01);
     offset->setSingleStep(.0001);
     gamma->setSingleStep(.01);
+    for (QDoubleSpinBox* f : {exposure, offset}) setHomeValue(f, 0);
+    setHomeValue(gamma, 1);
     const Shared<bool> loading(false);
     const auto current = [state] { return *state; };
     auto* recorded = new QLineEdit(&dlg);
@@ -1712,6 +1718,7 @@ bool runHueSaturation(QWidget* parent, Session* session)
     auto* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, 0);
     auto* satSlider = qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget());
     auto* lightness = dlg.addSlider(QObject::tr("Luminosité :"), -100, 100, 0);
+    setHomeValue(lightness, 0);
     auto* bars = new HueBars(state);
     dlg.addRow(bars);
     auto* bounds = new QLabel;
@@ -1769,6 +1776,8 @@ bool runHueSaturation(QWidget* parent, Session* session)
         saturation->setRange(state->colorize ? 0 : -100, 100);
         hueSlider->setRange(int(hue->minimum()), int(hue->maximum()));
         satSlider->setRange(int(saturation->minimum()), int(saturation->maximum()));
+        setHomeValue(hue, 0);
+        setHomeValue(saturation, state->colorize ? 25 : 0);
         hue->setValue(r ? state->ranges[r - 1].hue : state->hue);
         saturation->setValue(r ? state->ranges[r - 1].saturation : state->saturation);
         lightness->setValue(r ? state->ranges[r - 1].lightness : state->lightness);
@@ -2516,6 +2525,7 @@ bool runLight(QWidget* parent, Session* session)
     auto* shadows = dlg.addSlider(QObject::tr("Ombres"), -100, 100, init.shadows, 0, Readout::Signed);
     auto* whites = dlg.addSlider(QObject::tr("Blancs"), -100, 100, init.whites, 0, Readout::Signed);
     auto* blacks = dlg.addSlider(QObject::tr("Noirs"), -100, 100, init.blacks, 0, Readout::Signed);
+    for (QDoubleSpinBox* f : {exposure, contrast, highlights, shadows, whites, blacks}) setHomeValue(f, 0);
     dlg.setReset([=] {
         for (auto* field : {exposure, contrast, highlights, shadows, whites, blacks}) field->setValue(0);
     });
@@ -2540,6 +2550,7 @@ bool runClarityDehaze(QWidget* parent, Session* session)
     const auto init = dlg.start(Adjustment::Kind::ClarityDehaze);
     auto* clarity = dlg.addSlider(QObject::tr("Clarté", "contraste local"), -100, 100, init.clarity, 0, Readout::Signed);
     auto* dehaze = dlg.addSlider(QObject::tr("Correction du voile"), -100, 100, init.dehaze, 0, Readout::Signed);
+    for (QDoubleSpinBox* f : {clarity, dehaze}) setHomeValue(f, 0);
     clarity->setObjectName("adjustClarity");
     dehaze->setObjectName("adjustDehaze");
     dlg.setReset([=] { clarity->setValue(0); dehaze->setValue(0); });
@@ -2563,6 +2574,9 @@ bool runGrain(QWidget* parent, Session* session)
     const int rows = dlg.rowCount();
     auto* size = dlg.addSlider(QObject::tr("Taille du grain"), 0, 100, init.grainSize);
     auto* roughness = dlg.addSlider(QObject::tr("Rugosité du grain"), 0, 100, init.grainRoughness);
+    setHomeValue(amount, Adjustment{}.grainAmount);
+    setHomeValue(size, Adjustment{}.grainSize);
+    setHomeValue(roughness, Adjustment{}.grainRoughness);
     amount->setObjectName("adjustGrainAmount");
     size->setObjectName("adjustGrainSize");
     roughness->setObjectName("adjustGrainRoughness");
@@ -2592,11 +2606,13 @@ bool runVibrance(QWidget* parent, Session* session)
     if (dlg.embedded()) {
         temperature = dlg.addSlider(QObject::tr("Température"), -100, 100, init.temperature, 0, format);
         tint = dlg.addSlider(QObject::tr("Teinte", "balance des blancs"), -100, 100, init.tint, 0, format);
+        for (QDoubleSpinBox* f : {temperature, tint}) setHomeValue(f, 0);
         temperature->setObjectName("adjustTemperature");
         tint->setObjectName("adjustTint");
     }
     QDoubleSpinBox* vibrance = dlg.addSlider(QObject::tr("Vibrance :"), -100, 100, init.vibrance, 0, format);
     QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, init.vibranceSaturation, 0, format);
+    for (QDoubleSpinBox* f : {vibrance, saturation}) setHomeValue(f, 0);
     QCheckBox* legacy = nullptr;
     if (dlg.embedded()) {
         auto* row = new QWidget;
@@ -2744,6 +2760,7 @@ bool runBlackWhite(QWidget* parent, Session* session)
     std::array<QDoubleSpinBox*, 6> weights{};
     for (int i = 0; i < 6; ++i) {
         weights[i] = dlg.addSlider(names[i], -200, 300, state->bwWeights[i]);
+        setHomeValue(weights[i], Adjustment{}.bwWeights[size_t(i)]);
         weights[i]->setSuffix(QStringLiteral(" %"));
     }
     auto* tint = new QCheckBox(QObject::tr("Teinte"));
@@ -2785,6 +2802,10 @@ bool runBlackWhite(QWidget* parent, Session* session)
     hue = dlg.addSlider(QObject::tr("Teinte :"), 0, 359, std::max(0, tintStart.toHsv().hsvHue()));
     hue->setSuffix(QStringLiteral(" °"));
     sat = dlg.addSlider(QObject::tr("Saturation :"), 0, 100, std::lround(tintStart.toHsv().hsvSaturationF() * 100));
+    const auto neutral = Adjustment{}.tintColor;
+    const QColor usual = QColor::fromRgbF(neutral[0], neutral[1], neutral[2]).toHsv();
+    setHomeValue(hue, std::max(0, usual.hsvHue()));
+    setHomeValue(sat, std::lround(usual.hsvSaturationF() * 100));
     sat->setSuffix(QStringLiteral(" %"));
     const auto fromSliders = [=] {
         if (syncing) return;
@@ -2930,6 +2951,7 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     g->addWidget(swatch, 1, 1, Qt::AlignLeft);
     dlg.addRow(group);
     QDoubleSpinBox* density = dlg.addSlider(QObject::tr("Densité :"), 0, 100, std::lround(init.density * 100));
+    setHomeValue(density, std::lround(Adjustment{}.density * 100));
     density->setSuffix(QStringLiteral(" %"));
     auto* preserve = new QCheckBox(QObject::tr("Conserver la luminosité"));
     // D'une ouverture à l'autre, la boîte ne garde que cette case (PhotoCraft #9970)
@@ -3266,6 +3288,7 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     std::array<QDoubleSpinBox*, 4> fields{};
     for (int i = 0; i < 4; ++i) {
         fields[i] = dlg.addSlider(inks[i], -100, 100, 0);
+        setHomeValue(fields[i], 0);
         fields[i]->setSuffix(QStringLiteral(" %"));
     }
     QObject::connect(colors, &QComboBox::currentIndexChanged, &dlg, [=](int c) {
@@ -3465,6 +3488,8 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
         bar->setRange(static_cast<int>(std::lround(min * scale)), static_cast<int>(std::lround(max * scale)));
         bar->setValue(static_cast<int>(std::lround(value * scale)));
         bar->setMinimumWidth(220);
+        bar->bringsHome(field);
+        setHomeValue(field, value);
         QObject::connect(bar, &QSlider::valueChanged, field, [field, scale](int v) { field->setValue(v / scale); });
         QObject::connect(field, &QDoubleSpinBox::valueChanged, bar, [bar, scale](double v) {
             const QSignalBlocker block(bar);
@@ -4062,6 +4087,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     const int openingFuzz = std::clamp(remembered(QStringLiteral("replaceFuzziness"), 40).toInt(), 0, 200);
     localized->setChecked(remembered(QStringLiteral("replaceLocalized"), false).toBool());
     fuzz = dlg.addSlider(QObject::tr("Tolérance :"), 0, 200, openingFuzz);
+    setHomeValue(fuzz, 40);
     // Un prélèvement : outil choisi, Maj ajoute, Alt soustrait ; at : pixel du document (absent : pas de position)
     const auto pick = [&](QColor c, std::optional<QPointF> at, Qt::KeyboardModifiers mods) {
         const int tool = keys.toolFor(mods);
@@ -4142,6 +4168,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, c
     hue = dlg.addSlider(QObject::tr("Teinte :"), -180, 180, 0);
     sat = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, 0);
     light = dlg.addSlider(QObject::tr("Luminosité :"), -100, 100, 0);
+    for (QDoubleSpinBox* f : {hue, sat, light}) setHomeValue(f, 0);
     // Résultat : la couleur choisie après le déplacement ; le sélecteur règle les trois curseurs (Photoshop)
     result = new ColorSwatch(initial, [&] {
         const auto toF = [](const QColor& c) { return std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; };
@@ -4321,6 +4348,8 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     QDoubleSpinBox* luminance = dlg.addSlider(QObject::tr("Luminance :"), 1, 200, 100);
     QDoubleSpinBox* intensity = dlg.addSlider(QObject::tr("Intensité des couleurs :"), 1, 200, 100);
     QDoubleSpinBox* fade = dlg.addSlider(QObject::tr("Fondu :"), 0, 100, 0);
+    for (QDoubleSpinBox* f : {luminance, intensity}) setHomeValue(f, 100);
+    setHomeValue(fade, 0);
     for (QDoubleSpinBox* field : {luminance, intensity, fade}) field->setProperty("rangeAlert", QObject::tr("Correspondance de la couleur")); // PhotoCraft #25778
     auto* neutralize = new QCheckBox(QObject::tr("Neutraliser"));
     neutralize->setObjectName(QStringLiteral("neutralize"));
@@ -4575,6 +4604,10 @@ bool runHdrToning(QWidget* parent, Session* session)
     QDoubleSpinBox* highlight = dlg.addSlider(QObject::tr("Ton clair :"), -100, 100, defaults.highlight);
     QDoubleSpinBox* vibrance = dlg.addSlider(QObject::tr("Vibrance :"), -100, 100, defaults.vibrance);
     QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, defaults.saturation);
+    for (const auto& [f, v] : {std::pair(radius, defaults.radius), std::pair(strength, defaults.strength), std::pair(gamma, defaults.gamma), std::pair(exposure, defaults.exposure),
+                               std::pair(detail, defaults.detail), std::pair(shadow, defaults.shadow), std::pair(highlight, defaults.highlight), std::pair(vibrance, defaults.vibrance),
+                               std::pair(saturation, defaults.saturation)})
+        setHomeValue(f, double(v));
     for (QDoubleSpinBox* f : {shadow, highlight, vibrance, saturation}) f->setSuffix(QStringLiteral(" %"));
     // Courbe de tonalité et histogramme
     auto* curveBox = new QGroupBox(QObject::tr("Courbe de tonalité et histogramme"));
