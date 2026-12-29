@@ -2626,6 +2626,7 @@ bool runColorBalance(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Balance des couleurs"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::ColorBalance));
+    if (dlg.ordinary() && !dlg.atLastSettings()) state->preserveLuminosity = colorBalanceKeepsLuminosity.value_or(true);
     const Shared<int> tone(1); // tons moyens
     const Shared<bool> loading(false);
     // Groupe « Balance des couleurs » : Niveaux (trois champs), puis les trois curseurs entre couleurs opposées
@@ -2689,6 +2690,7 @@ bool runColorBalance(QWidget* parent, Session* session)
     radios->setColumnStretch(columns, 1);
     tl->addLayout(radios);
     auto* preserve = new QCheckBox(QObject::tr("Conserver la luminosité"));
+    preserve->setObjectName(QStringLiteral("colorBalanceLuminosity"));
     preserve->setChecked(state->preserveLuminosity);
     tl->addWidget(preserve);
     showTone(1);
@@ -2706,6 +2708,7 @@ bool runColorBalance(QWidget* parent, Session* session)
         state->preserveLuminosity = on;
         dlg.changed();
     });
+    if (dlg.embedded()) QObject::connect(preserve, &QCheckBox::clicked, &dlg, [](bool on) { colorBalanceKeepsLuminosity = on; });
     dlg.addRow(tones);
     dlg.setAdjustment([state] { return *state; });
     // L'état d'Aperçu est une préférence de cette boîte (PhotoCraft)
@@ -2713,6 +2716,7 @@ bool runColorBalance(QWidget* parent, Session* session)
     if (dlg.ordinary()) dlg.previewBox()->setChecked(QSettings().value(previewKey, true).toBool());
     const bool ok = dlg.run(QObject::tr("Balance des couleurs"));
     if (dlg.ordinary()) QSettings().setValue(previewKey, dlg.previewBox()->isChecked());
+    if (ok) colorBalanceKeepsLuminosity = state->preserveLuminosity;
     return ok;
 }
 

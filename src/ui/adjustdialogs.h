@@ -311,6 +311,9 @@ bool runColorLookup(QWidget* parent, Session* session);
 bool runHdrToning(QWidget* parent, Session* session);
 // « Conserver la luminosité » choisi sur un calque Filtre photo : les suivants de la session le reprennent (PhotoCraft #25847)
 inline std::optional<bool> photoFilterKeepsLuminosity;
+// Celui de Balance des couleurs : coché dans Propriétés ou confirmé par OK, il sert à la boîte et aux calques suivants de la
+// session ; une boîte annulée ne le change pas (PhotoCraft, color_balance_preserve_luminosity)
+inline std::optional<bool> colorBalanceKeepsLuminosity;
 // sampled reçoit la couleur prise par la pipette simple
 bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial, const std::function<void(QColor)>& sampled = {});
 bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pair<QString, Session*>>& documents);

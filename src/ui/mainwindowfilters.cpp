@@ -1060,6 +1060,7 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
         if (mode == img::ColorMode::Lab) adj.toneSpace = img::Adjustment::ToneSpace::Lab;
     }
     if (kind == img::Adjustment::Kind::PhotoFilter) adj.preserveLuminosity = photoFilterKeepsLuminosity.value_or(adj.preserveLuminosity);
+    if (kind == img::Adjustment::Kind::ColorBalance) adj.preserveLuminosity = colorBalanceKeepsLuminosity.value_or(adj.preserveLuminosity);
     // En RVB 8 bits, du premier plan vers l'arrière-plan avec le lissage de Photoshop ; ailleurs, du noir au blanc
     if (kind == img::Adjustment::Kind::GradientMap && s->doc().color.format == img::PixelFormat{} && !s->grayTarget())
         img::setGradientMapColors(adj, rgbFloats(tools_.pairColors(ToolState::ColorPair::Pixels)[0]), rgbFloats(tools_.pairColors(ToolState::ColorPair::Pixels)[1]));
