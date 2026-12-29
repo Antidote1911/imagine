@@ -1,6 +1,7 @@
 // Panneau Compositions de calques, comme celui de Photoshop (règles de PhotoCraft, core/layercomps.h) : en tête
 // « Dernier état du document », puis les compositions ; la case de gauche applique, un double clic ouvre les
-// options ; en bas Mettre à jour la visibilité, la position, l'apparence, Appliquer la précédente, la suivante,
+// options ; à droite, trois marques disent ce qu'elle applique et se changent d'un clic, ou d'un glisser sur plusieurs
+// lignes ; en bas Mettre à jour la visibilité, la position, l'apparence, Appliquer la précédente, la suivante,
 // Mettre à jour la composition, Créer une composition, Supprimer. Le menu contextuel reprend le menu du panneau.
 #pragma once
 
@@ -35,6 +36,7 @@ public:
     void duplicateSelected();
     void editOptions(uint32_t id);  // ouvre « Options de composition de calques »
     void rename(uint32_t id, const QString& name);
+    void setOption(uint32_t id, int option, bool on); // 0 visibilité, 1 position, 2 apparence
     void clearWarning(uint32_t id); // 0 : tous les avertissements
 
     // La boîte des options (nouvelle composition ou options) ; faux si annulée

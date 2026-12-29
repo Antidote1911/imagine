@@ -227,7 +227,7 @@ private slots:
             dlg->reject();
         });
         const QRect r = list->visualItemRect(list->item(2));
-        QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, {r.right() - 6, r.center().y()});
+        QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, {r.right() - 80, r.center().y()});
         QVERIFY(asked);
     }
 

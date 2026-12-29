@@ -3,15 +3,22 @@
 #include "core/document.h"
 #include "core/layercomps.h"
 #include "actionrecorder.h"
+#include "escapewatch.h"
 #include "icons.h"
 #include "session.h"
 
 #include <QCheckBox>
 #include <algorithm>
 #include <functional>
+#include <memory>
+#include <ranges>
+#include <vector>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QHelpEvent>
+#include <QPainter>
+#include <QToolTip>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLineEdit>
@@ -33,17 +40,87 @@
 namespace {
 
 constexpr int kIdRole = Qt::UserRole + 1;
+constexpr int kOptionsRole = Qt::UserRole + 2; // un bit par marque : visibilité, position, apparence
 constexpr int kApplyZone = 26; // la case de gauche, qui applique la composition
+constexpr int kOptions = 3, kOptionWidth = 20;
+
+QRect optionBox(const QRect& row, int k) { return {row.right() - 2 - (kOptions - k) * kOptionWidth, row.top(), kOptionWidth, row.height()}; }
+int optionAt(const QRect& row, QPoint pos)
+{
+    for (int k = 0; k < kOptions; ++k)
+        if (optionBox(row, k).contains(pos)) return k;
+    return -1;
+}
 
 // La case de gauche d'une ligne applique la composition, comme dans Photoshop
 class CompList : public QListWidget {
 public:
     std::function<void(uint32_t)> applyClicked;
     std::function<void(uint32_t)> optionsAsked;
+    std::function<void(uint32_t, int, bool)> optionChanged;
+    std::function<void(bool)> sweeping; // début, puis fin d'un glisser sur les marques
 
 protected:
+    // Clic sur une marque, puis glisser : chaque composition passée prend l'état donné à la première, en un seul état
+    // d'historique ; Échap rend les états d'avant (PhotoCraft LayerCompsEvent::SetOption)
+    bool pressOption(QMouseEvent* e)
+    {
+        const QModelIndex at = indexAt(e->position().toPoint());
+        const int k = e->button() == Qt::LeftButton && at.data(kIdRole).toUInt() ? optionAt(visualRect(at), e->position().toPoint()) : -1;
+        dropped_ = false;
+        if (k < 0 || !optionChanged) return false;
+        option_ = k;
+        on_ = !(at.data(kOptionsRole).toInt() >> k & 1);
+        row_ = at.row();
+        passed_.clear();
+        sweeping(true);
+        escape_ = std::make_unique<EscapeWatch>([this] {
+            for (const uint32_t id : passed_ | std::views::reverse) optionChanged(id, option_, !on_);
+            dropped_ = true;
+            endSweep();
+        });
+        passRow();
+        return true;
+    }
+    void passRow()
+    {
+        const QModelIndex at = model()->index(row_, 0);
+        const uint32_t id = at.data(kIdRole).toUInt();
+        if (!id || (at.data(kOptionsRole).toInt() >> option_ & 1) == on_) return;
+        passed_.push_back(id);
+        optionChanged(id, option_, on_); // refait la liste
+    }
+    void endSweep()
+    {
+        if (option_ < 0) return;
+        option_ = -1;
+        escape_.reset();
+        sweeping(false);
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!(e->buttons() & Qt::LeftButton)) endSweep();
+        else if (dropped_) return;
+        if (option_ < 0) return QListWidget::mouseMoveEvent(e);
+        const int y = e->position().toPoint().y();
+        const QModelIndex at = indexAt({viewport()->rect().center().x(), std::clamp(y, 0, viewport()->height() - 1)});
+        const int to = at.isValid() ? at.row() : y < 0 ? 0 : count() - 1;
+        while (row_ != to) {
+            row_ += to > row_ ? 1 : -1;
+            passRow();
+        }
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() == Qt::LeftButton && (option_ >= 0 || dropped_)) {
+            dropped_ = false;
+            return endSweep();
+        }
+        QListWidget::mouseReleaseEvent(e);
+    }
     void mousePressEvent(QMouseEvent* e) override
     {
+        if (pressOption(e)) return;
         QListWidgetItem* item = itemAt(e->position().toPoint());
         if (item && e->button() == Qt::LeftButton && e->position().x() < kApplyZone && applyClicked) {
             // L'identifiant d'abord : choisir la ligne rafraîchit la liste, qui refait ses éléments
@@ -58,6 +135,7 @@ protected:
     // Double-clic sur le nom : il se change sur place (PhotoCraft #6496) ; ailleurs sur la ligne, la boîte des options
     void mouseDoubleClickEvent(QMouseEvent* e) override
     {
+        if (pressOption(e)) return;
         const QPoint pos = e->position().toPoint();
         QListWidgetItem* item = itemAt(pos);
         const uint32_t id = item ? item->data(kIdRole).toUInt() : 0;
@@ -66,6 +144,12 @@ protected:
         if (pos.x() - visualItemRect(item).left() < end) edit(indexFromItem(item));
         else if (optionsAsked) optionsAsked(id);
     }
+
+private:
+    int option_ = -1, row_ = 0;
+    bool on_ = false, dropped_ = false;
+    std::vector<uint32_t> passed_;
+    std::unique_ptr<EscapeWatch> escape_;
 };
 
 // Le champ du nom : 64 caractères comme dans la boîte (PhotoCraft #30505) ; un nom vide ne change rien
@@ -74,6 +158,42 @@ public:
     using QStyledItemDelegate::QStyledItemDelegate;
     std::function<void(uint32_t, const QString&)> renamed;
 
+    // Le nom s'arrête avant les marques
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (!index.data(kIdRole).toUInt()) return;
+        const int room = optionBox(option->rect, 0).left() - option->rect.left() - kApplyZone - 4;
+        option->text = option->fontMetrics.elidedText(option->text, Qt::ElideRight, std::max(room, 0));
+    }
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::paint(p, option, index);
+        if (!index.data(kIdRole).toUInt()) return;
+        const int on = index.data(kOptionsRole).toInt();
+        static const char* const names[kOptions] = {"eye", "move", "sparkles"};
+        for (int k = 0; k < kOptions; ++k) {
+            const QRect box = optionBox(option.rect, k);
+            p->setOpacity(on >> k & 1 ? 1 : 0.25);
+            icons::get(QLatin1String(names[k])).paint(p, {box.center().x() - 6, box.center().y() - 6, 13, 13});
+        }
+        p->setOpacity(1);
+    }
+    bool helpEvent(QHelpEvent* e, QAbstractItemView* view, const QStyleOptionViewItem& option, const QModelIndex& index) override
+    {
+        const int k = e->type() == QEvent::ToolTip && index.data(kIdRole).toUInt() ? optionAt(option.rect, e->pos()) : -1;
+        if (k < 0) return QStyledItemDelegate::helpEvent(e, view, option, index);
+        const QString names[kOptions] = {LayerCompsPanel::tr("Visibilité"), LayerCompsPanel::tr("Position"), LayerCompsPanel::tr("Apparence (style de calque)")};
+        QToolTip::showText(e->globalPos(), names[k], view);
+        return true;
+    }
+    void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::updateEditorGeometry(editor, option, index);
+        QRect r = editor->geometry();
+        r.setRight(optionBox(option.rect, 0).left() - 2);
+        editor->setGeometry(r);
+    }
     QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex&) const override
     {
         auto* field = new QLineEdit(parent);
@@ -102,6 +222,10 @@ LayerCompsPanel::LayerCompsPanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(list_, 1);
     list->applyClicked = [this](uint32_t id) { applyComp(id); };
     list->optionsAsked = [this](uint32_t id) { editOptions(id); };
+    list->optionChanged = [this](uint32_t id, int option, bool on) { setOption(id, option, on); };
+    list->sweeping = [this](bool begins) {
+        if (session_) begins ? session_->beginEyeSweep() : session_->endEyeSweep();
+    };
     list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     auto* names = new CompNameDelegate(list_);
     list_->setItemDelegate(names);
@@ -176,9 +300,10 @@ void LayerCompsPanel::refresh()
         if (session_) {
             const img::Document& doc = session_->doc();
             const img::LayerComps& comps = doc.comps;
-            const auto add = [&](uint32_t id, const QString& name, bool applied, int missing, const QString& comment) {
+            const auto add = [&](uint32_t id, const QString& name, bool applied, int missing, const QString& comment, int options = 0) {
                 auto* item = new QListWidgetItem(name, list_);
                 item->setData(kIdRole, id);
+                item->setData(kOptionsRole, options);
                 if (id) item->setFlags(item->flags() | Qt::ItemIsEditable);
                 // La marque de la composition appliquée dans la case de gauche ; le triangle d'avertissement
                 static const QIcon blank = [] {
@@ -195,7 +320,8 @@ void LayerCompsPanel::refresh()
             };
             add(0, tr("Dernier état du document"), comps.lastApplied == 0, 0, QString());
             for (const img::LayerComp& c : comps.list)
-                add(c.id, QString::fromStdString(c.name), comps.lastApplied == c.id, img::missingLayers(doc, c), QString::fromStdString(c.comment));
+                add(c.id, QString::fromStdString(c.name), comps.lastApplied == c.id, img::missingLayers(doc, c), QString::fromStdString(c.comment),
+                    int(c.visibility) | int(c.position) << 1 | int(c.appearance) << 2);
             int row = -1;
             for (int k = 0; k < list_->count(); ++k)
                 if (keep && list_->item(k)->data(kIdRole).toUInt() == keep) row = k;
@@ -387,6 +513,19 @@ void LayerCompsPanel::rename(uint32_t id, const QString& name)
             return true;
         },
         tr("Renommer la composition de calques"));
+}
+
+void LayerCompsPanel::setOption(uint32_t id, int option, bool on)
+{
+    if (!session_) return;
+    session_->editLayers(
+        [&](img::Document& d) {
+            img::LayerComp* c = d.comps.find(id);
+            if (!c) return false;
+            bool& mark = option == 0 ? c->visibility : option == 1 ? c->position : c->appearance;
+            return std::exchange(mark, on) != on;
+        },
+        tr("Options de composition de calques"));
 }
 
 void LayerCompsPanel::clearWarning(uint32_t id)
