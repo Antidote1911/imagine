@@ -339,6 +339,35 @@ private slots:
         QVERIFY(readBytes(path) == original);
         w.dropDocuments();
     }
+
+    // Un fichier dont le contenu ne dit pas qu'il est RAW, ouvert comme RAW, puis repris après un arrêt
+    void rawChosenInOpenAsSurvivesRecovery()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("photo.png")), place = dir.filePath(QStringLiteral("Recovery"));
+        QVERIFY(cliImage().save(path));
+        const QByteArray original = readBytes(path);
+        {
+            MainWindow w;
+            w.show();
+            w.startRecovery(place);
+            QVERIFY(w.openFile(path));
+            w.currentSession()->setRawOriginal(true); // comme Ouvrir sous
+            edit(w.currentSession());
+            w.recovery()->saveNow();
+            QTRY_VERIFY_WITH_TIMEOUT(!w.recovery()->working(), 20000);
+        }
+        MainWindow w;
+        w.show();
+        w.startRecovery(place);
+        QTRY_COMPARE_WITH_TIMEOUT(w.documentArea()->count(), 1, 20000);
+        QCOMPARE(w.currentSession()->path(), path);
+        Answers none;
+        w.command(QStringLiteral("file.save"))->trigger();
+        QVERIFY(readBytes(path) == original);
+        QCOMPARE(none.files, 1);
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest430Relecture> registered;

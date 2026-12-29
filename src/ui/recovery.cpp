@@ -192,6 +192,7 @@ bool RecoveryStore::write(const QString& key, const img::Document& doc, const In
                       {QStringLiteral("saved"), info.saved},
                       {QStringLiteral("upright"), info.upright}};
     if (!contents.isEmpty()) about.insert(QStringLiteral("contents"), contents);
+    if (info.raw) about.insert(QStringLiteral("raw"), true);
     const QByteArray json = QJsonDocument(about).toJson(QJsonDocument::Compact);
     const std::span note(reinterpret_cast<const uint8_t*>(json.constData()), static_cast<size_t>(json.size()));
     const QString path = file(key, "imagine");
@@ -221,7 +222,7 @@ bool RecoveryStore::write(const QString& key, const img::Document& doc, const In
 // Sans note lisible, le document se rouvre quand même, sans fichier
 RecoveryStore::Info RecoveryStore::infoOf(const QString& key) const
 {
-    Info info{QCoreApplication::translate("Recovery", "Document récupéré"), {}, -1, 0, QFileInfo(copyPath(key)).lastModified().toMSecsSinceEpoch(), false, {}};
+    Info info{QCoreApplication::translate("Recovery", "Document récupéré"), {}, -1, 0, QFileInfo(copyPath(key)).lastModified().toMSecsSinceEpoch(), false, {}, false};
     QByteArray json;
     QString error;
     try {
@@ -241,6 +242,7 @@ RecoveryStore::Info RecoveryStore::infoOf(const QString& key) const
     info.modified = o.value(QLatin1String("modified")).toInteger();
     info.saved = o.value(QLatin1String("saved")).toInteger(info.saved);
     info.upright = o.value(QLatin1String("upright")).toBool();
+    info.raw = o.value(QLatin1String("raw")).toBool();
     for (const QJsonValue& c : o.value(QLatin1String("contents")).toArray())
         info.contents.emplaceBack(c.toObject().value(QLatin1String("key")).toString(), c.toObject().value(QLatin1String("layer")).toInt(-1));
     return info;
@@ -474,7 +476,7 @@ void Recovery::save(Track& t, bool exact)
     // dernier état d'historique : jamais des pixels que l'utilisateur n'a pas validés
     auto doc = std::make_shared<img::Document>(s->doc());
     if (!exact) s->history().revert(*doc);
-    RecoveryStore::Info info{s->title(), s->path(), -1, 0, QDateTime::currentMSecsSinceEpoch(), s->upright(), {}};
+    RecoveryStore::Info info{s->title(), s->path(), -1, 0, QDateTime::currentMSecsSinceEpoch(), s->upright(), {}, s->rawOriginal()};
     if (const auto& stamp = s->fileStamp()) info.size = stamp->first, info.modified = stamp->second.toMSecsSinceEpoch();
     for (const Track& child : tracks_)
         if (t.contents.contains(child.key))
@@ -560,6 +562,7 @@ void Recovery::admit(const Loaded& l)
     auto* s = new Session(std::move(*l.doc), MainWindow::tr("Ouvrir"));
     s->setRecovered(info.name, info.path, info.size < 0 ? std::nullopt : std::optional(std::pair(info.size, QDateTime::fromMSecsSinceEpoch(info.modified))));
     s->setUpright(info.upright);
+    s->setRawOriginal(info.raw);
     fresh_ << l.entry.key;
     QTimer::singleShot(kSurvivedMs, this, [this, key = l.entry.key] {
         if (fresh_.removeOne(key)) work([this, key] { store_.survived(key); });

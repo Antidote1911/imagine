@@ -40,6 +40,7 @@ public:
         // Les contenus d'objets dynamiques de ce document ouverts à part et modifiés : la clé de leur copie, et le rang du
         // premier calque qui montre ce contenu (l'identifiant d'un contenu change à chaque lecture)
         QList<std::pair<QString, int>> contents;
+        bool raw = false; // Session::rawOriginal
     };
     struct Entry {
         QString key;
