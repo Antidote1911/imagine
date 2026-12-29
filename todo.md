@@ -40,6 +40,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Texte et transformation, série 426 (`test_424_objetsa.cpp`) : cadre des calques entiers pour plusieurs calques ou des
+      calques liés, aussi avec les contrôles de l'outil Déplacement (#25373) ; clics à la suite dans la barre des tâches réunis en
+      un pas (#19622) ; clic droit loin de la boîte (#16729) ; noms du menu pour un tracé (#16730, #12913) ; ouverture au palier
+      de zoom (#17927) ; premier style d'une autre famille (#17344) ; bouton des panneaux de texte (#12054) ; « Remplacer par »
+      sans suggestion (#14181) ; unité tapée en Taille fixe (#18146) ; Rangée et Colonne d'un pixel (#18177).
+- [ ] Mesurer dans Photoshop le cadre de plusieurs calques dont l'un a un masque lié : PhotoCraft le coupe par ce masque (#25373),
+      Imagine non, comme pour un calque seul (#28490). Un paragraphe y compte par ses lettres, et non par sa boîte.
+- [ ] Texte : pas portés, polices similaires (#17347) et polices de la langue de l'interface en tête (#15305). Pas comparés :
+      #17345, #16811, #16807, #27208, décalage vertical sans texte sélectionné (#17902).
 - [x] Panneaux et vue, série 426 (`test_425_objetsb.cpp`) : flèches des poignées selon l'affichage tourné ou en miroir (#5188) ;
       menu court des onglets de panneau et des icônes de panneaux réduits (#11405, #28301) ; Ctrl+D pour « Ne pas enregistrer »
       (#533) ; « Ajouter un plan de travail » fini avec l'outil (#11386) ; cadre de recadrage à la proportion de l'outil prédéfini

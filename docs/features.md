@@ -1292,7 +1292,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With a selection, several chosen layers transform only their selected part; groups, type, shapes and smart objects move
   whole. If the layer mask is targeted, the selection limits the transform to that mask.
 - Layers linked to the chosen layers transform with them.
-- For selected pixels, the transform box is the selection itself.
+- For selected pixels of a single layer, the transform box is the selection itself. With several or linked layers, it
+  surrounds the whole layers, but only the selected pixels move.
 - While you transform, smart objects are shown without their filters, which are applied again when you commit.
 - In Distort or Perspective, the options bar shows the size and angle of the box, and you can type them.
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
@@ -2098,6 +2099,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Add New Artboard** ends when you change tools.
 - With the **Move** tool, the layer picked on the canvas is shown in the Layers panel. Alt + right-click opens its group
   only if “Expand Layer Group on Click” is on.
+- A document opens at the zoom stop that shows all of it. **Fit on Screen** then fills the view exactly.
+- In Fixed Size, type a value with its unit (`5 cm`) and the field switches to that unit.
+- The panels button in the **Type** options bar shows or hides the Character panel.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

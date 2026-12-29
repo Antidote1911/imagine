@@ -1393,7 +1393,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec une sélection, plusieurs calques choisis ne transforment que leur partie sélectionnée ; groupes, textes, formes et
   objets dynamiques vont en entier. Si le masque de fusion est ciblé, la sélection limite la transformation à ce masque.
 - Les calques liés aux calques choisis se transforment avec eux.
-- Pour des pixels sélectionnés, la boîte de transformation est la sélection elle-même.
+- Pour les pixels sélectionnés d'un seul calque, la boîte de transformation est la sélection elle-même. Avec plusieurs
+  calques ou des calques liés, elle entoure les calques entiers, mais seuls les pixels sélectionnés bougent.
 - En Distorsion ou en Perspective, la barre d'options montre la taille et l'angle de la boîte, et vous pouvez les taper.
 - En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
   les réglages quand la fenêtre est étroite.
@@ -2265,6 +2266,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Ajouter un plan de travail** s'arrête quand vous changez d'outil.
 - Avec l'outil **Déplacement**, le calque choisi dans l'image se montre dans le panneau Calques. Alt + clic droit
   n'ouvre son groupe que si « Développer le groupe de calques au clic » est coché.
+- Un document s'ouvre au palier de zoom qui le montre en entier. **Taille écran** remplit ensuite la vue exactement.
+- En Taille fixe, tapez une valeur avec son unité (`5 cm`) : le champ passe à cette unité.
+- Le bouton des panneaux de la barre d'options de l'outil **Texte** affiche ou masque le panneau Caractère.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

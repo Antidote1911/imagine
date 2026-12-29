@@ -147,6 +147,7 @@ and the state you reached.
 | Ctrl+X, Ctrl+C, Ctrl+Shift+C, Ctrl+V, Ctrl+Shift+V, Del | cut, copy, copy merged, paste, paste in place, clear |
 | Arrows (move) | 1 px; with Shift: 10 px |
 | Ctrl+arrows (tools that Ctrl turns into Move) | move the layer by 1 px; with Shift: 10 px |
+| Right-click far from the box (Free Transform) | apply the transformation |
 | Ctrl+T, Ctrl+Shift+T | free transform, repeat the last transform |
 | Ctrl+Alt+T, Ctrl+Alt+Shift+T | transform a copy, repeat the last transform on a copy |
 | Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
