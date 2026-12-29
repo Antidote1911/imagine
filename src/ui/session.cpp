@@ -2941,7 +2941,7 @@ bool Session::autoAdjust(img::AutoLevels kind)
 {
     if (allInks() && !inkPass_) return canAutoAdjust(kind) && eachInk([&] { return autoAdjust(kind); }); // chacune la sienne (PhotoCraft #30437)
     const img::Plane* target = paintTarget();
-    if (!target || !canAutoAdjust(kind)) return false;
+    if (!target || !canAutoAdjust(kind) || filterMaskKept()) return false;
     img::Rect area = doc_.hasSelection() ? doc_.selection().bounds() : doc_.bounds();
     area = area.intersected(doc_.bounds());
     const uint8_t colors = grayTarget() || allColorsTargeted() ? kAllColors : colorTarget();
@@ -4161,6 +4161,8 @@ QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)
     if (const img::Layer* l = doc_.activeLayer(); l && l->smart && !grayTarget())
         return tr("Impossible de déplacer la sélection : l'objet dynamique n'est pas directement modifiable.");
     if (targetLocked()) return tr("Impossible de déplacer la sélection : les pixels du calque sont verrouillés.");
+    if (editingFilterMask())
+        if (const QString why = keptFilterRefusal(doc_.active()); !why.isEmpty()) return why;
     const img::Layer* layer = doc_.activeLayer();
     if (alphaTarget() < 0 && layer && (layer->allLocks() & (img::LockPosition | img::LockAll)))
         return tr("Impossible de déplacer la sélection : la position du calque est verrouillée.");
@@ -5723,7 +5725,7 @@ bool Session::clearSelected(const QString& label, const img::ToolColor& backgrou
 {
     if (allInks()) return false;
     img::Layer* layer = doc_.activeLayer();
-    if ((!layer && !grayTarget()) || !doc_.hasSelection() || targetLocked()) return false;
+    if ((!layer && !grayTarget()) || !doc_.hasSelection() || targetLocked() || filterMaskKept()) return false;
     img::Plane* target = paintTarget();
     if (!target) return false;
     if (grayTarget()) return painted(img::fillColor(*target, doc_.bounds(), targetGray(background), doc_.selection(), {}), label, img::History::Change::Other);
@@ -5921,6 +5923,7 @@ void Session::pasteImage(const QImage& image, const PastePlacement& placement, i
         return;
     }
     // Un masque dynamique ne reçoit pas de pixels : le collage fait un calque, comme sans masque choisi
+    if (gray && filterMaskKept()) return;
     if (gray && !editingDynamicMask() && paintTarget()) return pasteIntoTarget(rgba, placement, into, exact, label);
     if (colorsTargeted()) return pasteIntoColors(rgba, placement, into, exact, label);
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
@@ -8076,7 +8079,7 @@ bool Session::patch(QPoint offset, const PatchSettings& settings)
             return patch(offset, settings);
         });
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !doc_.hasSelection() || targetLocked() || offset.isNull()) return false;
+    if (!layer || !doc_.hasSelection() || targetLocked() || offset.isNull() || filterMaskKept()) return false;
     img::Plane* target = paintTarget();
     if (!target) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
@@ -8109,7 +8112,7 @@ bool Session::patch(QPoint offset, const PatchSettings& settings)
 bool Session::patchWithPattern(const img::Pattern& pattern)
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !doc_.hasSelection() || targetLocked() || !pattern.valid()) return false;
+    if (!layer || !doc_.hasSelection() || targetLocked() || !pattern.valid() || filterMaskKept()) return false;
     img::Plane* target = paintTarget();
     if (!target) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
@@ -13145,7 +13148,7 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
         }
     }
     if (!layerCopy && smartFilterPreview(filter, displacement)) return endSmartPreview(true, label);
-    if (!canAdjust(layerCopy)) return false;
+    if (!canAdjust(layerCopy) || (!layerCopy && filterMaskKept())) return false;
     if (layerCopy) {
         previewFilter(filter);
         return endPreview(true, label, true);
@@ -13157,7 +13160,7 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
 bool Session::adjust(const img::Adjustment& adj, const QString& label)
 {
     if (diagnostics::enabled()) diagnostics::record("adjustment.apply", this, nullptr, diagnostics::adjustment(adj));
-    if (!canAdjust()) return false;
+    if (!canAdjust() || filterMaskKept()) return false;
     // Sur un objet dynamique (ou rejoué), le réglage devient un filtre dynamique (PhotoCraft adjust_as_smart_filter)
     if (capturing_ || smartFilterPending())
         return applyFilterNow([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); }, label);
@@ -13166,7 +13169,7 @@ bool Session::adjust(const img::Adjustment& adj, const QString& label)
 
 bool Session::equalize(bool wholeLayer)
 {
-    if (!canAdjust()) return false;
+    if (!canAdjust() || filterMaskKept()) return false;
     if (capturing_ || smartFilterPending())
         return applyFilterNow([wholeLayer](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::equalize(p, doc, sel, wholeLayer); }, tr("Egaliser"));
     return painted(img::equalize(*paintTarget(), doc_.bounds(), doc_.selection(), wholeLayer), tr("Egaliser"));
@@ -13367,7 +13370,7 @@ bool Session::refusedBeforeClip(bool pixels)
 {
     const img::Layer* layer = doc_.activeLayer();
     const std::string why = !layer || (!pixels && grayTarget()) ? std::string() : img::videoPaintRefusal(doc_, *layer);
-    if (why.empty()) return false;
+    if (why.empty()) return !pixels && filterMaskKept();
     emit refused(QString::fromStdString(why));
     return true;
 }
@@ -13854,10 +13857,10 @@ void Session::keepSmartFilter(const QString& label, int replace, const std::vect
     commit(replace >= 0 ? filterEditLabel(vibrance ? tr("Couleur et vibrance") : label) : label);
 }
 
-bool Session::keptFilterStays(int i, const img::SmartObject* next)
+QString Session::keptFilterRefusal(int i, const img::SmartObject* next) const
 {
     const img::SmartObject* now = i >= 0 && i < doc_.layerCount() ? doc_.layer(i).smart.get() : nullptr;
-    if (!now || !now->filtersEnabled || (next && next->filters.empty())) return false;
+    if (!now || !now->filtersEnabled || (next && next->filters.empty())) return {};
     const img::SmartFilter* stays = nullptr;
     bool removed = false;
     for (const img::SmartFilter& f : now->filters) {
@@ -13866,11 +13869,18 @@ bool Session::keptFilterStays(int i, const img::SmartObject* next)
             removed = true;
         else if (!stays) stays = &f;
     }
-    if (!stays) return false;
+    if (!stays) return {};
     const QString name = QString::fromStdString(stays->name);
     // Supprimer l'un de plusieurs perdrait l'effet des autres : ils ne partent qu'ensemble
-    emit refused(removed ? tr("Le filtre dynamique « %1 » n'est pas pris en charge : changer les filtres dynamiques perdrait son effet. Effacez plutôt tous les filtres dynamiques.").arg(name)
-                         : tr("Le filtre dynamique « %1 » n'est pas pris en charge : changer les filtres dynamiques perdrait son effet. Supprimez-le d'abord.").arg(name));
+    return removed ? tr("Le filtre dynamique « %1 » n'est pas pris en charge : changer les filtres dynamiques perdrait son effet. Effacez plutôt tous les filtres dynamiques.").arg(name)
+                   : tr("Le filtre dynamique « %1 » n'est pas pris en charge : changer les filtres dynamiques perdrait son effet. Supprimez-le d'abord.").arg(name);
+}
+
+bool Session::keptFilterStays(int i, const img::SmartObject* next)
+{
+    const QString why = keptFilterRefusal(i, next);
+    if (why.isEmpty()) return false;
+    emit refused(why);
     emit layersChanged(); // l'œil du panneau revient
     return true;
 }
@@ -13884,6 +13894,12 @@ bool Session::editSmartFilters(int i, const QString& label, const std::function<
         img::SmartObject next = *doc_.layer(i).smart;
         edit(next);
         if (keptFilterStays(i, &next)) return false;
+        // Celui qu'on rallume n'a plus d'effet dans les pixels, et ne peut pas en retrouver (PhotoCraft refuse_unrenderable_filters)
+        if (const img::SmartFilter* f = img::keptFilter(next)) {
+            emit refused(tr("Le filtre dynamique « %1 » n'est pas pris en charge : Imagine ne peut pas le rendre une fois activé.").arg(QString::fromStdString(f->name)));
+            emit layersChanged();
+            return false;
+        }
     }
     syncFilterMask();
     if (later_) {
@@ -13903,7 +13919,7 @@ bool Session::addFilterMask(int i)
 {
     if (i < 0 || i >= doc_.layerCount()) return false;
     const img::Layer& l = doc_.layer(i);
-    if (!l.smart || l.smart->filters.empty() || l.smart->filterMask || (l.allLocks() & img::LockAll)) return false;
+    if (!l.smart || l.smart->filters.empty() || l.smart->filterMask || (l.allLocks() & img::LockAll) || keptFilterStays(i)) return false;
     finishLate();
     const img::LayerMask mask = doc_.hasSelection() ? img::maskFromSelection(doc_.selection(), true) : img::LayerMask(255);
     if (doc_.hasSelection()) {

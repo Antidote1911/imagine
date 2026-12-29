@@ -147,7 +147,10 @@ std::vector<std::string> skippedSmartFilters(const Layer& l);
 bool setSmartInterpolation(Layer& l, Resample method);
 // Ajoute une transformation au placement et refait le rendu ; faux si le calque n'est pas un objet dynamique
 // preference : l'interpolation de l'image des Préférences, avec laquelle il est dessiné à neuf sauf choix explicite (vide :
-// il garde celle de son dernier dessin)
+// il garde celle de son dernier dessin). Celui qu'un filtre non pris en charge empêche de refaire garde ses pixels, transformés
+// (PhotoCraft, transform_by_map)
+// Un filtre visible que seul le fichier d'origine savait calculer : son effet n'est que dans les pixels gardés
+const SmartFilter* keptFilter(const SmartObject& sm);
 bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip = {}, std::optional<Resample> preference = {});
 bool warpSmartObject(Layer& l, const Warp& w);
 // La dernière déformation enregistrée de l'objet, rouverte pour être modifiée (PhotoCraft, smart_warp_doc_space) : la

@@ -915,7 +915,7 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("layer.smartFilter.deleteFilterMask")]->setEnabled(mask);
             // Sans masque filtrant, « Ajouter » prend la place de « Supprimer » (PhotoCraft #30607)
             commands_[QStringLiteral("layer.smartFilter.deleteFilterMask")]->setVisible(!filtered || mask);
-            commands_[QStringLiteral("layer.smartFilter.addFilterMask")]->setEnabled(filtered && !mask);
+            commands_[QStringLiteral("layer.smartFilter.addFilterMask")]->setEnabled(filtered && !mask && !img::keptFilter(*sm));
             commands_[QStringLiteral("layer.smartFilter.addFilterMask")]->setVisible(filtered && !mask);
             commands_[QStringLiteral("layer.smartFilter.blendingOptions")]->setEnabled(filtered);
             commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);

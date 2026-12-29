@@ -282,7 +282,7 @@ bool MainWindow::canPaint(Session* s, bool edits, bool tool)
         QMessageBox::information(this, tr("Imagine"), tr("Impossible : les pixels du calque « %1 » sont verrouillés.").arg(QString::fromStdString(layer->name)));
         return false;
     }
-    return true;
+    return !s->filterMaskKept();
 }
 
 // Une transformation peut commencer : PhotoCraft la refuse avant d'ouvrir sa boîte. Elle ne peint pas, donc un texte reste

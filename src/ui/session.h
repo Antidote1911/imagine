@@ -477,6 +477,9 @@ public:
     // Vrai, avec la raison dans la barre d'état : peindre un calque vidéo avant le début de son plan ne garderait rien
     // (PhotoCraft 5e7375a4d4). pixels : la commande peint le calque quelle que soit la cible
     bool refusedBeforeClip(bool pixels = false);
+    // Vrai, avec la raison : le masque filtrant est la cible, et le repeindre perdrait l'effet d'un filtre non pris en charge
+    // (PhotoCraft #15448)
+    bool filterMaskKept() { return editingFilterMask() && keptFilterStays(doc_.active()); }
     bool maskLocked() const; // calque actif « Tout verrouiller », le sien ou celui d'un groupe : son masque ne change pas
     std::vector<int> maskTargets() const; // calques qui recevraient un nouveau masque ; vide : aucun, ou l'un est tout verrouillé
     void commitLayerOpacity();
@@ -1448,6 +1451,7 @@ public:
     bool editSmartFilters(int i, const QString& label, const std::function<void(img::SmartObject&)>& edit);
     // L'effet d'un filtre non pris en charge n'est que dans les pixels venus du fichier : un nouveau calcul le perdrait. Refusé,
     // avec un message, tant qu'il se montre et reste dans la pile (next : la pile d'après ; nul : la même) (PhotoCraft #15448)
+    QString keptFilterRefusal(int i, const img::SmartObject* next = nullptr) const; // le même refus sans l'annoncer ; vide : rien ne s'y oppose
     bool keptFilterStays(int i, const img::SmartObject* next = nullptr);
     // Le masque filtrant qui manque à l'objet dynamique i : la sélection, qui est alors retirée, sinon blanc (PhotoCraft #30607)
     bool addFilterMask(int i);

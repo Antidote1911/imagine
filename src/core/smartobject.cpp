@@ -864,6 +864,23 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
     return true;
 }
 
+const SmartFilter* keptFilter(const SmartObject& sm)
+{
+    if (!sm.filtersEnabled) return nullptr;
+    const auto f = std::ranges::find_if(sm.filters, [](const SmartFilter& o) { return o.visible && o.command == "psd.unsupportedFilter"; });
+    return f == sm.filters.end() ? nullptr : &*f;
+}
+
+// Les pixels de l'objet, déjà déplacés, prennent la place de ceux que son contenu ne sait plus donner
+static void keepPixels(Layer& l, const Plane& moved)
+{
+    static_cast<Plane&>(l) = moved;
+    auto sm = std::make_shared<SmartObject>(*l.smart);
+    sm->originX = l.x;
+    sm->originY = l.y;
+    l.smart = std::move(sm);
+}
+
 bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip, std::optional<Resample> preference)
 {
     if (!l.smart) return false;
@@ -878,8 +895,19 @@ bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> cli
         for (SmartFilter& f : sm.filters) placeWarpFilter(f, h);
     }
     if (preference) sm.drawn = withoutVariants(*preference);
+    const bool kept = keptFilter(sm);
+    const Resample method = sm.sampling();
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
-    renderSmart(l, false, clip);
+    if (!kept) {
+        renderSmart(l, false, clip);
+    } else if (const auto by = wholeShift(snapped(h))) {
+        Plane moved = l;
+        moved.x += by->first;
+        moved.y += by->second;
+        keepPixels(l, moved);
+    } else {
+        keepPixels(l, projectPixels(l, snapped(h), method));
+    }
     return true;
 }
 
@@ -888,8 +916,11 @@ bool warpSmartObject(Layer& l, const Warp& w)
     if (!l.smart) return false;
     SmartObject sm = folded(l);
     sm.steps.emplace_back(w);
+    const bool kept = keptFilter(sm);
+    const Resample method = sm.sampling();
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
-    renderSmartObject(l);
+    if (kept) keepPixels(l, warpedLayerMesh(l, w, method));
+    else renderSmartObject(l);
     return true;
 }
 

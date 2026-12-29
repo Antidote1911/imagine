@@ -566,6 +566,11 @@ void MainWindow::resetSmartTransform()
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
     if (!l) return;
+    // Le contenu redessiné sans lui perdrait son effet (PhotoCraft reset_transform)
+    if (const img::SmartFilter* f = img::keptFilter(*l->smart)) {
+        QMessageBox::warning(this, tr("Imagine"), tr("Le filtre dynamique « %1 » n'est pas pris en charge : les transformations de l'objet dynamique ne peuvent pas être réinitialisées.").arg(QString::fromStdString(f->name)));
+        return;
+    }
     if (l->allLocks() & (img::LockPosition | img::LockAll)) {
         QMessageBox::information(this, tr("Imagine"), tr("Impossible : la position du calque « %1 » est verrouillée.").arg(QString::fromStdString(l->name)));
         return;

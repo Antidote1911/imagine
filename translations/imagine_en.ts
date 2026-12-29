@@ -12163,6 +12163,10 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : les transformations de l&apos;objet dynamique ne peuvent pas être réinitialisées.</source>
+        <translation>The “%1” smart filter is not supported, so the smart object&apos;s transform can&apos;t be reset.</translation>
+    </message>
+    <message>
         <source>Seule la première image de l&apos;animation a été importée.</source>
         <translation>Only the first frame of the animation was imported.</translation>
     </message>
@@ -30212,6 +30216,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : Imagine ne peut pas le rendre une fois activé.</source>
+        <translation>The “%1” smart filter is not supported, so Imagine cannot render it when enabled.</translation>
+    </message>
     <message>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : changer les filtres dynamiques perdrait son effet. Supprimez-le d&apos;abord.</source>
         <translation>The “%1” smart filter is not supported, so changing the smart filters would lose its effect. Delete it first.</translation>

@@ -101,7 +101,7 @@ void MainWindow::adjustDialog(bool (*run)(QWidget*, Session*))
 {
     Session* s = idleSession();
     const AdjustDialog::AtLast last(wantsLastAdjustment());
-    if (s && s->canAdjust()) run(this, s);
+    if (s && s->canAdjust() && !s->filterMaskKept()) run(this, s);
 }
 
 void MainWindow::renderArt(bool (*run)(QWidget*, Session*))
@@ -258,7 +258,7 @@ bool MainWindow::blendIntoSceneAllowed() const
 void MainWindow::filterDialog(const std::function<std::optional<LastFilter>(QWidget*, Session*)>& run)
 {
     Session* s = idleSession();
-    if (!s || !s->canAdjust()) return;
+    if (!s || !s->canAdjust() || s->filterMaskKept()) return;
     if (auto done = run(this, s)) {
         lastFilter_ = std::move(done);
         updateActions();

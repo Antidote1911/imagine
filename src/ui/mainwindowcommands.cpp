@@ -180,7 +180,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("image.adjustments.desaturate"), {[this] { adjustNow(img::Adjustment::Kind::Desaturate, tr("Désaturation")); }}},
         {QStringLiteral("image.adjustments.equalize"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->filterMaskKept()) return;
              // Sur un objet dynamique, la sélection devient le masque filtrant : rien à demander
              const img::Layer* layer = s->doc().activeLayer();
              if (!s->doc().hasSelection() || s->smartFilterPending() || (layer && layer->smart)) {
@@ -261,7 +261,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.other.maximum"), {[this] { filterDialog(runMaximum); }}},
         {QStringLiteral("filter.other.offset"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->filterMaskKept()) return;
              if (auto done = runOffset(this, s, [this] { return tools_.background; })) {
                  lastFilter_ = std::move(done);
                  updateActions();
@@ -332,7 +332,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.pixelate.crystallize"), {[this] { filterDialog(runCrystallize); }}},
         {QStringLiteral("filter.pixelate.pointillize"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->filterMaskKept()) return;
              if (auto done = runPointillize(this, s, tools_.background)) {
                  lastFilter_ = std::move(done);
                  updateActions();
@@ -346,7 +346,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.sharpen.smartSharpen"), {[this] { filterDialog(runSmartSharpen); }}},
         {QStringLiteral("filter.stylize.tiles"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->filterMaskKept()) return;
              if (auto done = runTiles(this, s, tools_.foreground, tools_.background)) {
                  lastFilter_ = std::move(done);
                  updateActions();
@@ -363,7 +363,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.render.differenceClouds"), {[this] { renderClouds(true); }}},
         {QStringLiteral("filter.filterGallery"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->filterMaskKept()) return;
              if (auto done = runFilterGallery(this, s, tools_.foreground, tools_.background, initialGalleryFilter_)) {
                  lastFilter_ = std::move(done);
                  updateActions();
@@ -383,7 +383,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("image.adjustments.replaceColor"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->filterMaskKept()) return;
              const AdjustDialog::AtLast last(wantsLastAdjustment());
              // La Pipette se montre le temps de la boîte ; l'outil choisi ne change pas (PhotoCraft #26058)
              lendTool(Tool::Eyedropper);
@@ -395,7 +395,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
          }}},
         {QStringLiteral("image.adjustments.matchColor"), {[this] {
              Session* s = idleSession();
-             if (!s || !s->canAdjust()) return;
+             if (!s || !s->canAdjust() || s->filterMaskKept()) return;
              // Les autres documents ouverts peuvent servir de source (le document cible aussi, comme dans Photoshop)
              std::vector<std::pair<QString, Session*>> docs;
              for (int i = 0; i < tabs_->count(); ++i)
@@ -407,7 +407,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              const auto colors = tools_.pairColors(ToolState::ColorPair::Pixels);
              const AdjustDialog::AtLast last(wantsLastAdjustment());
-             if (s && s->canAdjust()) runGradientMap(this, s, colors[0], colors[1]);
+             if (s && s->canAdjust() && !s->filterMaskKept()) runGradientMap(this, s, colors[0], colors[1]);
          }}},
         {QStringLiteral("layer.createClippingMask"), {[this] { if (Session* s = idleSession()) s->toggleClipping(); }}},
         {QStringLiteral("layer.rasterize.fillContent"), {[this] {
