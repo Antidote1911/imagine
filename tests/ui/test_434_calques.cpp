@@ -307,6 +307,40 @@ private slots:
         w.dropDocuments();
     }
 
+    // Groupe masqué au Correcteur et au Tampon, masque d'un calque masqué au Flou et à la Densité − : la barre d'état, sans alerte
+    void hiddenTargetsWithoutAlert()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(60, 40, false);
+        Session* s = c->session();
+        QStringList alerts, status;
+        connect(c, &CanvasWidget::refused, c, [&](const QString& why) { alerts << why; });
+        connect(c, &CanvasWidget::message, c, [&](const QString& text) { status << text; });
+        const auto press = [&](Tool tool) {
+            alerts.clear();
+            status.clear();
+            w.setTool(tool);
+            QTimer::singleShot(0, c, [] {
+                if (QWidget* box = QApplication::activeModalWidget()) box->close();
+            });
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc(QPointF(20, 20)).toPoint());
+            return std::pair{alerts.size(), status.filter(QStringLiteral("masqué")).size()};
+        };
+        s->doc().activeLayer()->visible = false;
+        QCOMPARE(press(Tool::Dodge).first, 1); // sur les pixels, l'alerte
+        s->doc().activeLayer()->mask.emplace(uint8_t(255));
+        s->setEditingMask(true);
+        for (const Tool tool : {Tool::Dodge, Tool::Blur}) QCOMPARE(press(tool), std::pair(qsizetype(0), qsizetype(1)));
+        s->setEditingMask(false);
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe")));
+        QVERIFY(s->doc().activeLayer()->group);
+        s->doc().activeLayer()->visible = false;
+        for (const Tool tool : {Tool::Healing, Tool::CloneStamp}) QCOMPARE(press(tool), std::pair(qsizetype(0), qsizetype(1)));
+        s->setUnsaved(false);
+        w.dropDocuments();
+    }
+
     // Améliorer le contour : aperçu réduit, le contour ne dépasse pas l'image
     void selectAndMaskAntsStayOnTheImage()
     {

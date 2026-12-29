@@ -4068,7 +4068,11 @@ void CanvasWidget::refuse(Tool tool, Refusal why)
     // Le Dégradé classique alerte sur les pixels verrouillés d'un calque de pixels (PhotoCraft #32954)
     const bool classic = tool == Tool::Gradient && tools_->gradient.classic && why == Refusal::Locked && raster;
     const bool status = why == Refusal::NoLayer || (tool == Tool::Gradient && !classic && !heldMask) || tool == Tool::OutlineFill ||
-                        (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked);
+                        (tool == Tool::Eraser && !erases) || (tool == Tool::Remove && why != Refusal::Locked) ||
+                        // Les pixels d'un groupe masqué, au Correcteur et au Tampon (PhotoCraft #12111, #12608)
+                        (why == Refusal::Hidden && target && target->group && (tool == Tool::Healing || tool == Tool::CloneStamp)) ||
+                        // Un masque ou une couche : l'alerte ne vaut que pour les pixels (PhotoCraft #12653, #12685)
+                        (why == Refusal::Hidden && !target && (tool == Tool::Blur || tool == Tool::Dodge));
     if (status) emit message(text);
     else emit refused(text);
 }
