@@ -534,6 +534,7 @@ public:
     // se déplacent, la sélection les suit. duplicate (Alt) : l'original reste. moveSelectedTo() prend le
     // déplacement total depuis le début ; endMoveSelected() valide (« Déplacement »). Renvoie un message d'erreur.
     QString beginMoveSelected(bool duplicate, img::Rgba8 background);
+    static QString emptyMoveWhy(); // son refus d'une zone sans pixels, dit par une alerte (PhotoCraft #27188)
     // Outils de sélection : le contour seul se déplace (glisser à l'intérieur, flèches). moveOutlineTo() prend le
     // déplacement total depuis start ; endMoveOutline() valide « Déplacer la sélection ».
     void moveOutlineTo(const img::Mask& start, int dx, int dy);

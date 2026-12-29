@@ -4279,7 +4279,8 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
         if (moveResumes_) moveCopies_ = session_->floatingCopy();
         const QString error = moveResumes_ ? QString() : session_->beginMoveSelected(mods & Qt::AltModifier, session_->docColor(toRgba8(tools_->background)));
         if (!error.isEmpty()) {
-            emit message(error);
+            if (error == Session::emptyMoveWhy()) emit refused(error);
+            else emit message(error);
             return;
         }
         snapSkipLayer_ = session_->doc().active(); // le calque change pendant le geste : pas d'aimant sur lui
@@ -10486,7 +10487,8 @@ void CanvasWidget::nudgeLayer(int dx, int dy, bool duplicate)
             const bool resumed = !duplicate && session_->resumeMoveSelected(), copy = duplicate || (resumed && session_->floatingCopy());
             const QString error = resumed ? QString() : session_->beginMoveSelected(duplicate, session_->docColor(toRgba8(tools_->background)));
             if (!error.isEmpty()) {
-                emit message(error);
+                if (error == Session::emptyMoveWhy()) emit refused(error);
+                else emit message(error);
                 return;
             }
             session_->moveSelectedTo(dx, dy);

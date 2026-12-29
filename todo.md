@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Nouveautés de PhotoCraft lues jusqu'à `2002837732`, série 423 (`test_422_nouveautes.cpp`) : question avant de supprimer un
+      style de paragraphe (#31491) ; alerte quand la zone à déplacer est vide (#27188). Boîte Nouveau calque d'un remplissage de
+      motif : déjà conforme.
 - [x] Boîtes de réglage et de filtre, série 423 (`test_423_fichiers.cpp`) : valeurs d'usine par Alt + Réinitialiser ; alerte de
       plage dans toutes les boîtes de filtre ; Isohélie, Seuil et Utiliser l'ancienne version ouverts aux valeurs neutres ; signe
       de Couleur et Ton moyen (#26567) ; ordre des méthodes de Tons HDR (#14725) ; pas de 0,01 de la rotation arbitraire (#14462)

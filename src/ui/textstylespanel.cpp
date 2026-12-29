@@ -363,12 +363,14 @@ void TextStylesPanel::deleteSelected()
 {
     const std::vector<std::string> names = selectedNames();
     if (!session_ || names.empty()) return;
-    // Un style de caractère demande d'abord (PhotoCraft #27579)
-    if (!paragraph_ && !QSettings().value(QStringLiteral("dialogs/characterStyleDeleteSkip")).toBool()) {
-        QMessageBox box(QMessageBox::Warning, tr("Styles de caractères"), names.size() > 1 ? tr("Supprimer les styles de caractères sélectionnés ?")
-                                         : tr("Supprimer le style de caractère « %1 » ?").arg(QString::fromStdString(names.front())),
-                        QMessageBox::Yes | QMessageBox::No, this);
-        box.setObjectName(QStringLiteral("characterStyleDelete"));
+    // Il demande d'abord, chaque panneau avec son « Ne plus afficher » (PhotoCraft #27579, #31491)
+    const QString skipKey = paragraph_ ? QStringLiteral("dialogs/paragraphStyleDeleteSkip") : QStringLiteral("dialogs/characterStyleDeleteSkip");
+    if (!QSettings().value(skipKey).toBool()) {
+        const QString one = QString::fromStdString(names.front());
+        const QString question = paragraph_ ? (names.size() > 1 ? tr("Supprimer les styles de paragraphes sélectionnés ?") : tr("Supprimer le style de paragraphe « %1 » ?").arg(one))
+                                            : (names.size() > 1 ? tr("Supprimer les styles de caractères sélectionnés ?") : tr("Supprimer le style de caractère « %1 » ?").arg(one));
+        QMessageBox box(QMessageBox::Warning, paragraph_ ? tr("Styles de paragraphes") : tr("Styles de caractères"), question, QMessageBox::Yes | QMessageBox::No, this);
+        box.setObjectName(paragraph_ ? QStringLiteral("paragraphStyleDelete") : QStringLiteral("characterStyleDelete"));
         box.button(QMessageBox::Yes)->setText(tr("Oui"));
         box.button(QMessageBox::No)->setText(tr("Non"));
         box.setDefaultButton(QMessageBox::Yes);
@@ -376,7 +378,7 @@ void TextStylesPanel::deleteSelected()
         box.setCheckBox(skip);
         const QPointer<Session> asked = session_;
         if (box.exec() != QMessageBox::Yes || !asked || asked != session_) return;
-        if (skip->isChecked()) QSettings().setValue(QStringLiteral("dialogs/characterStyleDeleteSkip"), true); // avec Oui seulement
+        if (skip->isChecked()) QSettings().setValue(skipKey, true); // avec Oui seulement
     }
     const auto remove = [&](img::Document& d) {
         bool any = false;

@@ -32893,6 +32893,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Supprimer les styles de caractères sélectionnés ?</source>
         <translation>Delete selected character styles?</translation>
     </message>
+    <message>
+        <source>Styles de paragraphes</source>
+        <translation>Paragraph Styles</translation>
+    </message>
+    <message>
+        <source>Supprimer les styles de paragraphes sélectionnés ?</source>
+        <translation>Delete selected paragraph styles?</translation>
+    </message>
+    <message>
+        <source>Supprimer le style de paragraphe « %1 » ?</source>
+        <translation>Delete the paragraph style “%1”?</translation>
+    </message>
     <message numerus="yes">
         <source>%n style(s) de paragraphe chargé(s).</source>
         <translation>

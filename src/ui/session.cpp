@@ -4082,6 +4082,11 @@ void Session::takeBackLayers(std::vector<img::Layer> layers, int active)
     emit pixelsChanged(docRect());
 }
 
+QString Session::emptyMoveWhy()
+{
+    return tr("Impossible de déplacer la sélection : la zone sélectionnée est vide.");
+}
+
 QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)
 {
     dropFloating();
@@ -4113,7 +4118,7 @@ QString Session::beginMoveSelected(bool duplicate, img::Rgba8 background)
     liftedBy_ = {};
     if (lifting_->bounds.empty()) {
         lifting_.reset();
-        return tr("Impossible de déplacer la sélection : la zone sélectionnée est vide.");
+        return emptyMoveWhy();
     }
     moveSelectedTo(0, 0);
     return {};

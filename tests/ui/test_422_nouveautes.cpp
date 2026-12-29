@@ -176,6 +176,92 @@ private slots:
         QTRY_COMPARE(panel.recent()->count(), 0);
         QVERIFY(!QSettings().contains(QStringLiteral("glyphs/recent")));
     }
+
+    // Une zone sélectionnée sans pixels ne se déplace pas : une alerte, pas d'étape, et la sélection reste (#27188)
+    void moveEmptyArea()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 80, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        s->newLayer(QStringLiteral("Carré"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {200, 60, 160, 255});
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Carré"));
+        s->selectMask(img::Mask::rect(100, 80, {60, 40, 20, 20}), QStringLiteral("Sélection"));
+        w.setTool(Tool::Move);
+        const int step = s->history().index();
+        const auto alerted = [&] {
+            for (auto* box : w.findChildren<QMessageBox*>())
+                if (box->isVisible() && box->text() == Session::emptyMoveWhy()) {
+                    box->button(QMessageBox::Ok)->click();
+                    return true;
+                }
+            return false;
+        };
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QTRY_VERIFY(alerted());
+        const QPoint at = canvas->fromDoc({70.5, 50.5}).toPoint();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+        QTRY_VERIFY(alerted());
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
+        QCOMPARE(s->history().index(), step);
+        QCOMPARE(s->doc().selection().bounds().x, 60);
+        // Sur des pixels, rien à dire
+        s->selectMask(img::Mask::rect(100, 80, {15, 15, 30, 20}), QStringLiteral("Sélection"));
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QCoreApplication::processEvents();
+        QVERIFY(!alerted());
+        QCOMPARE(int(s->doc().activeLayer()->pixelAt(15, 20).a), 0);
+        s->setUnsaved(false);
+    }
+
+    // Supprimer un style de paragraphe demande d'abord ; « Ne plus afficher » ne compte qu'avec Oui (#31491)
+    void paragraphStyleDeleteAsks()
+    {
+        const QString key = QStringLiteral("dialogs/paragraphStyleDeleteSkip");
+        QSettings().remove(key);
+        const auto back = qScopeGuard([key] { QSettings().setValue(key, true); });
+        Session s(img::Document(60, 40));
+        s.editTextStyleList([](img::Document& d) {
+            for (const char* name : {"Titre", "Corps", "Note"}) {
+                img::TextStyle style;
+                style.name = name;
+                d.textStyles.paragraph.push_back(style);
+            }
+            return true;
+        });
+        ToolState tools;
+        TextStylesPanel panel(&tools, true);
+        panel.setSession(&s);
+        QCOMPARE(panel.list()->count(), 4);
+        const auto remove = [&](bool yes) {
+            QString asked;
+            QTimer::singleShot(0, &panel, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                asked = box->text();
+                box->checkBox()->setChecked(true);
+                box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+            });
+            panel.deleteSelected();
+            return asked;
+        };
+        panel.list()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
+        const QString name = panel.list()->item(1)->text();
+        QCOMPARE(remove(false), QStringLiteral("Supprimer le style de paragraphe « %1 » ?").arg(name));
+        QVERIFY(s.doc().textStyles.paragraph.size() == 3 && !QSettings().contains(key));
+        panel.list()->item(2)->setSelected(true);
+        QCOMPARE(remove(true), QStringLiteral("Supprimer les styles de paragraphes sélectionnés ?"));
+        QVERIFY(s.doc().textStyles.paragraph.size() == 1 && QSettings().value(key).toBool());
+        panel.list()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
+        QCOMPARE(remove(true), QString()); // plus de question
+        QVERIFY(s.doc().textStyles.paragraph.empty());
+    }
 };
 static const UiTestsIn<UiTest422Nouveautes> registered;
 #include "test_422_nouveautes.moc"
