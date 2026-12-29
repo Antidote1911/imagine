@@ -661,7 +661,12 @@ void MainWindow::createMenus()
             menu->addSeparator();
             continue;
         }
-        const QString id = QLatin1String(e.id), label = QString::fromUtf8(e.label());
+        const QString id = QLatin1String(e.id);
+        QString label = QString::fromUtf8(e.label());
+#ifndef Q_OS_MACOS
+        // Pas de Finder ici : le gestionnaire de fichiers, comme au menu des onglets (PhotoCraft #11401)
+        if (id == QLatin1String("layer.smartObjects.revealInFinder")) label = tr("Afficher dans le gestionnaire de fichiers");
+#endif
         if (id == QLatin1String("type.openType.standardLigatures")) openTypeMenu_ = menu;
         if (id == QLatin1String("edit.transform.scale")) transformMenu_ = menu, transformMenuTitle_ = menu->title();
         if (id == QLatin1String("type.openType.numerals.default")) numeralsMenu_ = menu;
