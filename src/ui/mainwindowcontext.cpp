@@ -1038,7 +1038,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
             sep();
         };
         if (placement) {
-            v.push_back({QString(), tr("Placer"), [canvas] { canvas->commitTransform(); }});
+            v.push_back({QString(), tr("Placer"), [canvas] { canvas->applyTransform(); }});
             v.push_back({QString(), tr("Annuler"), [canvas] { canvas->cancelTransform(); }});
             sep();
             cmd("edit.transform.scale", tr("Homothétie"));

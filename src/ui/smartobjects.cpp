@@ -164,8 +164,13 @@ SmartPick smartPick(const img::Document& doc)
     return pick;
 }
 
-std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why, bool* cancelled)
+std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why, bool* cancelled, bool whole)
 {
+    // Un contenu à qui il manque une image ne remplace pas l'ancien (PhotoCraft #16550)
+    if (QFile file(path); whole && file.open(QIODevice::ReadOnly) && file.size() < (64 << 20) && imageio::svgLosesImage(file.readAll())) {
+        if (why) *why = tr("une image de ce SVG n'a pas pu être lue");
+        return nullptr;
+    }
     img::Document doc;
     if (!readDocument(path, doc, {}, why, false, false, true, cancelled)) return nullptr;
     doc.clearSelection();
@@ -500,7 +505,7 @@ bool MainWindow::replaceSmartContents(const QString& given)
     if (path.isEmpty()) return false;
     QString why;
     bool cancelled = false;
-    const auto c = readContents(path, &why, &cancelled);
+    const auto c = readContents(path, &why, &cancelled, true);
     if (cancelled) {
         statusBar()->showMessage(tr("Opération annulée."), 6000);
         return false;
@@ -804,6 +809,10 @@ void MainWindow::placeNextFile()
     while (auto* canvas = currentCanvas()) {
         Session* s = canvas->session();
         if (canvas->isTransforming() || idleSession() != s || !s->hasPendingPlaces()) break;
+        if (s->isWholeLate()) { // l'image d'avant se calcule encore ; abandonnée, sa boîte se rouvre
+            connect(s, &Session::wholeEnded, this, &MainWindow::placeNextFile, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+            return;
+        }
         // Une question de fermeture peut suivre la validation de la transformation.
         if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
             connect(dialog, &QDialog::finished, this, [this] { QTimer::singleShot(0, this, &MainWindow::placeNextFile); }, Qt::SingleShotConnection);
@@ -1100,7 +1109,7 @@ bool MainWindow::relinkSmartObject(const QString& given)
     if (path.isEmpty()) return false;
     QString why;
     bool cancelled = false;
-    const auto c = readContents(path, &why, &cancelled);
+    const auto c = readContents(path, &why, &cancelled, true);
     if (cancelled) {
         statusBar()->showMessage(tr("Opération annulée."), 6000);
         return false;

@@ -469,6 +469,21 @@ void Document::settleClipped(int i, const ClipGroup& before)
     }
 }
 
+// La portée des effets de ces calques : ceux d'un groupe s'ajoutent à ceux de ses calques
+static int nestedEffectsMargin(const std::vector<Layer>& layers, size_t from, size_t to)
+{
+    int most = 0;
+    std::vector<int> above; // la portée des groupes qui contiennent le calque, par profondeur
+    for (size_t k = to; k-- > from;) {
+        const Layer& l = layers[k];
+        const auto depth = static_cast<size_t>(std::max(l.depth, 0));
+        above.resize(depth + 1, 0);
+        above[depth] = (depth ? above[depth - 1] : 0) + (l.style && l.style->active() ? effectsMargin(*l.style) : 0);
+        most = std::max(most, above[depth]);
+    }
+    return most;
+}
+
 int Document::createStyleLayers(int i)
 {
     if (i < 0 || i >= layerCount()) return 0;
@@ -1354,10 +1369,9 @@ Rect strokeFrame(const std::array<double, 4>& box, const ShapeStroke& stroke)
 Rect paintedBounds(const std::vector<Layer>& layers, Rect canvas)
 {
     Rect area;
-    int margin = 0;
+    const int margin = nestedEffectsMargin(layers, 0, layers.size());
     for (const Layer& l : layers) {
         if (!l.visible) continue;
-        if (l.style && l.style->active()) margin = std::max(margin, effectsMargin(*l.style));
         if (l.artboard) area = area.united(l.artboard->rect);
         if (l.stroke && l.vmask)
             if (const auto b = l.vmask->path.controlBounds()) area = area.united(strokeFrame(*b, *l.stroke));
@@ -1838,7 +1852,7 @@ bool Document::hasContent(Rect r) const
         if (l.filterLayer) return true; // le filtre peut étendre la couverture des pixels voisins
         // Un style de calque peut peindre autour du calque (ou du groupe)
         if (l.style && l.style->active()) {
-            const int m = effectsMargin(*l.style);
+            const int m = nestedEffectsMargin(layers_, static_cast<size_t>(l.group ? subtreeStart(i) : i), static_cast<size_t>(i) + 1);
             const Rect grown{r.x - m, r.y - m, r.w + 2 * m, r.h + 2 * m};
             for (int k = l.group ? subtreeStart(i) : i; k <= i; ++k) {
                 const Layer& c = layers_[static_cast<size_t>(k)];
@@ -2726,10 +2740,7 @@ int Document::filterMarginAt(Rect r, int margin) const
 
 int Document::styleMargin() const
 {
-    int m = 0;
-    for (const Layer& l : layers_)
-        if (l.style && l.style->active()) m = std::max(m, 2 * effectsMargin(*l.style));
-    return m;
+    return 2 * nestedEffectsMargin(layers_, 0, layers_.size());
 }
 
 std::vector<Document::EffectFrame> Document::effectFrames() const
@@ -3239,6 +3250,24 @@ Rect Document::styleMapsArea(int i, const std::vector<int>& clipRun, Rect all, b
     return all.intersected({seen.x - *around, seen.y - *around, seen.w + 2 * *around, seen.h + 2 * *around});
 }
 
+// Ce dont se forment les effets d'un groupe : ses calques et leurs propres effets, qui débordent du cadre de leurs pixels (PhotoCraft #3274)
+Rect Document::effectsSource(int i, Rect frame) const
+{
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    if (!l.group || l.artboard || l.frame) return frame;
+    for (int c : childrenOf(i)) {
+        const Layer& child = layers_[static_cast<size_t>(c)];
+        if (!child.visible || child.adjustment || child.filterLayer) continue;
+        const bool styled = child.style && child.style->active();
+        if (!styled && !child.group) continue; // déjà dans le cadre
+        const Rect own = effectsSource(c, styleFrame(c));
+        if (own.empty()) continue;
+        const int m = styled ? effectsMargin(*child.style) : 0;
+        frame = frame.united({own.x - m, own.y - m, own.w + 2 * m, own.h + 2 * m});
+    }
+    return frame;
+}
+
 std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind, bool around,
                                                       const std::function<void(Rect, float*)>& shapeOf,
                                                       const std::function<std::shared_ptr<const EffectMaps>(std::vector<float>, Rect, Rect)>& make) const
@@ -3249,7 +3278,7 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
     // agrandi de cette portée et gardés pour les rectangles suivants (sans quoi chaque tuile refait les ombres,
     // lueurs et distances de tout son voisinage)
     // La zone des cartes : la forme et la portée des effets (effectsMargin compte déjà deux pixels de plus)
-    const Rect extent = overrideShape || frame.empty() ? bounds() : frame;
+    const Rect extent = overrideShape || frame.empty() ? bounds() : effectsSource(i, frame);
     const int reach = effectsMargin(*l.style);
     const Rect all{extent.x - reach, extent.y - reach, extent.w + 2 * reach, extent.h + 2 * reach};
     const Rect area = styleMapsArea(i, clipRun, all, kind != 0);

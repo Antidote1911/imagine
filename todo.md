@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [ ] Transformer pendant la lecture ou l'enregistrement d'une action se calcule encore sur place.
+- [ ] Filtres dynamiques : garder les étapes intermédiaires pour ne recalculer que la suite (#21753), gain non mesuré.
+- [x] Calques, série 443 : effets d'un groupe d'après ceux de ses calques (#3274), SVG à l'image manquante refusé (#16550), noms
+      de police des PSD (#3556, #1406), groupes Krita limités à 64 niveaux (#9419).
+- [ ] Noms de police des PSD : à ouvrir dans Photoshop.
 - [x] Fichiers, série 443 : préférences de deux fenêtres (#475), taille d'image refusée faute de mémoire (#1544), Ctrl+Inser et
       Maj+Inser (#531), droplets par raccourci `.lnk` et lisibles du seul propriétaire (#13718, #8870).
 - [ ] Droplet `.lnk` jamais ouvert sur un vrai Windows.
@@ -153,7 +158,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       perspective (#3195) ; filtres d'objectif grisés sur un masque (#10457) ; Auto de Noir et blanc sous le filtre dynamique
       (#9301) ; alertes et refus de Pièce, Correcteur et Mode d'empilement (#12387, #12111, #770).
 - [x] Masque de texte : la partie hors de l'image reste dans la sélection (#12074), série 439 (`typeMaskOutside439`).
-- [ ] Masque filtrant : Transformation manuelle ne l'emporte pas encore.
+- [x] Masque filtrant : Transformation manuelle et Déformation l'emportent, séries 437 et 443 (`test_445_calques.cpp`).
 - [x] Panneau Motifs : groupes créés, renommés, supprimés, gardés vides (#10656), série 443. Le fichier devient `IMPT2` avec un
       groupe vide ou de l'utilisateur, `IMPT1` sinon.
 - [x] TIFF en calques : bloc `LMsk` écrit et relu (#9095), série 440. À vérifier dans Photoshop.
@@ -194,11 +199,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       436. Restent partagées, comme dans PhotoCraft : Correcteur localisé et Pinceau correcteur.
 - [x] Échap pendant un glisser avec Déplacement, ou pendant le tracé d'un rectangle ou d'une ellipse de sélection, abandonne le
       geste. Série 436.
-- [ ] Anciens numéros PhotoCraft du domaine calques survolés seulement (70), à comparer, #16550, #19506, #2348 et #6770 d'abord :
-      #30 #60 #76 #108 #122 #139 #147 #157 #180 #396 #465 #686 #699 #940 #1097 #1473 #1831 #1846 #2059 #2085 #2256 #2348 #2454
-      #2592 #2739 #3556 #3652 #3676 #3792 #3795 #3873 #3979 #4462 #4653 #4945 #4960 #4974 #5171 #6570 #6680 #6770 #7194 #7236
-      #7246 #7248 #7265 #7314 #7564 #7620 #8169 #8359 #8666 #8865 #8920 #8992 #9419 #9683 #9827 #10113 #10160 #10474 #10983 #11249
-      #12519 #16072 #16550 #19506 #21093 #21465 #21753.
+- [x] Anciens numéros PhotoCraft du domaine calques survolés (70), comparés en série 443 ; #3979 et #2059 lus vite.
 - [x] Masques, série 433 (`test_432_objetsb.cpp`) : le bouton de masque du panneau Calques ajoute un masque vectoriel à un calque
       déjà masqué (#2075), celui du panneau Tracés emploie le tracé choisi.
 - [x] Molette et boîtes, série 433 : défiler un panneau ne change plus un réglage (#11353), ni le style de déformation (#15011) ;
@@ -209,8 +210,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       Échap. Série 437.
 - [x] Grandes transformations de plusieurs calques, d'un texte ou d'un objet dynamique, Marionnette et Déformation de perspective
       calculées à part, série 439 (`test_438_objetsb.cpp`).
-- [ ] Encore calculés sur place : Échelle basée sur le contenu, transformation du masque seul, d'une sélection, d'un tracé, d'une
-      forme, d'une copie, d'un fichier importé ou rejouée par une action.
+- [x] Échelle basée sur le contenu, masque seul, sélection, copie et fichier importé transformés à part, série 443. Tracés et
+      formes restent sur place (moins de 30 ms sur 8000 × 6000).
 - [x] Palier de zoom animé (#18683), raison d'une commande grisée au raccourci (#7107), chiffres arabes, hindi et farsi et romain
       vertical (#32323, #32326) ; pipette du sélecteur (#1232) : sans objet.
 - [x] Déformation ou transformation ouverte à la fermeture d'une fenêtre : le filtre des touches ne lit plus une vue en cours de

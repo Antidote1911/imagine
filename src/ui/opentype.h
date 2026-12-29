@@ -46,6 +46,9 @@ void sortByGlyphId(std::vector<FontGlyph>& glyphs);
 // Les variantes d'un seul caractère
 std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch);
 
+// Le nom PostScript du fichier de police pour ce style, instance d'une police variable comprise ; vide : inconnu. D'un fil quelconque
+std::string installedPostScriptName(const std::string& family, const std::string& style);
+
 // La police a ses propres petites capitales (fonction smcp)
 bool hasSmallCaps(const QFont& font);
 

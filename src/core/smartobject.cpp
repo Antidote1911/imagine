@@ -1033,9 +1033,10 @@ bool transformSmartLayer(Layer& l, const Homography& h, std::optional<Resample> 
     return transformSmartObject(l, h, {}, preference);
 }
 
-bool warpSmartObject(Layer& l, const Warp& w)
+bool warpSmartObject(Layer& l, const Warp& w, Resample masks)
 {
     if (!l.smart) return false;
+    mapFilterMask(l, [&](LayerMask& m) { warpLayerMask(m, w, masks); }); // comme les masques liés du calque (PhotoCraft)
     SmartObject sm = folded(l);
     sm.steps.emplace_back(w);
     const bool kept = keptFilter(sm);

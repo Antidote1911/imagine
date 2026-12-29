@@ -227,6 +227,13 @@ std::pair<std::string, std::string> fontFromPostScript(const std::string& name)
     return {spaced, weight};
 }
 
+// setPostScriptNames ; dans une fonction, pour être prêt quel que soit l'ordre des initialisations
+std::function<std::string(const std::string&, const std::string&)>& installedNames()
+{
+    static std::function<std::string(const std::string&, const std::string&)> names;
+    return names;
+}
+
 std::string postScriptName(const CharStyle& s, const std::vector<std::string>& known)
 {
     const std::string style = s.style.empty() ? "Regular" : s.style;
@@ -235,6 +242,9 @@ std::string postScriptName(const CharStyle& s, const std::vector<std::string>& k
     // L'instance droite d'une police variable, ouverte sous sa famille : « JosefinSansRoman-Bold » (PhotoCraft #11527)
     for (const std::string& k : known)
         if (fontFromPostScript(k) == std::pair(s.family + " Roman", style)) return k;
+    // Photoshop cherche une police sous ce nom : celui du fichier de police, pas un nom composé (PhotoCraft #3556)
+    if (installedNames())
+        if (std::string name = installedNames()(s.family, s.style); !name.empty()) return name;
     std::string out;
     for (const char c : s.family.empty() ? std::string("Inter") : s.family)
         if (c != ' ') out.push_back(c);
@@ -1868,3 +1878,4 @@ void restoreHyphenation(Document& doc, const std::set<size_t>& settled)
 } // namespace img::psd
 
 std::pair<std::string, std::string> img::fontOfPostScript(const std::string& name) { return psd::fontFromPostScript(name); }
+void img::setPostScriptNames(std::function<std::string(const std::string&, const std::string&)> names) { psd::installedNames() = std::move(names); }

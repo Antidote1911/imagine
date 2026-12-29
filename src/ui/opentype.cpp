@@ -266,6 +266,60 @@ std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch)
 }
 
 // Qt n'énumère pas toujours les instances nommées d'une police chargée par l'application.
+// Un texte de la table « name », en anglais ; vide : absent
+static QString fontName(hb_face_t* face, hb_ot_name_id_t id)
+{
+    const auto lang = hb_language_from_string("en", -1);
+    unsigned size = hb_ot_name_get_utf8(face, id, lang, nullptr, nullptr) + 1;
+    QByteArray name(static_cast<qsizetype>(size), Qt::Uninitialized);
+    hb_ot_name_get_utf8(face, id, lang, &size, name.data());
+    return QString::fromUtf8(name.constData(), size);
+}
+
+static std::string readPostScriptName(const QString& family, const QString& style)
+{
+    const auto key = [](QString s) { return s.remove(QLatin1Char(' ')).toLower(); };
+    if (!qGuiApp || family.isEmpty() || !QFontDatabase::hasFamily(family)) return {};
+    const QFont wanted = textAxisFont(family, style);
+    QRawFont raw = QRawFont::fromFont(wanted);
+    if (!raw.isValid() || raw.familyName().compare(family, Qt::CaseInsensitive) != 0) return {};
+    const Face face(hb_face_create_for_tables(tableFor, &raw, nullptr), hb_face_destroy);
+    if (const unsigned count = hb_ot_var_get_named_instance_count(face.get()); hb_ot_var_get_axis_count(face.get())) {
+        const QString name = style.isEmpty() ? QStringLiteral("Regular") : style;
+        for (unsigned i = 0; i < count; ++i) {
+            const QString own = fontName(face.get(), hb_ot_var_named_instance_get_subfamily_name_id(face.get(), i));
+            if (key(own) != key(name)) continue;
+            if (const auto id = hb_ot_var_named_instance_get_postscript_name_id(face.get(), i); id != HB_OT_NAME_ID_INVALID)
+                if (const QString ps = fontName(face.get(), id); !ps.isEmpty()) return ps.toStdString();
+            // Sans nom à elle : le préfixe des instances, ou la famille, et le style sans ses espaces (Adobe, note 5902)
+            QString prefix = fontName(face.get(), HB_OT_NAME_ID_VARIATIONS_PS_PREFIX);
+            if (prefix.isEmpty()) prefix = fontName(face.get(), HB_OT_NAME_ID_TYPOGRAPHIC_FAMILY);
+            if (prefix.isEmpty()) prefix = fontName(face.get(), HB_OT_NAME_ID_FONT_FAMILY);
+            if (prefix.isEmpty()) return {};
+            return (prefix + QLatin1Char('-') + own).remove(QLatin1Char(' ')).toStdString();
+        }
+        return {};
+    }
+    // Le style demandé, pas celui que la police prend à sa place
+    if (!style.isEmpty() && key(raw.styleName()) != key(style) &&
+        (raw.weight() != wanted.weight() || (raw.style() != QFont::StyleNormal) != (wanted.style() != QFont::StyleNormal))) return {};
+    return fontName(face.get(), HB_OT_NAME_ID_POSTSCRIPT_NAME).toStdString();
+}
+
+std::string installedPostScriptName(const std::string& family, const std::string& style)
+{
+    static std::mutex lock;
+    static std::map<std::pair<std::string, std::string>, std::string> known;
+    static const auto connection = qGuiApp ? QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, qGuiApp, [] {
+        const std::lock_guard guard(lock);
+        known.clear();
+    }) : QMetaObject::Connection();
+    const std::lock_guard guard(lock);
+    const auto [it, fresh] = known.try_emplace({family, style});
+    if (fresh) it->second = readPostScriptName(QString::fromStdString(family), QString::fromStdString(style));
+    return it->second;
+}
+
 std::vector<FontAxisRange> fontAxisRanges(const QRawFont& font, const QString& style)
 {
     QRawFont raw = font;
@@ -277,12 +331,7 @@ std::vector<FontAxisRange> fontAxisRanges(const QRawFont& font, const QString& s
     std::vector<float> coords;
     const unsigned count = hb_ot_var_get_named_instance_count(face.get());
     for (unsigned i = 0; i < count && !style.isEmpty(); ++i) {
-        const auto id = hb_ot_var_named_instance_get_subfamily_name_id(face.get(), i);
-        const auto lang = hb_language_from_string("en", -1);
-        unsigned size = hb_ot_name_get_utf8(face.get(), id, lang, nullptr, nullptr) + 1;
-        QByteArray name(static_cast<qsizetype>(size), Qt::Uninitialized);
-        hb_ot_name_get_utf8(face.get(), id, lang, &size, name.data());
-        if (style.compare(QString::fromUtf8(name.constData(), size), Qt::CaseInsensitive) != 0) continue;
+        if (style.compare(fontName(face.get(), hb_ot_var_named_instance_get_subfamily_name_id(face.get(), i)), Qt::CaseInsensitive) != 0) continue;
         coords.resize(n);
         unsigned length = n;
         hb_ot_var_named_instance_get_design_coords(face.get(), i, &length, coords.data());

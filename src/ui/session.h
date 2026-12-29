@@ -1925,8 +1925,7 @@ public:
     // transformation ; vide pour un autre calque, un cadre d'image, un objet déformé ou au contenu illisible (PhotoCraft)
     std::optional<std::pair<QRectF, img::Homography>> smartBox(int i) const;
     bool placing() const { return placement_.has_value(); } // une image importée attend sa boîte
-    // Un ou plusieurs calques entiers, ou leur partie choisie : ni un masque, ni une sélection, ni un tracé
-    bool transformingLayers() const { return floating_ && !floating_->outline && !floating_->maskOnly && !floating_->ofPath(); }
+    bool transformsApart() const { return floating_ && !floating_->ofPath(); } // un tracé seul est toujours rapide
     bool transformingPixelLayer() const // un calque de pixels, seul
     {
         return floating_ && floating_->members.empty() && !floating_->outline && !floating_->maskOnly && !floating_->ofPath() && floating_->original.hasPixels() &&
@@ -2493,6 +2492,8 @@ private:
     void bendPixels(Floating f, const QString& name, Bend bend);
     static void bendLayer(img::Layer& l, const Bend& bend, bool keepsText);
     void endTransformWhole(const Floating& f, const QString& name, Bend bend);
+    void endTransformOutline(Floating f, const QString& label, Bend bend);
+    void endTransformMask(Floating f, const QString& name, Bend bend);
     void endTransformMany(Floating f, const QString& name, Bend bend);
     void restoreMany(const Floating& f); // les calques d'avant
     void transformApart(const QString& name, QRect before, uint64_t uid, WholeWork work, std::function<void()> keep = {});

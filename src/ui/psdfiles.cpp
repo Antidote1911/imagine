@@ -3,6 +3,7 @@
 #include "filebands.h"
 #include "imageio.h"
 #include "jpegreader.h"
+#include "opentype.h"
 #include "preferences.h"
 #include "session.h"
 #include "textrender.h"
@@ -22,6 +23,8 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QLocale>
+
+#include <map>
 
 namespace psdfiles {
 
@@ -82,26 +85,64 @@ void tell(QStringList* notes, const std::vector<std::string>& warnings)
         for (const std::string& w : warnings) *notes << QString::fromStdString(w);
 }
 
+const bool named = (img::setPostScriptNames(installedPostScriptName), true);
+
+// Un nom PostScript ne dit pas où sont les espaces d'une famille : « DejaVuSans » lu « Deja Vu Sans » est la famille installée
+// « DejaVu Sans », dont le style droit s'appelle « Book » (PhotoCraft #1406). Il peut aussi ne rien devoir au nom de la famille :
+// « Adwaita Sans » s'y appelle « InterVariable ». Rend faux si aucune police ne le porte
+bool findInstalled(const QStringList& families, std::string& family, std::string& style)
+{
+    static const auto key = [](QString s) { return s.removeIf([](QChar c) { return !c.isLetterOrNumber(); }).toLower(); };
+    const QString asked = key(QString::fromStdString(family));
+    const std::pair wanted{family, style.empty() ? std::string("Regular") : style};
+    // Une famille installée peut nommer son style autrement : « -Oblique » est lu « Italic »
+    const QString exact = QString::fromStdString(family);
+    for (const QString& f : families.contains(exact) ? QStringList{exact} : families) {
+        const QStringList styles = QFontDatabase::styles(f);
+        if (styles.isEmpty()) continue;
+        // Une seule police lue par famille : ses autres styles ont le même préfixe
+        const QString own = key(f);
+        if (!own.startsWith(asked) && !asked.startsWith(own) &&
+            img::fontOfPostScript(installedPostScriptName(f.toStdString(), styles.front().toStdString())).first != family) continue;
+        for (const QString& s : styles)
+            if (const std::string ps = installedPostScriptName(f.toStdString(), s.toStdString()); !ps.empty() && img::fontOfPostScript(ps) == wanted) {
+                family = f.toStdString(), style = s.toStdString();
+                return true;
+            }
+    }
+    return false;
+}
+
 // Une police variable qui a aussi des italiques nomme ses instances droites « JosefinSansRoman-Bold » : la famille installée est
 // « Josefin Sans » (PhotoCraft #11527)
-void findVariableFamilies(img::Document& doc)
+void findFamilies(img::Document& doc)
 {
     static constexpr std::string_view kRoman = " Roman";
-    const auto fix = [](std::string& family) {
-        if (!family.ends_with(kRoman) || QFontDatabase::hasFamily(QString::fromStdString(family))) return;
+    std::map<std::pair<std::string, std::string>, std::pair<std::string, std::string>> known;
+    const QStringList families = QFontDatabase::families(); // hasFamily suit aussi les alias du système
+    const auto fix = [&](std::string& family, std::string& style) {
+        if (family.empty()) return;
+        const QString installed = QString::fromStdString(family);
+        if (families.contains(installed) && (style.empty() || QFontDatabase::styles(installed).contains(QString::fromStdString(style)))) return;
+        const std::pair asked{family, style};
+        if (const auto it = known.find(asked); it != known.end()) return void(std::tie(family, style) = it->second);
+        const bool found = findInstalled(families, family, style);
+        known[asked] = {family, style};
+        if (found || !family.ends_with(kRoman) || QFontDatabase::hasFamily(installed)) return;
         const std::string own = family.substr(0, family.size() - kRoman.size());
         if (QFontDatabase::hasFamily(QString::fromStdString(own))) family = own;
+        known[asked] = {family, style};
     };
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (!doc.layer(i).text) continue;
         img::TextContent t = *doc.layer(i).text;
-        fix(t.family);
-        for (img::CharRun& r : t.runs) fix(r.style.family);
+        fix(t.family, t.style);
+        for (img::CharRun& r : t.runs) fix(r.style.family, r.style.style);
         if (t != *doc.layer(i).text) doc.layer(i).text = std::make_shared<const img::TextContent>(std::move(t));
     }
     for (auto* styles : {&doc.textStyles.character, &doc.textStyles.paragraph})
-        for (img::TextStyle& s : *styles) fix(s.chars.value.family);
-    fix(doc.textStyles.basic.chars.value.family);
+        for (img::TextStyle& s : *styles) fix(s.chars.value.family, s.chars.value.style);
+    fix(doc.textStyles.basic.chars.value.family, doc.textStyles.basic.chars.value.style);
 }
 
 // ag-psd, GIMP et d'autres écrivent un texte sans pixels, que Photoshop dessine à l'ouverture (PhotoCraft #1406)
@@ -165,7 +206,7 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
     }
     doc = std::move(opened);
     if (qGuiApp) {
-        findVariableFamilies(doc);
+        findFamilies(doc);
         renderBareTexts(doc);
     }
     doc.xmp = img::psdXmp(doc);
