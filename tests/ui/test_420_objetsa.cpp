@@ -287,6 +287,28 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Hors du RVB, le Lasso magnétique suit la fusion quand le calque actif n'a pas de pixels à lui (PhotoCraft #11686)
+    void magneticLassoSource420()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = openIn(w, img::ColorMode::Grayscale);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({50, 30, 80, 80}, img::Rgba8{0, 0, 0, 255});
+        s->newGroup(QStringLiteral("Vide"));
+        QVERIFY(s->doc().activeLayer()->group);
+        w.setTool(Tool::MagneticLasso);
+        w.tools().magnetic.width = 10;
+        drag(c, {46, 70}, {46, 70});
+        QVERIFY(c->magneticDrawing());
+        QVERIFY2(std::abs(c->magneticOutline().front().x() - 50) <= 1.5, qPrintable(QString::number(c->magneticOutline().front().x())));
+        QTest::keyClick(c, Qt::Key_Escape);
+        s->setUnsaved(false);
+    }
+
     // Le point de référence caché, une boîte plus petite que deux poignées se déplace par son centre (PhotoCraft #11247)
     void smallTransformBox420()
     {
