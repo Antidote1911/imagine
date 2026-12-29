@@ -29,9 +29,9 @@ public:
     // name : préfixe des noms d'objets (« typeTaskBar » donne typeTaskBarGrip, typeTaskBarMore, typeTaskBarMenu)
     explicit ContextTaskBar(const QString& name, QWidget* parent = nullptr);
 
-    // Place la barre dans la vue (taille view) sous anchor, l'étendue de ce qu'elle concerne dans la vue. context identifie
+    // Place la barre dans view (la vue sans ses règles ni ses barres de défilement) sous anchor, l'étendue de ce qu'elle concerne dans la vue. context identifie
     // ce contexte : un autre remet une barre déplacée (mais pas épinglée) à sa place automatique.
-    void place(QRectF anchor, QSize view, const QString& context, Align align = Align::Center);
+    void place(QRectF anchor, QRect view, const QString& context, Align align = Align::Center);
     void resetPosition();
     bool pinned() const { return place_.pinned; }
     void setPinned(bool on); // en gardant la barre où elle est
@@ -41,7 +41,7 @@ public:
     // La place commune à toutes les barres (retenue d'une barre à l'autre)
     struct Place {
         bool pinned = false;
-        std::optional<QPoint> at;     // épinglée : coin supérieur gauche dans la vue
+        std::optional<QPoint> at;     // épinglée : coin supérieur gauche depuis celui de la vue
         std::optional<QPoint> offset; // déplacée : décalage depuis la place automatique
         QString context;
     };
@@ -58,7 +58,7 @@ public:
 
 signals:
     void hideRequested(); // « Masquer la barre » du menu ⋯
-    void pinnedChanged(bool on);
+    void placed(); // épinglée, désépinglée, ou déplacée épinglée : à retenir
 
 protected:
     QHBoxLayout* body() const { return body_; }
@@ -75,7 +75,7 @@ private:
     QWidget* grip_ = nullptr;
     Place& place_;
     QRectF anchor_;
-    QSize view_;
+    QRect view_;
     Align align_ = Align::Center;
     QPoint dragStart_, dragOrigin_;
     bool dragging_ = false;

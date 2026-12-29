@@ -2488,7 +2488,11 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
     }
     if (!bar) return nullptr;
     connect(bar, &ContextTaskBar::hideRequested, this, [this] { commands_[QStringLiteral("window.panel.contextualTaskBar")]->setChecked(false); });
-    connect(bar, &ContextTaskBar::pinnedChanged, this, [](bool on) { QSettings().setValue(QStringLiteral("taskBar/pinned"), on); });
+    connect(bar, &ContextTaskBar::placed, this, [] {
+        const ContextTaskBar::Place& place = ContextTaskBar::sharedPlace();
+        QSettings().setValue(QStringLiteral("taskBar/pinned"), place.pinned);
+        place.pinned && place.at ? QSettings().setValue(QStringLiteral("taskBar/at"), *place.at) : QSettings().remove(QStringLiteral("taskBar/at"));
+    });
     return bar;
 }
 
@@ -2657,7 +2661,7 @@ void MainWindow::updateTaskBar()
         toggle->setToolTip(tip);
         toggle->setAccessibleName(tip);
     }
-    taskBar_->place(anchor, c->size(), context, align);
+    taskBar_->place(anchor, c->openArea().toRect(), context, align); // ni sur les règles ni sur les barres de défilement (PhotoCraft #16231)
     taskBar_->show();
     taskBar_->raise();
 }

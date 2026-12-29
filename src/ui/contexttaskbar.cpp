@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -147,7 +148,7 @@ QPoint ContextTaskBar::unmoved() const
     QPoint p(align_ == Align::Center ? static_cast<int>(std::lround(anchor_.center().x() - s.width() / 2.0)) : static_cast<int>(std::lround(anchor_.left())),
              static_cast<int>(std::lround(anchor_.bottom())) + kGap);
     // Au-dessus quand la place manque en bas
-    if (p.y() + s.height() > view_.height() - kMargin && anchor_.top() - kGap - s.height() >= kMargin)
+    if (p.y() + s.height() > view_.y() + view_.height() - kMargin && anchor_.top() - kGap - s.height() >= view_.y() + kMargin)
         p.setY(static_cast<int>(std::lround(anchor_.top())) - kGap - s.height());
     return p;
 }
@@ -155,14 +156,14 @@ QPoint ContextTaskBar::unmoved() const
 void ContextTaskBar::apply()
 {
     const QSize s = size();
-    QPoint p = place_.pinned && place_.at ? *place_.at : unmoved() + (!place_.pinned && place_.offset ? *place_.offset : QPoint());
+    QPoint p = place_.pinned && place_.at ? view_.topLeft() + *place_.at : unmoved() + (!place_.pinned && place_.offset ? *place_.offset : QPoint());
     // Toujours dans la vue, les bords gauche et haut d'abord
-    p.setX(std::clamp(p.x(), kMargin, std::max(kMargin, view_.width() - s.width() - kMargin)));
-    p.setY(std::clamp(p.y(), kMargin, std::max(kMargin, view_.height() - s.height() - kMargin)));
+    p.setX(view_.x() + std::clamp(p.x() - view_.x(), kMargin, std::max(kMargin, view_.width() - s.width() - kMargin)));
+    p.setY(view_.y() + std::clamp(p.y() - view_.y(), kMargin, std::max(kMargin, view_.height() - s.height() - kMargin)));
     if (pos() != p) move(p);
 }
 
-void ContextTaskBar::place(QRectF anchor, QSize view, const QString& context, Align align)
+void ContextTaskBar::place(QRectF anchor, QRect view, const QString& context, Align align)
 {
     if (context != place_.context) {
         place_.context = context;
@@ -181,30 +182,28 @@ void ContextTaskBar::setPinned(bool on)
     if (on == place_.pinned) return;
     place_.pinned = on;
     if (on) {
-        place_.at = pos(); // épinglée là où elle est
+        place_.at = pos() - view_.topLeft(); // épinglée là où elle est
     } else {
         // Désépinglée : elle suit de nouveau son ancre, depuis là où elle est
         place_.at.reset();
         const QPoint d = pos() - unmoved();
         place_.offset = d.isNull() ? std::nullopt : std::optional<QPoint>(d);
     }
-    emit pinnedChanged(on);
+    emit placed();
 }
 
 void ContextTaskBar::resetPosition()
 {
     place_.at.reset();
     place_.offset.reset();
-    if (place_.pinned) {
-        place_.pinned = false;
-        emit pinnedChanged(false);
-    }
+    const bool pinned = std::exchange(place_.pinned, false);
     apply();
+    if (pinned) emit placed();
 }
 
 void ContextTaskBar::dragTo(QPoint p)
 {
-    if (place_.pinned) place_.at = p;
+    if (place_.pinned) place_.at = p - view_.topLeft();
     else place_.offset = p - unmoved();
     apply();
 }
@@ -226,6 +225,7 @@ bool ContextTaskBar::eventFilter(QObject* watched, QEvent* e)
             return true;
         } else if (e->type() == QEvent::MouseButtonRelease && dragging_) {
             dragging_ = false;
+            if (place_.pinned && pos() != dragOrigin_) emit placed();
             return true;
         }
     }

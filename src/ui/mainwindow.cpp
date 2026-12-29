@@ -583,8 +583,9 @@ void MainWindow::createBars()
         prefs_.save();
         if (CanvasWidget* c = currentCanvas()) c->update();
     });
-    // Barre des tâches contextuelle du texte : posée sur la vue du document en cours
+    // La barre des tâches contextuelle épinglée retrouve sa place d'un lancement à l'autre (PhotoCraft #19762)
     ContextTaskBar::sharedPlace() = {QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool(), {}, {}, {}};
+    if (const QVariant at = QSettings().value(QStringLiteral("taskBar/at")); at.isValid()) ContextTaskBar::sharedPlace().at = at.toPoint();
     // Outils Texte
     connect(optionsBar_, &OptionsBar::warpTextRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
     connect(optionsBar_, &OptionsBar::familyHovered, this, &MainWindow::previewTextFamily);
