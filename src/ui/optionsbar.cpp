@@ -6671,6 +6671,7 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
             for (const img::BlendMode m : img::greyedModes(documentTarget_->doc().color.format))
                 if (auto* item = model->item(history_.mode->findData(static_cast<int>(m)))) item->setEnabled(false);
     setPaintModesEnabled(cloneMode_, transparency, colour);
+    setPaintModesEnabled(patternStamp_.mode, transparency, colour); // Derrière et Effacer grisés sur l'arrière-plan (PhotoCraft #12879)
     for (QComboBox* mode : {brush_.mode, pencil_.mode, history_.mode}) nameNormalMode(mode, true);
     for (QComboBox* mode : {cloneMode_, patternStamp_.mode}) nameNormalMode(mode, false);
     configureFillModes(bucketMode_, indexed, transparency, false);
@@ -6685,7 +6686,7 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     outline_.transparency = transparency;
     outline_.indexed = indexed;
     syncOutlineFill();
-    setPaintModesEnabled(gradientMode_, transparency, true);
+    setPaintModesEnabled(gradientMode_, transparency, colour); // un masque n'a que faire des modes de couleur (PhotoCraft #18634)
     {
         // Le réglage reste celui de l'utilisateur ; un mode refusé par ce document se montre et se peint Normal
         const QSignalBlocker block(gradientMode_);

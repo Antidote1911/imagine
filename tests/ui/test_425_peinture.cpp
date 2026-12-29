@@ -93,6 +93,49 @@ private slots:
             QVERIFY(labAt(120, 50)[1] > 60 && labAt(120, 50)[1] < 100);
         }
     }
+
+    // Tampon de motif : la barre grise Derrière et Effacer sur l'arrière-plan, comme pour les autres pinceaux (PhotoCraft #12879)
+    void patternStampGreysBehindOnTheBackground()
+    {
+        MainWindow w;
+        w.resize(1700, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(80, 60, true);
+        QVERIFY(canvas->session()->doc().layer(0).background);
+        w.setTool(Tool::PatternStamp);
+        QTRY_VERIFY(modeList(w));
+        QTRY_VERIFY(!offers(modeList(w), img::BlendMode::Behind));
+        QVERIFY(offers(modeList(w), img::BlendMode::Dissolve) && offers(modeList(w), img::BlendMode::Darken));
+        canvas->session()->addLayer();
+        QTRY_VERIFY(offers(modeList(w), img::BlendMode::Behind));
+    }
+
+    // Dégradé classique sur un masque de fusion : les six modes de couleur sont grisés, avec Derrière (PhotoCraft #18634)
+    void classicGradientGreysColourModesOnAMask()
+    {
+        using enum img::BlendMode;
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 80, 60);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        w.tools().gradient.classic = true;
+        w.setTool(Tool::Gradient);
+        QTRY_VERIFY(modeList(w));
+        const auto greyed = [&] {
+            int n = 0;
+            for (const img::BlendMode m : {DarkerColor, LighterColor, Hue, Saturation, Color, Luminosity}) n += !offers(modeList(w), m);
+            return n;
+        };
+        QTRY_COMPARE(greyed(), 0);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setEditingMask(true);
+        
+        QTRY_COMPARE(greyed(), 6);
+        QVERIFY(!offers(modeList(w), Behind) && offers(modeList(w), Multiply) && offers(modeList(w), Difference));
+        s->setEditingMask(false);
+        QTRY_COMPARE(greyed(), 0);
+    }
 };
 
 static const UiTestsIn<UiTest425Peinture> registered;
