@@ -1314,6 +1314,27 @@ void CanvasWidget::drawSmartGuide(QPainter& p, QPointF a, QPointF b, QColor colo
 
 void CanvasWidget::paintSmartGuides(QPainter& p)
 {
+    // Préférences › Interface : le cadre du calque glissé et une flèche depuis sa place, au lieu de ses pixels (PhotoCraft #484)
+    if (drag_ == Drag::MoveLayer && tools_->outlineLayerDrags && lockedDrag_ == LockedDrag::None && !moved_.isNull() && !moveShown_.empty()) {
+        const QRectF from(moveShown_.x, moveShown_.y, moveShown_.w, moveShown_.h), to = from.translated(moved_);
+        const QPointF a = fromDoc(from.center()), b = fromDoc(to.center());
+        QLineF head(b, a);
+        head.setLength(9);
+        const double angle = head.angle();
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(Qt::NoBrush);
+        for (const auto& pen : {QPen(Qt::black, 3), QPen(Qt::white, 1)}) {
+            p.setPen(pen);
+            p.drawPolygon(QPolygonF{fromDoc(to.topLeft()), fromDoc(to.topRight()), fromDoc(to.bottomRight()), fromDoc(to.bottomLeft())});
+            p.drawLine(a, b);
+            for (const double side : {-25., 25.}) {
+                head.setAngle(angle + side);
+                p.drawLine(head);
+            }
+        }
+        p.restore();
+    }
     const SmartMeasure measured = smartMeasure();
     std::vector<QLineF> measures = smartGaps_;
     measures.insert(measures.end(), measured.lines.begin(), measured.lines.end());

@@ -7042,6 +7042,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         if (drag_ == Drag::MoveOutline) session_->moveOutlineTo(outlineStart_, total.x(), total.y());
         else if (drag_ == Drag::MoveSelected) session_->moveSelectedTo(total.x(), total.y());
+        else if (lockedDrag_ == LockedDrag::None && tools_->outlineLayerDrags) update(); // le calque attend le relâchement
         else if (lockedDrag_ == LockedDrag::None) {
             session_->moveActiveLayerBy(total.x() - moved_.x(), total.y() - moved_.y());
             if (moveCarries_ && total != moved_) session_->moveOutlineTo(moveOutline_, total.x(), total.y(), true);
@@ -7615,6 +7616,10 @@ void CanvasWidget::pointerRelease()
     }
     case Drag::MoveLayer:
         if (!moved_.isNull()) {
+            if (tools_->outlineLayerDrags) {
+                session_->moveActiveLayerBy(moved_.x(), moved_.y());
+                if (moveCarries_) session_->moveOutlineTo(moveOutline_, moved_.x(), moved_.y(), true);
+            }
             session_->commitMove(tr("Déplacement"), true);
             recordMove(moved_, (moveCopies_ ? recorder::Op::Copy : 0) | (moveCarries_ ? recorder::Op::WithSelection : 0));
         }

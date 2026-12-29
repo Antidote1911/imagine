@@ -1636,6 +1636,7 @@ void MainWindow::applyPreferences()
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     toolBox_->setGroupsOnHover(prefs_.toolGroupsOnHover);
     tools_.animatedZoom = prefs_.animatedZoom;
+    tools_.outlineLayerDrags = prefs_.outlineLayerDrags;
     tools_.flickPanning = prefs_.flickPanning;
     if (std::exchange(tools_.overscroll, prefs_.overscroll) != prefs_.overscroll && tabs_)
         for (int i = 0; i < tabs_->count(); ++i)

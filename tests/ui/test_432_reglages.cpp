@@ -177,6 +177,39 @@ private slots:
             w.dropDocuments();
         }
     }
+
+    // Préférences › Interface : un calque glissé ne montre que son cadre jusqu'au relâchement (PhotoCraft #484)
+    void outlineLayerDrags()
+    {
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(100, 80, true);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {200, 40, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::Move);
+        const auto left = [&] { return img::contentBounds(*s->doc().activeLayer()).x; };
+        for (const bool outline : {false, true}) {
+            w.tools().outlineLayerDrags = outline;
+            const int step = s->history().index(), from = left();
+            const QPoint a = c->fromDoc({from + 10., 20}).toPoint(), b = c->fromDoc({from + 40., 20}).toPoint();
+            QTest::mousePress(c, Qt::LeftButton, {}, a);
+            QTest::mouseMove(c, (a + b) / 2);
+            QTest::mouseMove(c, b);
+            QCOMPARE(left() == from, outline);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+            QCOMPARE(left(), from + 30);
+            QCOMPARE(s->history().index(), step + 1);
+            s->undo();
+            QCOMPARE(left(), from);
+        }
+        Preferences p;
+        p.outlineLayerDrags = true;
+        p.save();
+        QVERIFY(Preferences::load().outlineLayerDrags);
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest432Reglages> registered;

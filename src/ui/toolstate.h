@@ -747,6 +747,7 @@ struct ToolState {
     bool transformRelative = false;
     bool flickPanning = true;     // Préférences › Outils : l'élan de la Main
     bool overscroll = false;      // Préférences › Outils › « Défilement au-delà des bords » : une image entière se déplace aussi
+    bool outlineLayerDrags = false; // Préférences › Interface : un calque glissé ne montre que son cadre
     bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
     bool bundleNudges = true;

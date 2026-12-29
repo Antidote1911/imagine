@@ -23331,6 +23331,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Before you click, the image shows what the painting or retouching tool would do there. A large brush waits for the pointer to pause.</translation>
     </message>
     <message>
+        <source>Afficher le cadre lors du déplacement d&apos;un calque</source>
+        <translation>Show Bounding Box When Dragging a Layer</translation>
+    </message>
+    <message>
+        <source>Un calque glissé avec l&apos;outil Déplacement ne montre que son cadre jusqu&apos;au relâchement ; décochée, ses pixels suivent le pointeur.</source>
+        <translation>A layer dragged with the Move tool shows only its outline until you let go; off, its pixels follow the pointer.</translation>
+    </message>
+    <message>
         <source>Afficher les menus contextuels et déroulants simplifiés</source>
         <translation>Show Simplified Context and Flyout Menus</translation>
     </message>

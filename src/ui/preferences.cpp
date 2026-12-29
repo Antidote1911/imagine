@@ -389,6 +389,7 @@ Preferences Preferences::load()
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
     p.showMenuColors = s.value(QStringLiteral("prefs/showMenuColors"), p.showMenuColors).toBool();
+    p.outlineLayerDrags = s.value(QStringLiteral("prefs/outlineLayerDrags"), p.outlineLayerDrags).toBool();
     p.simplifiedLayerMenus = s.value(QStringLiteral("prefs/simplifiedLayerMenus"), p.simplifiedLayerMenus).toBool();
     p.autoShowHiddenPanels = s.value(QStringLiteral("prefs/autoShowHiddenPanels"), p.autoShowHiddenPanels).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
@@ -559,6 +560,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
     s.setValue(QStringLiteral("prefs/showMenuColors"), showMenuColors);
+    s.setValue(QStringLiteral("prefs/outlineLayerDrags"), outlineLayerDrags);
     s.setValue(QStringLiteral("prefs/simplifiedLayerMenus"), simplifiedLayerMenus);
     s.setValue(QStringLiteral("prefs/autoShowHiddenPanels"), autoShowHiddenPanels);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
@@ -1009,6 +1011,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     simplified->setObjectName(QStringLiteral("prefsSimplifiedLayerMenus"));
     simplified->setToolTip(QCoreApplication::translate("Preferences", "Raccourcit les menus du panneau Calques pour un calque de pixels ; décochée, ils montrent toutes les commandes."));
     interfaceOptions->addWidget(simplified);
+    auto* outlined = check(QCoreApplication::translate("Preferences", "Afficher le cadre lors du déplacement d'un calque"), prefs.outlineLayerDrags);
+    outlined->setObjectName(QStringLiteral("prefsOutlineLayerDrags"));
+    outlined->setToolTip(QCoreApplication::translate("Preferences", "Un calque glissé avec l'outil Déplacement ne montre que son cadre jusqu'au relâchement ; décochée, ses pixels suivent le pointeur."));
+    interfaceOptions->addWidget(outlined);
     auto* menuColors = check(QCoreApplication::translate("Preferences", "Afficher les couleurs des menus"), prefs.showMenuColors);
     menuColors->setObjectName(QStringLiteral("prefsShowMenuColors"));
     menuColors->setToolTip(QCoreApplication::translate("Preferences", "Montre les couleurs données aux commandes par Édition › Menus."));
@@ -2425,6 +2431,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.showMenuColors = menuColors->isChecked();
+    prefs.outlineLayerDrags = outlined->isChecked();
     prefs.simplifiedLayerMenus = simplified->isChecked();
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
     prefs.autoShowHiddenPanels = autoShow->isChecked();
