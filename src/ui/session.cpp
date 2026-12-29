@@ -11938,7 +11938,7 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
                              int opacityPercent, bool commitNow, bool byPath)
 {
     beforeTargetChange();
-    const int at = doc_.addLayer(name.toStdString());
+    const int at = doc_.addLayer(name.toStdString(), {}, true);
     img::Layer& l = doc_.layer(at);
     content(l);
     l.blend = mode;

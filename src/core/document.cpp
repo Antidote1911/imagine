@@ -373,31 +373,31 @@ int Document::groupSelected(std::string name, bool keepLocks)
 
 namespace {
 // Place d'un nouveau calque : au-dessus du calque actif, ou en haut du groupe actif s'il est ouvert.
-std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active, bool group)
+std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active, bool group, bool closedBoard)
 {
     if (layers.empty()) return {0, 0};
     // Un calque pris dans un cadre compte pour son cadre : le nouveau calque va au-dessus du cadre
     for (int k = active + 1; k < static_cast<int>(layers.size()) && layers[static_cast<size_t>(active)].depth > 0; ++k)
         if (layers[static_cast<size_t>(k)].depth < layers[static_cast<size_t>(active)].depth) {
-            if (layers[static_cast<size_t>(k)].frame) return insertionPoint(layers, k, group);
+            if (layers[static_cast<size_t>(k)].frame) return insertionPoint(layers, k, group, closedBoard);
             break;
         }
     const Layer& a = layers[static_cast<size_t>(active)];
-    if (a.group && a.expanded && !a.frame && (!group || a.artboard)) return {active, a.depth + 1};
+    if (a.group && (a.expanded || (closedBoard && a.artboard)) && !a.frame && (!group || a.artboard)) return {active, a.depth + 1};
     return {active + 1, a.depth};
 }
 
 } // namespace
 
-int Document::addLayer(std::string name, std::shared_ptr<const FilterLayer> filter)
+int Document::addLayer(std::string name, std::shared_ptr<const FilterLayer> filter, bool closedBoard)
 {
     Layer l;
     l.name = std::move(name);
     l.filterLayer = std::move(filter);
-    return insertNewLayer(std::move(l));
+    return insertNewLayer(std::move(l), closedBoard);
 }
 
-int Document::insertNewLayer(Layer l)
+int Document::insertNewLayer(Layer l, bool closedBoard)
 {
     int anchor = activeOrNone();
     if (l.group && anchor >= 0) {
@@ -405,7 +405,7 @@ int Document::insertNewLayer(Layer l)
         for (int i = siblingAbove(anchor); i >= 0; i = siblingAbove(i))
             if (isSelected(i)) anchor = i;
     }
-    auto [at, depth] = anchor >= 0 ? insertionPoint(layers_, anchor, l.group) : std::pair<int, int>{layerCount(), 0};
+    auto [at, depth] = anchor >= 0 ? insertionPoint(layers_, anchor, l.group, closedBoard) : std::pair<int, int>{layerCount(), 0};
     if (l.filterLayer || l.group) at = aboveClipping(layers_, at, depth);
     l.depth = depth;
     clearSelected();
@@ -584,7 +584,7 @@ int Document::addGroup(std::string name, bool below)
     g.name = std::move(name);
     g.group = true;
     g.blend = BlendMode::PassThrough;
-    return below ? insertLayerBelow(std::move(g)) : insertNewLayer(std::move(g));
+    return below ? insertLayerBelow(std::move(g)) : insertNewLayer(std::move(g), true);
 }
 
 int Document::insertLayerBelow(Layer l)
