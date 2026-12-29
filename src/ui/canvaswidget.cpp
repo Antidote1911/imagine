@@ -37,6 +37,7 @@
 #include <QContextMenuEvent>
 #include <QKeyEvent>
 #include <QScrollBar>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QCheckBox>
 #include <QAbstractSpinBox>
@@ -2075,6 +2076,21 @@ void CanvasWidget::followSize()
     const QPoint now((width() + lead) / 2, (height() + lead) / 2);
     const auto before = std::exchange(centredAt_, now);
     if (before && !fitPending_) offset_ += now - *before;
+}
+
+// Un onglet caché garde la taille du moment où il a été quitté : il prend celle de l'onglet montré à sa place
+void CanvasWidget::takeStackSize()
+{
+    if (isVisible() || fitPending_) return;
+    const QWidget* stack = parentWidget();
+    while (stack && !qobject_cast<const QStackedWidget*>(stack)) stack = stack->parentWidget();
+    if (!stack) return;
+    QWidget* page = static_cast<const QStackedWidget*>(stack)->currentWidget();
+    const auto* shown = qobject_cast<const CanvasWidget*>(page);
+    if (page && !shown) shown = page->findChild<CanvasWidget*>();
+    if (!shown || shown == this || shown->size() == size()) return;
+    resize(shown->size());
+    followSize();
 }
 
 void CanvasWidget::resizeEvent(QResizeEvent*)

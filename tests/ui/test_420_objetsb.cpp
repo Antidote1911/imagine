@@ -123,6 +123,32 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Même position : un onglet caché se place dans la taille qu'il aura une fois montré (PhotoCraft #20532)
+    void matchLocationOfHiddenTab()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* hidden = w.newDocument(2000, 1500, true);
+        QCoreApplication::processEvents();
+        CanvasWidget* c = w.newDocument(2000, 1500, true);
+        QCoreApplication::processEvents();
+        w.resize(900, 640); // l'onglet caché garde l'ancienne taille
+        QCoreApplication::processEvents();
+        for (CanvasWidget* v : {hidden, c}) v->zoomTo(1, QPointF(v->viewRect().center()));
+        c->centerOn({1990, 1490}); // au-delà de ce que la vue permet
+        c->keepInEdges();
+        const QPointF centre = c->toDoc(QPointF(c->viewRect().center()));
+        w.command(QStringLiteral("window.arrange.matchLocation"))->trigger();
+        QCOMPARE(hidden->size(), c->size());
+        QTabWidget* tabs = w.findChild<QTabWidget*>();
+        tabs->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        QCOMPARE(w.currentCanvas(), hidden);
+        QVERIFY(QLineF(hidden->toDoc(QPointF(hidden->viewRect().center())), centre).length() < 1.5);
+        hidden->session()->setUnsaved(false);
+        c->session()->setUnsaved(false);
+    }
+
     // Lasso magnétique hors du RVB : un calque de forme n'a pas de pixels, la fusion visible donne les contours (PhotoCraft #11686)
     void magneticFollowsCompositeWithoutPixels()
     {

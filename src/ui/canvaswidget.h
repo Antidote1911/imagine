@@ -142,6 +142,7 @@ public:
     int brushResultRuns() const;
 
     void zoomBy(double factor);
+    void takeStackSize(); // d'un onglet caché
     void zoomTo(double zoom, QPointF anchor); // anchor : point de la vue qui reste fixe
     std::optional<img::Guide> draggedGuide() const; // le repère que l'on tire, à sa place du moment
     // Paliers de zoom de Photoshop (clic de l'outil Zoom, Zoom avant et arrière, panneau Navigation)
