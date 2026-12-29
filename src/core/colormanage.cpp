@@ -554,6 +554,17 @@ float quickMaskGray16(const std::array<float, 3>& srgb)
     return static_cast<float>((w * 65535 + 16384) / 32768) / 65535.f; // en entiers : le gris 128 est tout près d'un demi-niveau
 }
 
+std::optional<float> quickMaskFillGray(const DocumentColor& c, const ToolColor& color)
+{
+    using enum ColorMode;
+    if (c.format.sample == SampleType::F32 || (c.format.mode != Grayscale && c.format.mode != Cmyk && c.format.mode != Lab)) return {};
+    if (colorSettings().gray != "dot-gain-20-compat") return {};
+    if (c.format.mode == Grayscale && !sameColors(documentProfile(c), IccProfile::builtin("dot-gain-20-compat"))) return {};
+    const auto t = ColorTransform::make(IccProfile::builtin("srgb"), IccProfile::builtin("sgray"));
+    if (!t) return {};
+    return grayTone(*t, codedRgb(color))[0];
+}
+
 std::optional<float> pencilMaskGray(const DocumentColor& c, const ToolColor& color)
 {
     const std::array<float, 3> v = codedRgb(color);

@@ -287,6 +287,28 @@ private slots:
         QCOMPARE(shownColors(), (QList<bool>{false, false, true}));
         s->setUnsaved(false);
     }
+
+    // Une couleur dans le mode Masque d'un document en gris, CMJN ou Lab : le gris d'une couleur de premier plan (PhotoCraft #17487)
+    void quickMaskFillColors()
+    {
+        for (const img::ColorMode mode : {img::ColorMode::Grayscale, img::ColorMode::Cmyk, img::ColorMode::Lab}) {
+            MainWindow w;
+            QVERIFY(shown(w));
+            Session* s = w.newDocument(20, 20, true)->session();
+            QVERIFY(img::convertMode(s->doc(), mode, false, "Arrière-plan"));
+            s->toggleQuickMask();
+            QVERIFY(s->quickMaskTargeted());
+            const auto level = [&](img::Rgba8 color) {
+                s->fill(color, {}, QStringLiteral("Remplir"));
+                return int(s->doc().channels.back().plane.value(10, 10));
+            };
+            QVERIFY(std::abs(level({200, 30, 30, 255}) - 104) <= 1);
+            QVERIFY(std::abs(level({0, 255, 0, 255}) - 219) <= 1);
+            QCOMPARE(level({0, 0, 0, 255}), 0);
+            QCOMPARE(level({255, 255, 255, 255}), 255);
+            s->setUnsaved(false);
+        }
+    }
 };
 static const UiTestsIn<UiTest423ObjetsB> registered;
 #include "test_423_objetsb.moc"

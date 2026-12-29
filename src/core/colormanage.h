@@ -82,6 +82,9 @@ std::optional<float> eraserMaskGray(const DocumentColor& c, Rgba8 color);
 // Le gris d'une couleur que Remplir pose dans le mode Masque d'un document RVB 16 bits : 0,30 R + 0,59 V + 0,11 B sur la grille de
 // 0 à 32768 (mesuré) ; le rouge pur y vaut 9830/32768, un peu sous 76,5/255, et sélectionne 76 (PhotoCraft #28220)
 float quickMaskGray16(const std::array<float, 3>& srgb);
+// Le même gris d'un document en gris, CMJN ou Lab de 8 ou 16 bits : celui de la couleur à la courbe du sRVB, comme une couleur de
+// premier plan dans un document en gris (200, 30, 30 donne 104 ; PhotoCraft #17487). Vide ailleurs et hors du gris par défaut
+std::optional<float> quickMaskFillGray(const DocumentColor& c, const ToolColor& color);
 // Toutes les encres d'un document Multicouche ensemble. Edition › Remplir y écrit un seul gris, celui de la couleur dans l'espace de
 // gris des Couleurs (200, 30, 30 donne 82 ; PhotoCraft #17479, #25358) ; le Pinceau, le Crayon et la Gomme aussi, en 8 bits
 // (#17684, #27178, #28467). Rien : la conversion a échoué
