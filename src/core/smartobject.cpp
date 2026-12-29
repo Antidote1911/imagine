@@ -1309,7 +1309,7 @@ Rect paintedBounds(const Layer& l, Rect canvas)
 
 } // namespace
 
-bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool foldPresentation)
+bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool foldPresentation, bool keepEmpty)
 {
     if (doc.layerCount() == 0) return false;
     std::vector<int> blocks = doc.selectedBlocks();
@@ -1410,6 +1410,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
     // Un réglage, seul ou dans un groupe, ne montre rien par lui-même : la commande le prend, à la taille du canevas (#30215)
     if (b.empty() && foldPresentation && std::ranges::any_of(sub.layers(), [](const Layer& l) { return bool(l.adjustment); }))
         b = doc.bounds().translated(-region.x, -region.y);
+    if (b.empty() && keepEmpty) b = doc.bounds().translated(-region.x, -region.y);
     if (b.empty()) return false;
     // De même, pas de recadrage sur ce qui se voit
     const Rect whole = sub.bounds();

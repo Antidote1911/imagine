@@ -224,7 +224,8 @@ bool resolveSmartFilters(SmartObject& sm);
 // devient « Calque 0 ». Le contenu est recadré sur ce qui est visible. Faux si rien n'est visible (règle de
 // PhotoCraft : « le calque est vide »). foldPresentation (la commande du menu) : l'opacité et le mode d'un calque seul
 // restent dans le contenu et l'objet passe à 100 % avec ce mode (PhotoCraft #18463) ; les cadres gardent l'ancienne règle.
-bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Calque 0", bool foldPresentation = false);
+// keepEmpty : des calques sans rien de visible font un objet vide au contenu du canevas, à peindre plus tard (PhotoCraft #19479).
+bool convertToSmartObject(Document& doc, const std::string& backgroundName = "Calque 0", bool foldPresentation = false, bool keepEmpty = false);
 // Calque › Objets dynamiques › Convertir en calques : les calques du contenu reviennent dans le document à la place
 // de l'objet, au placement de l'objet ; plusieurs calques vont dans un groupe du nom de l'objet. Un placement
 // autre qu'un déplacement transforme chaque calque. Rend l'index du calque (ou groupe) obtenu, -1 sinon. keepFilters :

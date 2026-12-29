@@ -113,7 +113,7 @@ int frameFromLayers(Document& doc, std::string name, double w, double h)
     const bool effects = only.style && only.style->enabled && std::ranges::any_of(only.style->items, &Effect::enabled);
     const bool carried = !effects && (!fillIsSpecial(only.blend) || (only.fillOpacity == 255 && only.advanced.transparencyShapes));
     const BlendMode blend = blocks.size() == 1 && !only.group && only.blend != BlendMode::PassThrough && carried ? only.blend : BlendMode::Normal;
-    if (convertToSmartObject(doc)) {
+    if (convertToSmartObject(doc, "Calque 0", false, blocks.size() == 1 && !only.group)) {
         content = doc.active();
         doc.layer(content).visible = true;
         doc.layer(content).blend = blend;
