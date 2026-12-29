@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Peinture (`test_424_peinture.cpp`) : encres choisies peintes telles quelles par le Pinceau, le Crayon, le Pot de peinture,
+      Contour et le dégradé classique de deux couleurs (#4344, #4351, #13060, #28532) ; Tampon et Correcteur d'un bord à l'autre
+      en Aperçu du motif (#8883, #4997) ; Fond du tracé avec les valeurs CMJN ou Lab exactes (#29204, #29250) ; `.act` sans
+      couleur (#14374).
+- [ ] Correcteur en Aperçu du motif : raccorder la zone d'un seul tenant par-delà le bord (#8883). Hors « Remplacer », une couture
+      peut se voir.
+- [ ] Couleur choisie en Lab hors du sRVB : pas gardée par les outils de peinture (#28551).
+- [ ] Encres choisies : les dégradés tramés, à plus de deux couleurs ou dans un autre mode que Normal passent encore par l'écran.
 - [x] Fichiers et boîtes (`test_424_fichiers.cpp`, `testScanCropSizes`) : Rogner et désincliner garde la photo entière et laisse
       l'ombre du couvercle (#29943) ; Camera Raw développé d'abord à la taille de l'écran (#33211) ; alertes au nom d'Estampage et
       de Dispersion (#29756) ; étapes `.atn` jouées et réécrites : Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de
@@ -194,7 +202,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Fichiers (`test_417_fichiers.cpp`) : Rendu de l'appareil photo dans les Paramètres RAW par défaut (#17780), essayé sur un
       DNG fabriqué, pas sur une vraie photo ; réglages des boîtes dans le journal détaillé de l'historique.
 - [x] Texte vertical : son icône (#12062). Retour forcé des textes PSD, lu et réécrit (#644).
-- [ ] Un groupe de dégradés ajouté deux fois est numéroté, PhotoCraft répète le même nom.
+- [x] « Dégradés hérités » ajouté deux fois garde le même nom, aussi après un redémarrage (#17550), série 425.
 
 ### Version 0.47.0
 

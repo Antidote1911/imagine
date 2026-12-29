@@ -2080,6 +2080,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   three fonts and fixed sizes.
 - **Photoshop actions** also play Shadows/Highlights, Oil Paint, Match Color without a source, Trap, Focus Area, Select
   Sky and Remove Background.
+- In a **CMYK** document, a color picked by its inks is painted with those inks. **Fill Path** also keeps the exact CMYK
+  or Lab values.
+- In **Pattern Preview**, the Clone Stamp and the Healing Brush carry a stroke across the edges of the image.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
