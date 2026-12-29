@@ -211,6 +211,21 @@ private slots:
         QVERIFY(error.contains(QStringLiteral("256")));
     }
 
+    // Un autre type choisi change l'extension proposée, même si la boîte du système garde le nom ; une extension tapée reste
+    // (PhotoCraft #4328, #4394, #6121)
+    void pickedSaveType443()
+    {
+        const QString psd = QStringLiteral("Photoshop (*.psd)"), jpg = QStringLiteral("JPEG (*.jpg *.jpeg)");
+        const auto named = [&](const char* path, const QString& picked) { return saveformats::withPickedType(QLatin1String(path), QStringLiteral("psd"), psd, picked); };
+        QCOMPARE(named("/a/b.psd", jpg), QStringLiteral("/a/b.jpg"));
+        QCOMPARE(named("/a/B.PSD", jpg), QStringLiteral("/a/B.JPG"));
+        QCOMPARE(named("/a/b", jpg), QStringLiteral("/a/b.jpg"));
+        QCOMPARE(named("/a/b.jpeg", jpg), QStringLiteral("/a/b.jpeg"));
+        QCOMPARE(named("/a/b.png", jpg), QStringLiteral("/a/b.png"));
+        QCOMPARE(named("/a/b.psd", psd), QStringLiteral("/a/b.psd"));
+        QCOMPARE(named("/a.b/c.psd", jpg), QStringLiteral("/a.b/c.jpg"));
+    }
+
     // Orthographe ouvre la saisie du calque sur le mot, sans étape d'historique ; Ignorer et Remplacer gardent leur effet
     // (PhotoCraft #14188)
     void spellingOpensEdit443()

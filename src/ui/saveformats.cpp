@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -280,6 +281,18 @@ QStringList openFilters(const QStringList& patterns)
         if (!kept.isEmpty()) out << QStringLiteral("%1 (%2)").arg(tr(name), kept.join(QLatin1Char(' ')));
     }
     return out;
+}
+
+QString withPickedType(const QString& path, const QString& proposed, const QString& offered, const QString& picked)
+{
+    const qsizetype from = picked.indexOf(QStringLiteral("(*."));
+    if (from < 0) return path;
+    const QStringList types = picked.sliced(from + 1).chopped(1).split(QLatin1Char(' '));
+    const QString own = QFileInfo(path).suffix(), first = types.first().sliced(2);
+    if (own.isEmpty()) return path + QLatin1Char('.') + first;
+    // Une extension tapée à la main l'emporte sur le type
+    if (picked == offered || own.compare(proposed, Qt::CaseInsensitive) != 0 || types.contains(QStringLiteral("*.") + own, Qt::CaseInsensitive)) return path;
+    return path.chopped(own.size()) + (own == own.toUpper() ? first.toUpper() : first);
 }
 
 bool ask(QWidget* parent)
