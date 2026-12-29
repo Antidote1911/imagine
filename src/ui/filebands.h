@@ -34,7 +34,26 @@ private:
 // Les attributs étendus de l'ancien fichier (étiquettes, provenance, listes d'accès) passent au nouveau (PhotoCraft #6603, #7073)
 // Réussi, error dit parfois que le dossier n'a pas pu être mis sur disque : le fichier est en place, mais une coupure de courant
 // pourrait rendre l'ancien (PhotoCraft #5420)
+// Sous un ReplaceScope, le fichier prêt peut attendre à côté : save rend alors vrai sans avoir touché à l'ancien
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly = false);
+// Pour qui veut demander avant de remplacer un fichier changé pendant l'écriture. Dans le fil qui écrit, unchanged est demandé juste
+// avant le remplacement ; faux, finish reçoit de quoi l'achever : l'appeler, du fil de l'interface, met le nouveau fichier en place,
+// l'oublier le jette
+struct Replacing {
+    std::function<bool()> unchanged;
+    std::function<bool(QString& error)> finish;
+};
+inline std::function<void(const QString& path)> beforeReplacing; // appelée avant unchanged : pour les essais
+class ReplaceScope {
+public:
+    explicit ReplaceScope(Replacing* r);
+    ~ReplaceScope();
+    ReplaceScope(const ReplaceScope&) = delete;
+    ReplaceScope& operator=(const ReplaceScope&) = delete;
+
+private:
+    Replacing* was_;
+};
 // Cet avis pour le dossier de path, qui vient d'être remplacé ; vide : il est sur disque, ou le système ne sait pas l'y mettre
 QString folderNotice(const QString& path);
 // Met dir sur disque et rend errno, ou 0 ; les essais la remplacent

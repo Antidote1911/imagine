@@ -768,6 +768,7 @@ bool MainWindow::askSaveOptions(Session* s, const QString& path, imageio::WriteO
 bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options, bool open)
 {
     const QPointer<Session> alive(s);
+    const auto agreed = std::exchange(agreed_, std::nullopt);
     waitForSave(); // jamais deux écritures à la fois
     if (!alive) return false;
     if (diagnostics::enabled()) diagnostics::record("file.save.begin", s, &tools_, {{"copy", copy}, {"type", diagnostics::fileType(path)}});
@@ -781,25 +782,8 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     if (const QString kept = documentio::keptOriginal(nullptr, path); !kept.isEmpty()) return refuse(kept);
     s->writeLogToMetadata();
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix == QLatin1String("pdf")) {
-        PdfSaveResult pdf = options && options->pdfX ? documentToPdfX(s->doc(), *options->pdfX, QFileInfo(s->path().isEmpty() ? path : s->title()).completeBaseName())
-                                                           : documentToPdf(s->doc());
-        if (pdf.bytes.isEmpty()) return refuse(pdf.error);
-        QString error;
-        if (!documentio::writeBytes(path, pdf.bytes, error)) return refuse(error);
-        if (!copy) s->markSaved(path);
-        addRecent(path);
-        if (open) {
-            if (copy && isOwnFile(s, path)) s->noteOwnCopy([&] { auto now = s->saving(); now.stamp = Session::fileStampOf(path); return now; }());
-            fileWritten(s, path);
-            afterSave(s, path, copy);
-        }
-        if (!error.isEmpty()) pdf.warnings << error; // le dossier, pas sur disque
-        statusBar()->showMessage(pdf.warnings.join(QLatin1Char(' ')), 10000);
-        return true;
-    }
     std::optional<bool> preview, maximize;
-    const bool psd = psdfiles::isSuffix(suffix);
+    const bool psd = psdfiles::isSuffix(suffix), pdf = suffix == QLatin1String("pdf");
     const bool native = suffix == QLatin1String(kNativeSuffix), own = isOwnFile(s, path);
     // Enregistrer, et Enregistrer et fermer d'un lot, gardent l'image fusionnée du PSD ou s'en passent comme lui ; Enregistrer sous et
     // une copie suivent la préférence (PhotoCraft #28449)
@@ -863,7 +847,14 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     const bool ora = orafile::isSuffix(suffix);
     const bool drawable = s->readyApart(saving->doc); // sinon, un filtre dynamique ne se refait que dans ce fil
     WriteWork work;
-    if (native) {
+    if (pdf) {
+        work = [saving, path, pdfX = options ? options->pdfX : std::nullopt, title = QFileInfo(s->path().isEmpty() ? path : s->title()).completeBaseName()](Written& w) {
+            const PdfSaveResult r = pdfX ? documentToPdfX(saving->doc, *pdfX, title) : documentToPdf(saving->doc);
+            w.error = r.error;
+            w.notes = r.warnings;
+            w.ok = !r.bytes.isEmpty() && documentio::writeBytes(path, r.bytes, w.error);
+        };
+    } else if (native) {
         work = [saving, path, preview](Written& w) { w.ok = Session::writeStored(*saving, path, w.error, preview, &w.note); };
     } else {
         // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
@@ -881,19 +872,48 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
             w.ok = documentio::saveImage(path, doc, suffix, defaults, all, w.error, &w.notes);
         };
     }
-    work = [work = std::move(work), path](Written& w) {
-        work(w);
-        if (w.ok) w.stamp = Session::fileStampOf(path);
+    // La version du fichier que cette écriture remplace. Une autre application peut la changer entre-temps ; un fichier disparu, lui,
+    // n'a plus rien à perdre
+    const auto expected = own && !copy && agreed ? agreed : Session::fileStampOf(path);
+    work = [work = std::move(work), path, expected](Written& w) {
+        filebands::Replacing replacing{[&] { const auto now = Session::fileStampOf(path); return !now || now == expected; }, {}};
+        {
+            const filebands::ReplaceScope scope(&replacing);
+            work(w);
+        }
+        if (w.ok && !replacing.finish) w.stamp = Session::fileStampOf(path);
+        if (w.ok) w.finish = std::move(replacing.finish);
     };
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
-    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && !ora && drawable && s->bigEnoughForLate();
-    const auto done = [=, this, tiffLayers = !options || options->tiffLayers](Session* to, const Written& w) {
-        if (!w.ok) return refuse(w.error);
+    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && drawable && s->bigEnoughForLate();
+    const auto done = [=, this, tiffLayers = !options || options->tiffLayers](Session* to, const Written& result) {
+        if (!result.ok) return refuse(result.error);
+        Written w = result;
+        if (w.finish) { // le nouveau fichier attend à côté, l'ancien est entier
+            if (failure || actionsPanel_->playing()) return refuse(tr("Une autre application l'a modifié pendant l'enregistrement. Sa version est gardée."));
+            const QPointer<Session> asked(to);
+            for (auto seen = Session::fileStampOf(path); seen;) {
+                if (!askReplaceChanged(path, own && !copy)) {
+                    statusBar()->showMessage(tr("Enregistrement annulé."), 6000);
+                    return false;
+                }
+                const auto now = Session::fileStampOf(path); // encore changé pendant la question
+                if (now == seen) break;
+                seen = now;
+            }
+            to = asked;
+            w.error.clear();
+            if (!w.finish(w.error)) return refuse(w.error);
+            w.stamp = Session::fileStampOf(path);
+        }
         saving->stamp = w.stamp;
         bool asCopy = copy;
         QString message;
         int time = 6000;
-        if (native) {
+        if (pdf) {
+            message = w.notes.join(QLatin1Char(' '));
+            time = 10000;
+        } else if (native) {
             message = copy ? tr("Copie enregistrée.") : tr("Enregistré.");
             if (!w.note.isEmpty()) message += QLatin1Char(' ') + w.note, time = 12000;
         } else if (psd || ora) {
@@ -932,7 +952,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         return true;
     };
     if (late) {
-        writeLate(s, path, native || psd || tiff || suffix == QLatin1String("png"), std::move(work), done);
+        writeLate(s, path, native || psd || tiff || ora || pdf || suffix == QLatin1String("png"), std::move(work), done);
         return true;
     }
     if (psd || ora) QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -1233,19 +1253,15 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
         return saveAs(canvas, failure, true);
     }
     // Une autre application a modifié le fichier depuis : demander d'abord, sauf pendant une action (PhotoCraft disk_change_prompt)
+    // Ce qui y change ensuite, même pendant une boîte d'options, se voit au moment de le remplacer (writeSessionFile)
+    std::optional<std::pair<qint64, QDateTime>> agreed;
+    if (!actionsPanel_->playing()) agreed = canvas->session()->fileStamp();
     if (canvas->session()->changedOnDisk() && !actionsPanel_->playing()) {
         const QPointer<CanvasWidget> asked(canvas);
-        QMessageBox box(QMessageBox::Warning, tr("Fichier modifié"),
-                        tr("« %1 » a été modifié par une autre application depuis que ce document l'a ouvert ou enregistré.").arg(QFileInfo(path).fileName()),
-                        QMessageBox::Cancel, this);
-        box.setObjectName(QStringLiteral("changedOnDisk"));
-        box.setTextFormat(Qt::PlainText);
-        box.setInformativeText(tr("Remplacez-le par ce document, ou annulez et choisissez Enregistrer sous pour garder les deux."));
-        QPushButton* replace = box.addButton(tr("Remplacer"), QMessageBox::DestructiveRole);
-        box.setDefaultButton(replace); // la réponse d'Entrée, comme dans PhotoCraft
-        box.exec();
-        if (box.clickedButton() != replace || !asked) return false;
+        agreed = Session::fileStampOf(path);
+        if (!askReplaceChanged(path, true) || !asked) return false;
     }
+    const QScopedValueRollback accepted(agreed_, agreed);
     // Le fichier du document lui-même demande aussi ses options (PhotoCraft save_flat_in_place, #2223, #3531)
     imageio::WriteOptions options;
     if (!askSaveOptions(canvas->session(), path, options)) return false;
@@ -1253,6 +1269,22 @@ bool MainWindow::save(CanvasWidget* canvas, QString* failure)
     const QPointer<Session> session = canvas->session();
     const bool copy = savesCopy(session, path, options);
     return writeFile(canvas, path, copy, failure, &options) && !copy && session && !session->isModified();
+}
+
+bool MainWindow::askReplaceChanged(const QString& path, bool own)
+{
+    const QString name = QFileInfo(path).fileName();
+    QMessageBox box(QMessageBox::Warning, tr("Fichier modifié"),
+                    own ? tr("« %1 » a été modifié par une autre application depuis que ce document l'a ouvert ou enregistré.").arg(name)
+                        : tr("« %1 » a été modifié par une autre application pendant l'enregistrement.").arg(name),
+                    QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("changedOnDisk"));
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(tr("Remplacez-le par ce document, ou annulez et choisissez Enregistrer sous pour garder les deux."));
+    QPushButton* replace = box.addButton(tr("Remplacer"), QMessageBox::DestructiveRole);
+    box.setDefaultButton(replace); // la réponse d'Entrée, comme dans PhotoCraft
+    box.exec();
+    return box.clickedButton() == replace;
 }
 
 bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure, bool fromSave)
@@ -1402,7 +1434,7 @@ bool MainWindow::closeTab(int index, bool several, CloseAnswers* answers)
     canvas->commitText();
     if (savingLate(canvas->session())) { // le fermer attend son fichier ; un script d'enregistrement a pu le faire lui-même
         const QPointer<CanvasWidget> open(canvas);
-        waitForSave();
+        watchSave();
         if (!open || (index = area_->indexOf(canvas)) < 0) return true;
     }
     // Une autre vue du même document reste ouverte : fermer celle-ci ne perd rien
@@ -1450,7 +1482,14 @@ bool MainWindow::closeTab(int index, bool several, CloseAnswers* answers)
             }
             if (answer != QMessageBox::Save) break;
             saveAsCancelled_ = false;
-            saved = save(canvas);
+            {
+                const QScopedValueRollback late(lateSaves_, true); // fermer en attend la fin de toute façon
+                saved = save(canvas);
+            }
+            if (closing && savingLate(canvas->session())) {
+                watchSave();
+                saved = closing && !canvas->session()->isModified();
+            }
             if (!closing) return true; // un script l'a fermé pendant l'enregistrement
             if (!saved && saveAsCancelled_ && !several) return false;
             if (!saved && answers) answers->all.reset();

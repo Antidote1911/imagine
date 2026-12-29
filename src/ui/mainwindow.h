@@ -330,6 +330,7 @@ public:
         QString error, note; // note : de l'historique enregistré
         QStringList notes;
         std::optional<std::pair<qint64, QDateTime>> stamp;
+        std::function<bool(QString&)> finish; // le fichier est prêt, mais l'ancien a changé pendant l'écriture (filebands::Replacing)
     };
     using WriteWork = std::function<void(Written&)>;
     using WriteDone = std::function<bool(Session*, const Written&)>; // faux : refusé, et dit
@@ -652,6 +653,9 @@ private:
     bool lateSaves_ = false;                         // une commande de l'utilisateur, qui n'attend pas le fichier
     std::vector<std::function<void()>> afterSaves_;
     QWidget* saveProgress_ = nullptr;                // barre d'état : le nom, et Annuler
+    void watchSave();                                // attendre pour fermer : la fenêtre vit, et l'écriture peut s'annuler
+    bool askReplaceChanged(const QString& path, bool own); // faux : garder le fichier de l'autre application
+    std::optional<std::pair<qint64, QDateTime>> agreed_; // Enregistrer : la version du fichier que l'utilisateur accepte de remplacer
     bool saveAsCancelled_ = false;                   // Annuler dans la boîte Enregistrer sous
     std::vector<CanvasWidget*> outOfPlay_;          // pendant un traitement par lots, les documents de l'utilisateur : jamais le courant
     std::optional<img::atn::Op> savedStep_;          // ce qu'Enregistrer sous ou Enregistrer une copie vient d'écrire

@@ -413,7 +413,9 @@ void writeMerged(Output& out, Compression c, const std::vector<MergedPlane>& pla
         for (const MergedPlane& p : planes) rows += p.source.rows ? static_cast<size_t>(p.source.height) : p.packed.counts.size();
         out.put(Bytes(rows * (big ? 4 : 2)));
     }
+    size_t done = 0;
     for (const MergedPlane& p : planes) {
+        progress(static_cast<double>(done++) / static_cast<double>(planes.size()));
         if (!p.source.rows) {
             counts.insert(counts.end(), p.packed.counts.begin(), p.packed.counts.end());
             for (const Bytes& b : p.packed.bands) out.put(b);

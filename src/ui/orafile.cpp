@@ -1,11 +1,12 @@
 #include "orafile.h"
 
-#include "filebands.h"
+#include "documentio.h"
 #include "imageio.h"
 
 #include "core/color.h"
 #include "core/colormanage.h"
 #include "core/nativepixels.h"
+#include "core/parallel.h"
 #include "core/zip.h"
 
 #include <QBuffer>
@@ -14,7 +15,6 @@
 #include <QImage>
 #include <QImageReader>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
@@ -471,6 +471,7 @@ struct Writer {
             x.writeAttribute(QStringLiteral("x"), QString::number(box.x));
             x.writeAttribute(QStringLiteral("y"), QString::number(box.y));
             x.writeAttribute(QStringLiteral("src"), src);
+            img::progress(0.8 * next / std::max(1, doc.layerCount()));
             x.writeEndElement();
         }
         return true;
@@ -660,14 +661,7 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
 {
     const QByteArray bytes = encode(doc, error, warnings);
     if (bytes.isEmpty()) return false;
-    QSaveFile out(path);
-    const bool written = out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size();
-    if (written) filebands::keepAttributes(path, out.handle());
-    if (!written || !out.commit()) {
-        error = out.errorString();
-        return false;
-    }
-    return true;
+    return documentio::writeBytes(path, bytes, error);
 }
 
 } // namespace orafile

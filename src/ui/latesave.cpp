@@ -10,16 +10,39 @@
 
 #include <QApplication>
 #include <QFileInfo>
+#include <QDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 
 #include <atomic>
 #include <future>
 #include <thread>
+
+namespace {
+QProgressBar* progressBar()
+{
+    auto* bar = new QProgressBar;
+    bar->setRange(0, 0);
+    bar->setTextVisible(false);
+    bar->setFixedHeight(10);
+    return bar;
+}
+
+// La barre va et vient tant que l'avancement n'est pas connu. 100 % : le fichier est en place
+void showProgress(QProgressBar* bar, QLabel* percent, int done)
+{
+    const int now = std::min(done / 10, 99);
+    bar->setRange(0, now > 0 ? 100 : 0);
+    bar->setValue(now);
+    percent->setText(now > 0 ? MainWindow::tr("%1 %").arg(now) : QString());
+}
+} // namespace
 
 // MainWindow::lateSave_
 struct LateSave {
@@ -27,7 +50,9 @@ struct LateSave {
     MainWindow::WriteDone done;
     MainWindow::Written written;
     std::atomic<bool> cancel{false};
-    bool cancelled = false;
+    std::atomic<int> progress{0}; // en millièmes ; 0 : ce format ne le dit pas, ou pas encore
+    bool cancelled = false, cancellable = false;
+    QString path;
     std::promise<void> promise;
     std::future<void> ended;
     std::thread thread;
@@ -57,9 +82,12 @@ void MainWindow::writeLate(Session* s, const QString& path, bool cancellable, Wr
     job->done = std::move(done);
     job->ended = job->promise.get_future();
     job->id = ++lateSaveId_;
+    job->path = path;
+    job->cancellable = cancellable;
     job->thread = std::thread(img::withColorSettings([this, job, cancellable, work = std::move(work)]() mutable {
         try {
             const img::CancelScope scope(cancellable ? &job->cancel : nullptr);
+            const img::ProgressScope told(&job->progress);
             job->written = written(work);
         } catch (const img::Cancelled&) {
             job->cancelled = true;
@@ -77,11 +105,18 @@ void MainWindow::writeLate(Session* s, const QString& path, bool cancellable, Wr
         auto* row = new QHBoxLayout(saveProgress_);
         row->setContentsMargins(0, 0, 0, 0);
         row->addWidget(new QLabel);
-        auto* bar = new QProgressBar;
-        bar->setRange(0, 0);
-        bar->setTextVisible(false);
-        bar->setFixedSize(90, 10);
+        auto* bar = progressBar();
+        bar->setFixedWidth(90);
         row->addWidget(bar);
+        auto* percent = new QLabel;
+        percent->setObjectName(QStringLiteral("savePercent"));
+        percent->setMinimumWidth(percent->fontMetrics().horizontalAdvance(QStringLiteral("00 %")));
+        row->addWidget(percent);
+        auto* timer = new QTimer(saveProgress_);
+        connect(timer, &QTimer::timeout, this, [this, bar, percent, timer] {
+            if (lateSave_) showProgress(bar, percent, lateSave_->progress.load(std::memory_order_relaxed));
+            else timer->stop();
+        });
         auto* cancel = new QToolButton;
         cancel->setText(tr("Annuler"));
         cancel->setAutoRaise(true);
@@ -93,6 +128,8 @@ void MainWindow::writeLate(Session* s, const QString& path, bool cancellable, Wr
     auto* label = saveProgress_->findChild<QLabel*>(Qt::FindDirectChildrenOnly);
     label->setTextFormat(Qt::PlainText);
     label->setText(tr("Enregistrement de « %1 »…").arg(QFileInfo(path).fileName()));
+    showProgress(saveProgress_->findChild<QProgressBar*>(), saveProgress_->findChild<QLabel*>(QStringLiteral("savePercent")), 0);
+    saveProgress_->findChild<QTimer*>()->start(100);
     auto* cancel = saveProgress_->findChild<QToolButton*>();
     cancel->setVisible(cancellable);
     cancel->setEnabled(true);
@@ -163,6 +200,44 @@ bool MainWindow::waitForSave()
     }
     runAfterSaves(true);
     return waited;
+}
+
+// Une boîte au lieu du curseur d'attente : la fenêtre se redessine et montre l'avancement, mais rien ne change dans le document
+void MainWindow::watchSave()
+{
+    if (!lateSave_) return;
+    const quint64 id = lateSave_->id;
+    const auto ended = [this, id] { return !lateSave_ || lateSave_->id != id || lateSave_->ended.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
+    if (!ended()) {
+        QDialog box(this);
+        box.setObjectName(QStringLiteral("saveBeforeClosing"));
+        box.setWindowTitle(tr("Fermer le document"));
+        auto* column = new QVBoxLayout(&box);
+        auto* label = new QLabel(tr("Enregistrement de « %1 »…").arg(QFileInfo(lateSave_->path).fileName()));
+        label->setTextFormat(Qt::PlainText);
+        column->addWidget(label);
+        auto* row = new QHBoxLayout;
+        auto* bar = progressBar();
+        bar->setMinimumWidth(260);
+        row->addWidget(bar, 1);
+        auto* percent = new QLabel;
+        percent->setMinimumWidth(percent->fontMetrics().horizontalAdvance(QStringLiteral("00 %")));
+        row->addWidget(percent);
+        column->addLayout(row);
+        auto* cancel = new QPushButton(tr("Annuler"));
+        cancel->setToolTip(tr("Arrêter l'enregistrement et garder l'ancien fichier"));
+        cancel->setVisible(lateSave_->cancellable);
+        column->addWidget(cancel, 0, Qt::AlignRight);
+        connect(cancel, &QPushButton::clicked, &box, &QDialog::reject);
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &box, [&] {
+            if (ended()) return box.accept();
+            showProgress(bar, percent, lateSave_->progress.load(std::memory_order_relaxed));
+        });
+        timer.start(50);
+        if (box.exec() == QDialog::Rejected && !ended() && lateSave_->cancellable) cancelLateSave();
+    }
+    waitForSave();
 }
 
 // La fenêtre disparaît : le fichier se finit, sans plus personne à prévenir

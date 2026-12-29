@@ -36,6 +36,44 @@ inline void cancellationPoint()
     if (detail::cancelFlag && detail::cancelFlag->load(std::memory_order_relaxed)) throw Cancelled{};
 }
 
+// Où en est un long travail, en millièmes : celui qui l'a lancé pose une ProgressScope et lit to d'un autre fil ; le travail dit
+// progress(part faite de 0 à 1) dans le même fil que la portée. Sans elle, rien ne change. L'avancement ne recule jamais
+namespace detail {
+struct Progress {
+    std::atomic<int>* to = nullptr;
+    double from = 0, size = 1;
+};
+inline thread_local Progress progressNow;
+}
+class ProgressScope {
+public:
+    explicit ProgressScope(std::atomic<int>* to) : was_(std::exchange(detail::progressNow, {to, 0, 1})) {}
+    ~ProgressScope() { detail::progressNow = was_; }
+    ProgressScope(const ProgressScope&) = delete;
+    ProgressScope& operator=(const ProgressScope&) = delete;
+
+protected:
+    explicit ProgressScope(const detail::Progress& p) : was_(std::exchange(detail::progressNow, p)) {}
+
+private:
+    const detail::Progress was_;
+};
+// Le temps de sa portée, progress(0 à 1) couvre from à to de ce que le travail couvrait
+class ProgressPart : public ProgressScope {
+public:
+    ProgressPart(double from, double to) : ProgressScope(part(detail::progressNow, from, to)) {}
+
+private:
+    static detail::Progress part(const detail::Progress& p, double from, double to) { return {p.to, p.from + p.size * from, p.size * (to - from)}; }
+};
+inline void progress(double done)
+{
+    const detail::Progress& p = detail::progressNow;
+    if (!p.to) return;
+    const int now = static_cast<int>(1000 * (p.from + p.size * std::clamp(done, 0.0, 1.0)));
+    if (now > p.to->load(std::memory_order_relaxed)) p.to->store(now, std::memory_order_relaxed);
+}
+
 struct ColorSettings;
 namespace detail {
 inline thread_local bool serialOnly = false;

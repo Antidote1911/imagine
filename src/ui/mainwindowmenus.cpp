@@ -939,7 +939,8 @@ void MainWindow::createMenus()
             if (id.startsWith(QLatin1String("file.")) && !id.startsWith(QLatin1String("file.new")) && !id.startsWith(QLatin1String("file.open"))) {
                 const QPointer<Session> meant = currentSession();
                 const bool had = meant;
-                if (waitForSave() && id == QLatin1String("file.save") && nothingToSave()) return;
+                const bool closes = id.startsWith(QLatin1String("file.close")) || id == QLatin1String("file.exit"); // closeTab attend lui-même
+                if (!closes && waitForSave() && id == QLatin1String("file.save") && nothingToSave()) return;
                 if (had && needsDocument && (!meant || viewsOf(meant).empty()) && id != QLatin1String("file.closeAll") && id != QLatin1String("file.saveAll")) return;
             }
             QElapsedTimer timer;

@@ -45872,6 +45872,54 @@ static void testStoredHistory()
     }
 }
 
+// L'avancement d'une écriture : des parts emboîtées, qui ne reculent pas, dites par les formats à calques
+static void testWritingProgress()
+{
+    using namespace img;
+    std::atomic<int> to = 0;
+    progress(1); // sans portée : rien
+    {
+        const ProgressScope scope(&to);
+        progress(.25);
+        CHECK(to == 250);
+        {
+            const ProgressPart half(.5, 1);
+            const ProgressPart inside(.2, .4);
+            progress(0);
+            CHECK(to == 600);
+            progress(2); // borné
+            CHECK(to == 700);
+        }
+        progress(.1);
+        CHECK(to == 700);
+        progress(1);
+        CHECK(to == 1000);
+    }
+    progress(0);
+    const Document doc = documentWithEverything(SampleType::U8, false);
+    const auto told = [&](const std::function<bool(const FileSink&)>& write) {
+        to = 0;
+        std::vector<uint8_t> file;
+        std::set<int> seen;
+        const FileSink inner = memorySink(file);
+        const ProgressScope scope(&to);
+        CHECK(write({[&](uint64_t at, std::span<const uint8_t> v) {
+                         CHECK(seen.empty() || to >= *seen.rbegin());
+                         seen.insert(to);
+                         return inner.write(at, v);
+                     },
+                     inner.resize}));
+        CHECK(to >= 700 && to <= 1000);
+        return seen.size();
+    };
+    CHECK(told([&](const FileSink& s) { return encodeDocument(doc, s); }) > 0);
+    CHECK(told([&](const FileSink& s) {
+        std::string error;
+        return writePsd(doc, s, error);
+    }) > 0);
+    CHECK(to >= 900);
+}
+
 // Un .imagine et son historique écrits à part (PhotoCraft #2017) : le document se retouche, annule, rétablit, et ses états quittent le
 // disque de travail et y retournent pendant ce temps ; le fichier garde, à l'octet près, l'historique du départ
 static void testWritingStoredHistoryWhileEditing()
@@ -60397,6 +60445,7 @@ static void testEllipseEdge()
     X(testHistoryScratch) \
     X(testStoredHistory) \
     X(testWritingStoredHistoryWhileEditing) \
+    X(testWritingProgress) \
     X(testFillSharesTiles) \
     X(testPsdLarge) \
     X(testPsdAltered) \
