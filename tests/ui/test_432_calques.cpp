@@ -293,6 +293,25 @@ private slots:
         w.dropDocuments();
     }
 
+    // Supprimer et remplir la sélection sur un calque vide : le remplissage vient de l'image visible, dans le calque vide
+    void deleteAndFillOnAnEmptyLayer()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 80, 60}, {40, 160, 90, 255});
+        s->doc().layer(0).pixels.fillRect({34, 24, 12, 12}, {220, 30, 30, 255});
+        s->commit(QStringLiteral("Remplir"));
+        s->addLayer();
+        s->selectMask(img::Mask::rect(80, 60, {30, 20, 20, 20}), QStringLiteral("Sélection"));
+        QString error;
+        QVERIFY2(s->deleteAndFillSelection(&error), qPrintable(error));
+        QCOMPARE(s->render().pixelColor(40, 30), QColor(40, 160, 90));
+        QCOMPARE(s->doc().layer(1).pixels.pixel(40, 30).a, uint8_t(255));
+        QCOMPARE(s->doc().layer(1).pixels.pixel(10, 10).a, uint8_t(0));
+        QCOMPARE(s->doc().layer(0).pixels.pixel(40, 30).r, uint8_t(220));
+        w.dropDocuments();
+    }
+
     // L'œil d'un effet est sous la vignette du calque, pas dans la colonne des yeux des calques
     void effectEyesAreIndented()
     {

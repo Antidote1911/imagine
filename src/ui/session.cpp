@@ -7886,11 +7886,21 @@ bool Session::deleteAndFillSelection(QString* error)
     img::Layer& layer = *doc_.activeLayer();
     if (layer.pixelsLocked())
         return fail(tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir."));
-    const CafInput in = contentAwareInput(doc_.active(), false);
+    CafInput in = contentAwareInput(doc_.active(), false);
     img::CafRequest request;
     request.sampling = img::CafSampling::Rectangular;
     std::string why;
     std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
+    // Un calque sans aucun pixel dans la fenêtre lit l'image visible (PhotoCraft #4133)
+    const auto blank = [](const img::CafPlan& p) {
+        for (size_t i = static_cast<size_t>(p.ch) - 1; i < p.img.size(); i += static_cast<size_t>(p.ch))
+            if (p.img[i] > 0) return false;
+        return true;
+    };
+    if (plan && blank(*plan)) {
+        in = contentAwareInput(doc_.active(), true);
+        plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
+    }
     if (!plan) return fail(QString::fromStdString(why));
     std::optional<float> alpha;
     if (!img::prepareDeleteAndFill(*plan, alpha)) return fail(QString::fromStdString(img::kCafNothingToSample));
