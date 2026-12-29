@@ -43,7 +43,9 @@ bool saveImage(const QString& path, const img::Document& doc, const QString& suf
 bool writeBytes(const QString& path, const QByteArray& bytes, QString& error);
 
 // Pourquoi une exportation qui n'a pas demandé avant de remplacer path le laisse : une photo RAW, le fichier du document s, celui
-// d'un objet lié ou d'un métrage ; vide : elle peut l'écrire. s nul : photo RAW seulement
+// d'un objet lié ou d'un métrage, celui d'un autre document ouvert ; vide : elle peut l'écrire. s nul : photo RAW seulement
 QString keptOriginal(const Session* s, const QString& path);
+// De même pour le seul fichier d'un document ouvert, sauf s
+QString keptOpen(const Session* s, const QString& path);
 
 } // namespace documentio

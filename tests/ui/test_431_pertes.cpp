@@ -58,6 +58,64 @@ private slots:
         QTest::qWait(20);
         QVERIFY2(enabled(two) && two->history().index() == steps, "le clic a agi sur l'autre document");
     }
+
+    // Une exportation dans un dossier ne remplace pas le fichier d'un autre document ouvert
+    void folderExportsKeepOtherOpenDocuments()
+    {
+        QTemporaryDir dir;
+        QImage red(60, 40, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->addLayer();
+        s->renameLayer(s->doc().active(), QStringLiteral("logo"));
+        QCOMPARE(w.exportLayers(s, dir.path(), QStringLiteral("p"), QStringLiteral("png"), false, false), 2);
+        const QString path = dir.filePath(QStringLiteral("p_0000_logo.png"));
+        QVERIFY(QFileInfo::exists(path) && red.save(path));
+        const QByteArray before = readBytes(path);
+        QCOMPARE(documentio::keptOriginal(s, path), QString());
+        QVERIFY(w.openFile(path));
+        QTimer timer;
+        timer.callOnTimeout(&timer, [] { if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept(); });
+        timer.start(5);
+        QCOMPARE(w.exportLayers(s, dir.path(), QStringLiteral("p"), QStringLiteral("png"), false, false), -1);
+        QCOMPARE(readBytes(path), before);
+        // La Correction de l'objectif par lots, qui n'a pas de document à elle
+        QTemporaryDir sources, out;
+        QVERIFY(red.save(sources.filePath(QStringLiteral("a.png"))));
+        LensBatchSettings lens;
+        lens.input = sources.path(), lens.output = out.path(), lens.format = QStringLiteral("png");
+        QStringList written, errors;
+        runLensBatch(lens, written, errors);
+        QVERIFY2(written.size() == 1 && errors.isEmpty(), qPrintable(errors.join(u'\n')));
+        const QString corrected = out.filePath(QStringLiteral("a.png"));
+        QVERIFY(red.save(corrected) && w.openFile(corrected));
+        const QByteArray opened = readBytes(corrected);
+        written.clear();
+        runLensBatch(lens, written, errors);
+        QVERIFY(written.isEmpty() && errors.size() == 1);
+        QCOMPARE(readBytes(corrected), opened);
+        // Fermé, il se remplace
+        w.dropDocuments();
+        QCOMPARE(documentio::keptOriginal(nullptr, corrected), QString());
+        errors.clear();
+        runLensBatch(lens, written, errors);
+        QVERIFY(written.size() == 1 && errors.isEmpty());
+    }
+
+    // « a b » et « a-b » ont le même nom en PNG : leur rang les sépare
+    void layersWithTheSameFileNameStayApart()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        Session* s = w.newDocument(20, 10, true)->session();
+        for (const char* name : {"a b", "a-b"}) {
+            s->addLayer();
+            s->renameLayer(s->doc().active(), QLatin1String(name));
+        }
+        QCOMPARE(w.exportLayers(s, dir.path(), QStringLiteral("p"), QStringLiteral("png"), false, false), 3);
+        QCOMPARE(QDir(dir.path()).entryList({QStringLiteral("*.png")}).size(), 3);
+    }
 };
 
 static const UiTestsIn<UiTest431Pertes> registered;

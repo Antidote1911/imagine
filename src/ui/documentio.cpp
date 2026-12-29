@@ -1,6 +1,7 @@
 #include "documentio.h"
 
 #include "affinityfile.h"
+#include "canvaswidget.h"
 #include "core/exif.h"
 #include "core/fileformat.h"
 #include "core/pdfimport.h"
@@ -22,7 +23,7 @@
 #include "rawopen.h"
 #include "session.h"
 
-#include <QCoreApplication>
+#include <QApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
@@ -270,6 +271,16 @@ QString keptOriginal(const Session* s, const QString& path)
     for (const img::Layer& l : s->doc().layers())
         if ((l.smart && source(l.smart->linkedPath)) || (l.video && source(l.video->path)))
             return QCoreApplication::translate("MainWindow", "« %1 » est un fichier source de ce document : choisissez un autre dossier.").arg(name);
+    return keptOpen(s, path);
+}
+
+QString keptOpen(const Session* s, const QString& path)
+{
+    const QFileInfo file(path);
+    if (!file.exists()) return {};
+    for (const QWidget* w : QApplication::allWidgets()) // sans parent, une vue fermée qui attend sa suppression
+        if (const auto* c = qobject_cast<const CanvasWidget*>(w); c && c->parentWidget() && c->session() && c->session() != s && !c->session()->path().isEmpty() && file == QFileInfo(c->session()->path()))
+            return QCoreApplication::translate("MainWindow", "« %1 » est le fichier d'un autre document ouvert : fermez-le ou choisissez un autre dossier.").arg(file.fileName());
     return {};
 }
 
