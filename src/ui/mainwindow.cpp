@@ -1499,17 +1499,20 @@ void MainWindow::createDocks()
             Session* s = currentSession();
             if (!s) return;
             // Hors de l'image, la couleur affichée ; un glisser continue le prélèvement (PhotoCraft #21010)
-            const auto pick = [s, &picker, canvas = QPointer(currentCanvas())](QPoint p, QPoint global) {
+            const auto pick = [this, s, &picker, canvas = QPointer(currentCanvas())](QPoint p, QPoint global) {
                 if (canvas && !s->docRect().contains(p)) {
                     const QPointF at = canvas->mapFromGlobal(global);
                     if (canvas->openArea().contains(at))
                         if (const auto shown = canvas->shownAt(at)) picker.setColor(*shown);
                     return;
                 }
+                // Avec la Taille et l'Échantillon de la Pipette, comme elle (PhotoCraft #16746)
+                const int size = imagepick::sampleSize();
+                const img::SampleLayers from = tools_.eyedropperLayers;
                 // En Lab, les nombres gardés du pixel, sans passer par le RVB (PhotoCraft #19720)
-                if (const auto lab = s->pickLab(p, imagepick::sampleSize())) picker.chooseLab(*lab);
-                else if (const auto tone = s->pickInkTone(p, imagepick::sampleSize())) picker.setColor(*tone);
-                else if (const auto color = s->pickColor(p, imagepick::sampleSize())) picker.setColor(*color);
+                if (const auto lab = s->pickLab(p, size, from)) picker.chooseLab(*lab);
+                else if (const auto tone = s->pickInkTone(p, size)) picker.setColor(*tone);
+                else if (const auto color = s->pickColor(p, size, from)) picker.setColor(*color);
             };
             // Le clic droit ouvre le menu de la Pipette sans rien prélever ; le sélecteur reste ouvert (PhotoCraft #19715)
             imagepick::attachEyedropper(&picker, pick, [this](QPoint p, QPoint global) { execContextMenu(eyedropperItems(p), global); });

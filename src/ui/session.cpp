@@ -783,10 +783,12 @@ std::optional<QColor> Session::pickColor(QPoint p, int size, img::SampleLayers f
     return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]));
 }
 
-std::optional<std::array<float, 3>> Session::pickLab(QPoint p, int size) const
+std::optional<std::array<float, 3>> Session::pickLab(QPoint p, int size, img::SampleLayers from) const
 {
     if (doc_.color.format.mode != img::ColorMode::Lab || doc_.color.format.sample == img::SampleType::F32) return std::nullopt;
-    const auto value = sampleArea(doc_, p, size);
+    std::optional<img::Document> shown;
+    if (from != img::SampleLayers::All && !(shown = img::sampledDocument(doc_, from))) return std::nullopt;
+    const auto value = sampleArea(shown ? *shown : doc_, p, size);
     return value ? std::optional(value->lab) : std::nullopt;
 }
 
