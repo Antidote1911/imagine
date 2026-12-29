@@ -1051,8 +1051,12 @@ void BrushStroke::paintExact(float* px, int x, int y, float k, const PaintColor&
     if (erase_) {
         px[n - 1] *= 1 - k;
         if (px[n - 1] <= 0) std::fill_n(px, n, 0.f);
-    } else if (replace_ && source_ && !preserve_ && s_.mode == BlendMode::Normal) {
+    } else if (replace_ && source_ && !preserve_ && (s_.mode == BlendMode::Normal || s_.mode == BlendMode::Dissolve)) {
         mixPixel(*exact_, px, color.native.data(), k);
+    } else if (replace_ && source_ && s_.mode == BlendMode::Dissolve) {
+        // Verrouiller la transparence : un pixel tiré prend la couleur entière de l'état source, même en partie transparent, et
+        // garde son alpha ; un dosage donnerait une couleur de plus que celles des deux images (PhotoCraft #19483)
+        if (color.native[n - 1] > 0) std::copy_n(color.native.data(), n - 1, px);
     } else if (channelMultiply_ && s_.mode == BlendMode::Multiply) {
         paintPixelMultiply(*exact_, px, color, k, preserve_, componentLevel_ != nullptr);
     } else {
@@ -1292,7 +1296,8 @@ inline void BrushStroke::compose(TilePaint& t, int x, int y, float k, unsigned s
         if (tone) turn(px);
     } else if (preserve_) {
         // La couleur à l'alpha du pixel, mélangée selon la couverture ; l'alpha ne change pas
-        const float kk = source_ ? k * static_cast<float>(col.a) / 255.0f : k; // une source transparente ne peint rien
+        // Une source transparente ne peint rien ; Fondu avec la Forme d'historique prend sa couleur entière (PhotoCraft #19483)
+        const float kk = !source_ ? k : dissolve && replace_ ? (col.a ? k : 0.0f) : k * static_cast<float>(col.a) / 255.0f;
         const float ba = static_cast<float>(bp[3]) / 255.0f;
         mixTo(std::array<float, 4>{static_cast<float>(col.r) * ba, static_cast<float>(col.g) * ba, static_cast<float>(col.b) * ba, static_cast<float>(bp[3])}.data(), kk);
         px[3] = bp[3];
