@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Liste des polices : l'exemple ne touche plus la dernière ligne (« Bitstream Vera Sans », Très grande), série 443. Vu par la
+      vérification sur une autre machine ; l'essai parcourt toutes les polices installées.
+- [x] Appliquer une image sur un calque verrouillé (#14476), info-bulles de Préférences › Outils (#19008), série 443.
 - [x] Menu du bouton fx du panneau Calques : il ne contenait qu'un filet, construit avant les commandes. Corrigé, série 442 ; à
       citer dans les notes de version.
 - [x] Peinture et boîtes, série 442 (`test_448_peinture.cpp`) : couleur en direct (#8725), prélèvement par tout sélecteur
@@ -109,8 +112,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       #24831.
 - [x] Un calcul dont le premier nombre dépasse la limite du champ (« 1920/2 » dans un champ limité à 1000), série 438
       (`test_440_fichiers.cpp`).
-- [ ] Panneau flottant réduit en icônes, comme PhotoCraft (#27828).
-- [ ] Dossiers du panneau Styles : ordre fixe, les styles intégrés ne sont pas enregistrés (#3658).
+- [x] Panneau flottant réduit en icônes (#27828), série 443.
+- [ ] Panneau flottant réduit en icônes : à voir sous X11 et Wayland.
+- [x] Dossiers du panneau Styles réordonnables, ordre retenu (#3658), série 443 (`test_450_objetsa.cpp`).
 - [x] Atténuer : pas de 0,1 % avec Ctrl + flèche (#15106), sans objet : PhotoCraft avance aussi au pour cent.
 - [ ] Peinture : environ 445 anciens numéros PhotoCraft à comparer. Vitrail garde sa formule, mesurée sur Photoshop ; PhotoCraft
       (#28857) en diffère.
@@ -121,7 +125,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       menus au clavier (#4988, #8679). Déjà conformes : #33325, #29141.
 - [ ] Relevés des Couleurs indexées à refaire dans PhotoCraft avec l'entrée transparente d'aujourd'hui (#29063) : la bibliothèque
       craft-libs manque ici.
-- [ ] Fusionner les calques visibles et Aplatir l'image ne se grisent pas sur un Arrière-plan seul (#1238).
+- [x] Fusionner les calques visibles et Aplatir l'image grisés sur un Arrière-plan seul (#1238), série 443 ; une étape d'action
+      réussit encore.
 - [x] Dessin à faible latence (#1343), profil de l'écran par colord sous X11 (#2963, #569), échelle de l'interface (#611, #2678),
       série 441 (`test_443_objetsa.cpp`). #2022 : les avis de la barre d'état s'effacent déjà seuls.
 - [ ] Profil de l'écran : jamais essayé avec un vrai colord ; un seul profil pour toutes les fenêtres ; rien sous Windows
@@ -143,7 +148,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#9301) ; alertes et refus de Pièce, Correcteur et Mode d'empilement (#12387, #12111, #770).
 - [x] Masque de texte : la partie hors de l'image reste dans la sélection (#12074), série 439 (`typeMaskOutside439`).
 - [ ] Masque filtrant : Transformation manuelle ne l'emporte pas encore.
-- [ ] Panneau Motifs : pas de bouton « Créer un groupe », la bibliothèque ne garde pas un groupe vide (#10656).
+- [x] Panneau Motifs : groupes créés, renommés, supprimés, gardés vides (#10656), série 443. Le fichier devient `IMPT2` avec un
+      groupe vide ou de l'utilisateur, `IMPT1` sinon.
 - [x] TIFF en calques : bloc `LMsk` écrit et relu (#9095), série 440. À vérifier dans Photoshop.
 - [x] Fichiers et préférences, série 435 (`test_431_reglages.cpp`) : curseurs de couleur dynamiques (#2531), barre de titre du
       système (#1271, #1316), nom du fichier dans la barre de titre (#5037), dossier d'Enregistrer pour le web (#1866), couches
@@ -2579,7 +2585,8 @@ est terminée. Les écarts qui restent sont en section 7.
       (PhotoCraft #14245, qui garde la case sans s'en servir). Essai `pasteProfileQuestion`.
 - [x] Convertir en profil : « Aplatir les objets dynamiques » (série 373), dans la boîte et les actions (`rasterizePlaced`). « Aplatir
       l'image » l'emporte. Essai `convertProfileFlattensSmartObjects`.
-- [ ] Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent).
+- [x] Appliquer une image : les 3 cas sur 280 qui diffèrent viennent de l'arrondi du stockage multiplié par l'opacité, rien à
+      corriger. Conclusion tirée des deux codes et d'une simulation.
 - [x] Calques, compositions de calques et plans de travail vers fichiers. Les huit formats sont actifs,
       dont PNG-8 avec transparence et entrelacement et Targa 24 ou 32 bits.
 - [x] Calques vers fichiers. La qualité JPEG va de 0 à 12. La compression TIFF propose

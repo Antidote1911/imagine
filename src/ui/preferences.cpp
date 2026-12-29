@@ -1191,7 +1191,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tools->addWidget(overscroll);
     animated->setToolTip(QCoreApplication::translate("Preferences", "Le zoom rejoint son nouveau taux en douceur au lieu d’y sauter ; bouton maintenu avec l’outil Zoom, il est continu."));
     tools->addWidget(animated);
-    resizes->setToolTip(QCoreApplication::translate("Preferences", "Zoom avant et Zoom arrière, au clavier ou par le menu, ajustent aussi la fenêtre flottante du document."));
+    resizes->setToolTip(QCoreApplication::translate("Preferences", "Zoom avant, Zoom arrière et les taux du menu Affichage ajustent aussi la fenêtre flottante du document."));
     tools->addWidget(resizes);
     wheel->setToolTip(QCoreApplication::translate("Preferences", "Tourner la molette zoome le document au lieu de le faire défiler."));
     tools->addWidget(wheel);

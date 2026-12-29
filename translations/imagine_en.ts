@@ -23939,8 +23939,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Zooming eases to the new magnification instead of jumping to it; holding the button with the Zoom tool zooms continuously.</translation>
     </message>
     <message>
-        <source>Zoom avant et Zoom arrière, au clavier ou par le menu, ajustent aussi la fenêtre flottante du document.</source>
-        <translation>Zoom In and Zoom Out, from the keyboard or the menu, also resize the document’s floating window to fit.</translation>
+        <source>Zoom avant, Zoom arrière et les taux du menu Affichage ajustent aussi la fenêtre flottante du document.</source>
+        <translation>Zoom In, Zoom Out and the magnifications of the View menu also resize the document’s floating window to fit.</translation>
     </message>
     <message>
         <source>Tourner la molette zoome le document au lieu de le faire défiler.</source>

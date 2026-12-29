@@ -2617,6 +2617,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   menu, et celui de Nouveau calque de réglage.
 - **Forme d'historique** en mode Fondu, transparence verrouillée : chaque pixel touché reprend la couleur entière de la
   source.
+- Panneau **Motifs** : créez, renommez et supprimez des groupes ; un groupe vide reste. Avec un groupe à vous ou un
+  groupe vide, une version d'avant ne lit plus la bibliothèque de motifs.
+- Panneau **Styles** : réordonnez les dossiers en les glissant.
+- Une fenêtre flottante de panneaux se réduit en icônes, par le menu de son onglet.
+- **Appliquer une image** accepte un calque dont les pixels sont verrouillés et garde sa transparence.
+- Préférences › Outils : chaque réglage s'explique au survol.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -2406,6 +2406,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Layers** panel: the fx button opens Blending Options and the list of effects. Right-clicking also opens its menu,
   and the New Adjustment Layer menu.
 - **History Brush** in Dissolve mode with locked transparency: each pixel it touches takes the full color of the source.
+- **Patterns** panel: create, rename and delete groups; an empty group stays. With a group of your own or an empty one,
+  an earlier version can no longer read the pattern library.
+- **Styles** panel: drag folders to reorder them.
+- A floating panel window collapses to icons, from its tab menu.
+- **Apply Image** accepts a layer whose pixels are locked and keeps its transparency.
+- Preferences > Tools: a tooltip explains every setting.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
