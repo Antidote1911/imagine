@@ -506,7 +506,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sur un pixel entier : activé, 3 essais de vue sur 140 échouent au lieu de 12. `aspectScrollBounds` et `imageScrollBounds`
       vérifient le comportement désactivé ; `newWindowForDocument` attend le centre de la zone sans les barres de défilement, à
       trancher avant de changer le défaut. Libellé français à vérifier dans Photoshop.
-- [ ] #3389 : la progression de l'enregistrement dans le titre demanderait un enregistrement en arrière-plan.
+- [x] #3389 : l'enregistrement en cours se lit dans l'onglet, série 441 (sans pourcentage).
 - [x] #1285 : écart gardé, Tab passe par toutes les commandes d'une boîte. #26256 : sans effet visible ici. #7038 et #7135 : déjà
       conformes. #17487 : porté.
 - [x] Fichiers (`test_419_fichiers.cpp`) : Ouvrir sous › Photoshop Raw (#14051) ; Alignement automatique dans un `.atn` (#14201),
