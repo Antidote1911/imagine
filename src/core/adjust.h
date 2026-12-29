@@ -35,7 +35,7 @@ struct HueRange {
     float weight8(float degrees) const; // dans un document 8 bits, où l'application de référence entre et sort un peu plus loin
     enum class Pick { Center, Add, Subtract };
     void sample(float degrees, Pick mode);
-    void slide(int handle, float delta); // 0..3, ou -1 pour déplacer toute la plage
+    void slide(int handle, float delta); // 0..3 ; -1 déplace toute la plage, 4 et 5 le fondu de gauche ou de droite avec ses deux poignées
 };
 
 // Bornes rangées sur un tour, y compris les rouges qui passent par zéro.

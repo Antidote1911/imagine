@@ -1244,7 +1244,7 @@ public:
     {
         index_ = index;
         dragging_ = false;
-        setToolTip(index ? QObject::tr("Glissez les poignées pour régler les fondus ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.")
+        setToolTip(index ? QObject::tr("Glissez les poignées pour régler les fondus, un fondu pour déplacer son côté ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.")
                          : QObject::tr("Choisissez une famille de couleurs pour régler sa plage."));
         update();
     }
@@ -1295,14 +1295,14 @@ protected:
         start_ = e->position().x();
         original_ = current();
         dragging_ = true;
-        setCursor(handle_ >= 0 ? Qt::SizeHorCursor : Qt::ClosedHandCursor);
+        setCursor(handle_ >= 0 && handle_ < 4 ? Qt::SizeHorCursor : Qt::ClosedHandCursor);
     }
 
     void mouseMoveEvent(QMouseEvent* e) override
     {
         if (!dragging_) {
             const int h = hit(e->position());
-            setCursor(h >= 0 ? Qt::SizeHorCursor : h == -1 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+            setCursor(h == -2 ? Qt::ArrowCursor : h >= 0 && h < 4 ? Qt::SizeHorCursor : Qt::OpenHandCursor);
             return;
         }
         auto next = original_;
@@ -1357,7 +1357,12 @@ private:
             }
         }
         if (nearest >= 0) return nearest;
-        return current().weight(360 * at.x() / width() - 180) > 0 ? -1 : -2;
+        // Entre les poignées : la pleine prise emmène les quatre, un fondu ses deux
+        const float angle = float(360 * at.x() / width() - 180), weight = current().weight(angle);
+        if (weight <= 0 || weight >= 1) return weight > 0 ? -1 : -2;
+        const double turn = (angle - current().bounds[0]) / 360, past = (turn - std::floor(turn)) * 360;
+        const double fade = std::fmod(double(current().bounds[1]) - current().bounds[0] + 360, 360);
+        return past <= fade ? 4 : 5;
     }
     std::shared_ptr<Adjustment> state_;
     int index_ = 0, handle_ = -1;

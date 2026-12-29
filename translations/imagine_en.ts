@@ -29255,8 +29255,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Hue range</translation>
     </message>
     <message>
-        <source>Glissez les poignées pour régler les fondus ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.</source>
-        <translation>Drag the handles to adjust falloff or the middle to move the range. Double-click to reset the bounds.</translation>
+        <source>Glissez les poignées pour régler les fondus, un fondu pour déplacer son côté ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.</source>
+        <translation>Drag the handles to adjust falloff, a falloff to move its side, or the middle to move the range. Double-click to reset the bounds.</translation>
     </message>
     <message>
         <source>Choisissez une famille de couleurs pour régler sa plage.</source>
