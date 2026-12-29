@@ -23008,6 +23008,48 @@ static void testExrParts()
     // Ouvrir garde une seule partie, avec un avertissement
     img::FlatImage one;
     CHECK(img::decodeExr(stereo, one, error) && one.warnings.size() == 1);
+    // Une seule couche, luminance ou donnée : du RVB (PhotoCraft #16149)
+    for (const char* name : {"Y", "Z"}) {
+        CHECK(img::decodeExr(exrfix::file({Part{"seule", "", 2, 2, {{name, 0.25f}}}}), one, error) && one.format == (img::PixelFormat{img::ColorMode::Rgb, img::SampleType::F32}));
+        CHECK(one.pixels() == 4 && !one.alpha && img::readSample(one.at(3), one.format.sample, 0) == 0.25f && img::readSample(one.at(3), one.format.sample, 2) == 0.25f);
+    }
+}
+
+// TIFF YCbCr sans JPEG : converti en RVB ; sous-échantillonné, il est refusé (PhotoCraft #10319)
+static void testTiffYcbcr()
+{
+    const auto file = [](img::SampleType sample, int sub) {
+        img::FlatImage f;
+        CHECK(f.allocate(3, 1, {img::ColorMode::Rgb, sample}));
+        const double codes[3][3] = {{0, 128, 128}, {255, 128, 128}, {76, 85, 255}}; // noir, blanc, rouge du JFIF
+        for (size_t i = 0; i < 3; ++i)
+            for (int c = 0; c < 3; ++c) img::writeSample(f.at(i), sample, c, static_cast<float>(sample == img::SampleType::U8 ? codes[i][c] / 255 : std::min(65535.0, codes[i][c] * 256) / 65535));
+        f.dpi = 72;
+        auto bytes = img::encodeTiff(f, img::TiffCompression::Lzw, false, nullptr, {true, img::TiffByteOrder::Intel});
+        const auto le = [&](size_t at, int n) { size_t v = 0; for (int k = 0; k < n; ++k) v |= static_cast<size_t>(bytes[at + static_cast<size_t>(k)]) << (8 * k); return v; };
+        const size_t dir = le(4, 4);
+        int patched = 0;
+        for (size_t i = 0; i < le(dir, 2); ++i) {
+            const size_t e = dir + 2 + 12 * i;
+            if (le(e, 2) == 262) bytes[e + 8] = 6, ++patched;
+            if (le(e, 2) == 296) { // l'unité de résolution laisse sa place au sous-échantillonnage
+                const uint8_t entry[12] = {0x12, 0x02, 3, 0, 2, 0, 0, 0, static_cast<uint8_t>(sub), 0, static_cast<uint8_t>(sub), 0};
+                std::copy_n(entry, 12, bytes.begin() + static_cast<std::ptrdiff_t>(e));
+                ++patched;
+            }
+        }
+        CHECK(patched == 2);
+        return bytes;
+    };
+    std::string error;
+    img::FlatImage out;
+    for (const auto sample : {img::SampleType::U8, img::SampleType::U16}) {
+        CHECK(img::decodeTiff(file(sample, 1), out, error) && out.format == (img::PixelFormat{img::ColorMode::Rgb, sample}));
+        const auto v = [&](size_t i, int c) { return std::lround(img::readSample(out.at(i), sample, c) * 255); };
+        for (int c = 0; c < 3; ++c) CHECK(v(0, c) == 0 && std::abs(v(1, c) - 255) <= 1);
+        CHECK(v(2, 0) >= 253 && v(2, 1) <= 1 && v(2, 2) <= 1);
+    }
+    CHECK(!img::decodeTiff(file(img::SampleType::U8, 2), out, error) && !error.empty());
 }
 
 static void testSaveForWeb()
@@ -36190,7 +36232,13 @@ static void testFlatImageFiles()
             const img::FlatImage f = flatSample(mode, SampleType::F32, alpha);
             img::FlatImage back;
             CHECK(img::decodeExr(img::encodeExr(f), back, error));
-            CHECK(back.px == f.px && back.alpha == alpha && back.format == f.format); // au-delà de 1 compris
+            if (mode == ColorMode::Rgb) CHECK(back.px == f.px && back.alpha == alpha && back.format == f.format); // au-delà de 1 compris
+            else { // une luminance s'ouvre en RVB, la même valeur dans les trois couches (PhotoCraft #16149)
+                bool same = back.format == img::PixelFormat{ColorMode::Rgb, SampleType::F32} && back.alpha == alpha && back.pixels() == f.pixels();
+                for (size_t i = 0; same && i < f.pixels(); ++i)
+                    for (int c = 0; c < 4; ++c) same = same && img::readSample(back.at(i), SampleType::F32, c) == img::readSample(f.at(i), SampleType::F32, c == 3 ? 1 : 0);
+                CHECK(same);
+            }
         }
     const img::FlatImage light = flatSample(ColorMode::Rgb, SampleType::F32, false);
     CHECK(img::decodeHdr(img::encodeHdr(light), again, error) && again.width == 37 && again.height == 21);
@@ -57541,7 +57589,7 @@ static void testTinyEllipses()
     X(testSeamCarve) \
     X(testGif) \
     X(testSaveForWeb) \
-    X(testExrParts) \
+    X(testExrParts) X(testTiffYcbcr) \
     X(testPlaceNotes) \
     X(testParseScript) \
     X(testImageAssetNames) \

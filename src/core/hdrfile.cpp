@@ -543,20 +543,19 @@ bool decodeExrPart(const std::vector<uint8_t>& f, const std::vector<ExrPart>& pa
         ox = p.data[0] - p.display[0];
         oy = p.data[1] - p.display[1];
     }
-    const bool rgb = rgba || picked.size() >= 3, alpha = rgba || picked.size() == 2 || picked.size() == 4;
+    const bool alpha = rgba || picked.size() == 2 || picked.size() == 4;
     FlatImage out;
     out.width = stageW;
     out.height = stageH;
-    out.format = {rgb ? ColorMode::Rgb : ColorMode::Grayscale, SampleType::F32};
+    out.format = {ColorMode::Rgb, SampleType::F32}; // une couche grise aussi, comme dans Photoshop (PhotoCraft #16149)
     out.alpha = alpha;
-    out.icc = IccProfile::builtin(rgb ? "linear-srgb" : "linear-gray")->bytes();
+    out.icc = IccProfile::builtin("linear-srgb")->bytes();
     out.warnings = std::move(notes);
     if (!to.begin(out)) return fail(translate("core", "Image trop grande."));
     FlatRows rows(out, to);
-    // RVBA d'une couche grise ou sans alpha : où va chaque couche lue, et l'alpha opaque s'il manque
+    // RVB d'une couche grise, ou RVBA sans alpha : où va chaque couche lue, et l'alpha opaque s'il manque
     const bool grayIn = picked.size() <= 2, alphaIn = picked.size() == 2 || picked.size() == 4;
     const auto targets = [&](size_t k) -> std::vector<int> {
-        if (!rgba) return {static_cast<int>(k)};
         if (grayIn) return k == 0 ? std::vector<int>{0, 1, 2} : std::vector<int>{3};
         return {static_cast<int>(k)};
     };
@@ -645,10 +644,14 @@ bool decodeExr(const std::vector<uint8_t>& f, const FlatSink& to, std::string& e
             chosen = i;
         }
     }
+    // Sinon une partie d'une seule couche de données, comme la profondeur Z
+    std::vector<int> picked{0};
+    if (chosen < parts.size()) picked = colorsOf(parts[chosen].channels);
+    else chosen = static_cast<size_t>(std::find_if(parts.begin(), parts.end(), [](const ExrPart& p) { return !p.deep && p.channels.size() == 1; }) - parts.begin());
     if (chosen == parts.size()) return fail(translate("core", "Ce fichier OpenEXR n'a pas de couches R, G, B ou Y à plat."));
     std::vector<std::string> notes;
     if (parts.size() > 1) notes.emplace_back(translate("core", "Ce fichier OpenEXR a plusieurs parties : une seule est ouverte."));
-    return decodeExrPart(f, parts, at, multi, chosen, colorsOf(parts[chosen].channels), false, to, std::move(notes), error);
+    return decodeExrPart(f, parts, at, multi, chosen, picked, false, to, std::move(notes), error);
 }
 
 // ---------------------------------------------------------------- parties EXR (PhotoCraft io/exr_parts.rs)

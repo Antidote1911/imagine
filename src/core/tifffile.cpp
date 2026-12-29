@@ -407,7 +407,8 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
     case 0:
     case 1: f.mode = bits == 1 && spp == 1 ? ColorMode::Bitmap : ColorMode::Grayscale; colors = 1; break;
     case 6: // YCbCr converti en RVB par libjpeg
-        if (!jpeg || planar) return fail(translate("core", "Modèle de couleur du TIFF non pris en charge."));
+        if (jpeg ? planar : spp != 3 || isFloat || (bits != 8 && bits != 16) || r.value(530, 2, 0) != 1 || r.value(530, 2, 1) != 1)
+            return fail(translate("core", "Modèle de couleur du TIFF non pris en charge."));
         [[fallthrough]];
     case 2: f.mode = ColorMode::Rgb; colors = 3; break;
     case 3: f.mode = ColorMode::Rgb; colors = 1; f.sample = SampleType::U8; break; // la palette s'ouvre en RVB, comme dans PhotoCraft
@@ -496,6 +497,19 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
             }
             table.push_back(c);
         }
+    }
+    // YCbCr sans JPEG : converti en RVB une fois la bande lue, le vert comme libtiff (PhotoCraft #10319)
+    const bool ycbcr = photometric == 6 && !jpeg;
+    const double top6 = bits == 16 ? 65535 : 255, middle = (top6 + 1) / 2;
+    std::array<double, 3> luma{0.299, 0.587, 0.114};
+    std::array<double, 6> codes{0, top6, middle, top6, middle, top6};
+    if (ycbcr) {
+        std::array<double, 3> l{};
+        std::array<double, 6> c{};
+        for (uint64_t i = 0; i < 3; ++i) l[i] = r.value(529, 0, i);
+        for (uint64_t i = 0; i < 6; ++i) c[i] = r.value(532, 0, i);
+        if (r.count(529) == 3 && std::all_of(l.begin(), l.end(), [](double v) { return v > 0 && v < 1; })) luma = l;
+        if (r.count(532) == 6 && std::all_of(c.begin(), c.end(), [](double v) { return std::isfinite(v); }) && c[0] != c[1] && c[2] != c[3] && c[4] != c[5]) codes = c;
     }
     const uint64_t planes = planar ? static_cast<uint64_t>(spp) : 1, count = across * strips * planes;
     std::vector<uint64_t> starts(static_cast<size_t>(count)), lengths(static_cast<size_t>(count));
@@ -689,6 +703,26 @@ bool readTiff(const FileSource& file, const TiffTaker& taker, FlatImage& out, st
         });
         if (badJpeg) return fail(translate("core", "Bande ou tuile JPEG du TIFF illisible."));
         if (badPredictor) return fail(translate("core", "Prédicteur du TIFF non pris en charge."));
+        if (ycbcr)
+            parallelRows(height, band.pixels(), [&](int y) {
+                for (size_t i = static_cast<size_t>(y) * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i) {
+                    uint8_t* p = band.at(i);
+                    const auto code = [&](int k) {
+                        uint16_t v = p[k];
+                        if (bits == 16) std::memcpy(&v, p + 2 * k, 2);
+                        return static_cast<double>(v);
+                    };
+                    const double l = (code(0) - codes[0]) * top6 / (codes[1] - codes[0]);
+                    const double cb = (code(1) - codes[2]) * (middle - 1) / (codes[3] - codes[2]), cr = (code(2) - codes[4]) * (middle - 1) / (codes[5] - codes[4]);
+                    const double kr = 2 - 2 * luma[0], kb = 2 - 2 * luma[2];
+                    const double rgb[3] = {l + kr * cr, l - luma[0] * kr * cr / luma[1] - luma[2] * kb * cb / luma[1], l + kb * cb};
+                    for (int k = 0; k < 3; ++k) {
+                        const auto v = static_cast<uint16_t>(std::clamp(std::round(rgb[k]), 0.0, top6));
+                        if (bits == 16) std::memcpy(p + 2 * k, &v, 2);
+                        else p[k] = static_cast<uint8_t>(v);
+                    }
+                }
+            });
         if (premultiplied && alphaAt >= 0 && !palette)
             parallelRows(height, band.pixels(), [&](int y) {
                 for (size_t i = static_cast<size_t>(y) * static_cast<size_t>(w), end = i + static_cast<size_t>(w); i < end; ++i) {
