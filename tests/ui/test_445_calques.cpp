@@ -312,6 +312,64 @@ private slots:
         QCOMPARE(s->history().index(), 2);
         s->setUnsaved(false);
     }
+
+    // Un texte porte dans un PSD le nom PostScript de sa police installée, et le retrouve (PhotoCraft #3556, #1406)
+    void psdTextsNameTheInstalledFont445()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.psd"));
+        QString error;
+        int tried = 0, invented = 0;
+        for (const QString& family : QFontDatabase::families(QFontDatabase::Latin)) {
+            if (tried >= 40) break;
+            const QStringList styles = QFontDatabase::styles(family);
+            if (styles.isEmpty()) continue;
+            const std::string name = installedPostScriptName(family.toStdString(), styles.front().toStdString());
+            if (name.empty()) continue;
+            const auto parsed = img::fontOfPostScript(name);
+            // Celles qu'un nom composé ne dirait pas
+            if (parsed == std::pair(family.toStdString(), styles.front().toStdString())) continue;
+            ++tried;
+            img::Document d(200, 100);
+            img::TextContent t;
+            t.text = "Titre";
+            t.size = 20;
+            t.family = family.toStdString(), t.style = styles.front().toStdString();
+            d.addLayer("Titre");
+            d.layer(0).text = std::make_shared<const img::TextContent>(t);
+            QVERIFY(psdfiles::write(path, d, error));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray bytes = f.readAll();
+            img::Document raw(1, 1), opened(1, 1);
+            std::string why;
+            QVERIFY(img::readPsd({reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size())}, raw, why));
+            QCOMPARE(std::pair(raw.layer(0).text->family, raw.layer(0).text->style), parsed);
+            QVERIFY(psdfiles::read(path, opened, error));
+            const img::TextContent& back = *opened.layer(0).text;
+            QVERIFY2(QFontDatabase::families().contains(QString::fromStdString(back.family)), (family.toStdString() + " " + t.style + " " + name + " : " + back.family + " " + back.style).c_str());
+            // « FiraCodeNF-Med » et « -Reg » se lisent pareil : l'une des deux
+            QCOMPARE(img::fontOfPostScript(installedPostScriptName(back.family, back.style)), parsed);
+            QVERIFY2(missingTextFonts(back) == missingTextFonts(t), (family.toStdString() + " " + t.style + " " + name + " : " + back.family + " " + back.style).c_str());
+            invented += parsed.first != family.toStdString();
+        }
+        if (!tried) QSKIP("toutes les polices portent le nom de leur famille");
+        qDebug() << tried << "polices essayées, dont" << invented << "au nom de famille mal deviné";
+        QVERIFY(installedPostScriptName("Introuvable", "Bold").empty());
+        // Une police absente reste absente, et la chercher ne se sent pas à l'ouverture
+        img::Document d(200, 100), opened(1, 1);
+        img::TextContent t;
+        t.text = "Titre";
+        t.family = "Introuvable", t.style = "Bold";
+        d.addLayer("Titre");
+        d.layer(0).text = std::make_shared<const img::TextContent>(t);
+        QVERIFY(psdfiles::write(path, d, error));
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(psdfiles::read(path, opened, error));
+        qDebug() << "ouverture sans la police" << clock.elapsed() << "ms," << QFontDatabase::families().size() << "familles";
+        QCOMPARE(opened.layer(0).text->family, std::string("Introuvable"));
+    }
 };
 
 static const UiTestsIn<UiTest445Calques> registered;

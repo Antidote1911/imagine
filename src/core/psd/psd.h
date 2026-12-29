@@ -87,5 +87,7 @@ CameraRows psdCamera(const Document& doc);
 void dropPsdStyle(Layer& layer);
 // Famille et style d'une police dont un fichier ne donne que le nom PostScript (« MyriadPro-BoldIt » : Myriad Pro, Bold Italic)
 std::pair<std::string, std::string> fontOfPostScript(const std::string& name);
+// L'inverse, pour les textes écrits : celui de la police installée, donné par l'interface ; vide s'il n'est pas connu. Appelé d'un fil quelconque
+void setPostScriptNames(std::function<std::string(const std::string& family, const std::string& style)> names);
 
 } // namespace img
