@@ -98,6 +98,37 @@ private slots:
         one->addLayer();
         QCOMPARE(one->history().index(), steps + 2);
     }
+
+    // Et pour les yeux du panneau Couches
+    void channelSweepEndsWithItsDocument()
+    {
+        MainWindow w;
+        w.show();
+        Session* one = w.newDocument(40, 30, true)->session();
+        Session* two = w.newDocument(40, 30, true)->session();
+        QTabWidget* tabs = w.documentArea()->tabs();
+        tabs->setCurrentIndex(0);
+        w.showPanel(QStringLiteral("channels"));
+        auto* list = w.findChild<QListWidget*>(QStringLiteral("channelList"));
+        QVERIFY(list);
+        QTRY_VERIFY(list->isVisible() && list->count() == 4);
+        const auto shown = [](Session* s) { return std::array{s->doc().colorShown[0], s->doc().colorShown[1], s->doc().colorShown[2]}; };
+        const std::array all{true, true, true};
+        two->setChannelVisible(1, false); // Échap remontrerait cette couche
+        mouse(list, QEvent::MouseButtonPress, eye(list, 1));
+        QTRY_VERIFY(!one->doc().colorShown[0]);
+        tabs->setCurrentIndex(1);
+        QTest::qWait(20);
+        const auto before = shown(two);
+        QVERIFY(before != all && list->count() == 4);
+        mouse(list, QEvent::MouseMove, eye(list, 3));
+        QTest::qWait(10);
+        QVERIFY2(shown(two) == before, "le glisser a continué dans l'autre document");
+        escape(list);
+        QTest::qWait(10);
+        QVERIFY2(shown(two) == before, "Échap a rendu les yeux de l'autre document");
+        mouse(list, QEvent::MouseButtonRelease, eye(list, 3));
+    }
 };
 
 static const UiTestsIn<UiTest430AutreDocument> registered;
