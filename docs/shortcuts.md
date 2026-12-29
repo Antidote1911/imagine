@@ -231,6 +231,7 @@ and the state you reached.
 | Key | Action |
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | close the other documents, save a copy, revert to the saved file |
+| Ctrl+D (question when a document closes) | don't save |
 | Ctrl+K, Ctrl+Shift+K, Ctrl+Alt+Shift+K | preferences, color settings, keyboard shortcuts |
 | Ctrl+Alt at launch (Windows and X11) | choose scratch disks |
 | Ctrl+Alt+Shift at launch (Windows and X11) | ask to reset preferences, with confirmation |

@@ -232,6 +232,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Touche | Action |
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | fermer les autres documents, enregistrer une copie, version précédente |
+| Ctrl+D (question à la fermeture d'un document) | ne pas enregistrer |
 | Ctrl+K, Ctrl+Maj+K, Ctrl+Alt+Maj+K | préférences, couleurs, raccourcis clavier |
 | Ctrl+Alt au lancement (Windows et X11) | choisir les disques de travail |
 | Ctrl+Alt+Maj au lancement (Windows et X11) | demander la réinitialisation des préférences avec confirmation |

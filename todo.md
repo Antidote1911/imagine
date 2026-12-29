@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Panneaux et vue, série 426 (`test_425_objetsb.cpp`) : flèches des poignées selon l'affichage tourné ou en miroir (#5188) ;
+      menu court des onglets de panneau et des icônes de panneaux réduits (#11405, #28301) ; Ctrl+D pour « Ne pas enregistrer »
+      (#533) ; « Ajouter un plan de travail » fini avec l'outil (#11386) ; cadre de recadrage à la proportion de l'outil prédéfini
+      (#7143) ; Échap quitte le plein écran depuis le Recadrage (#7315) ; calque pris dans l'image montré dans le panneau Calques
+      (7c4ea9af34, 669adaa925) ; Alt + clic droit selon « Développer le groupe de calques au clic » (843480624e) ; infobulles de
+      la page Document (dd790daef5).
+- [ ] Fermer une seule icône d'un groupe de panneaux réduits ne tient que pour la séance : le groupe revient entier au lancement
+      suivant. « Réduire » reste grisé dans le menu des onglets : la bibliothèque des panneaux ne sait pas le faire.
+- [ ] Pas portés : le mode dans l'onglet de l'Arrière-plan (#17711), Alt + clic pris par le bureau (#1658, #1659), une seule
+      instance (#3708). Pas comparés : #3733, #1912.
 - [x] Peinture (`test_424_peinture.cpp`) : encres choisies peintes telles quelles par le Pinceau, le Crayon, le Pot de peinture,
       Contour et le dégradé classique de deux couleurs (#4344, #4351, #13060, #28532) ; Tampon et Correcteur d'un bord à l'autre
       en Aperçu du motif (#8883, #4997) ; Fond du tracé avec les valeurs CMJN ou Lab exactes (#29204, #29250) ; `.act` sans

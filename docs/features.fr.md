@@ -2257,6 +2257,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans un document **CMJN**, une couleur choisie par ses encres est peinte avec ces encres. **Fond du tracé** garde
   aussi les valeurs CMJN ou Lab exactes.
 - En **Aperçu du motif**, le Tampon de duplication et le Correcteur passent d'un bord de l'image à l'autre.
+- Un clic droit sur l'onglet d'un panneau le ferme, ferme son groupe ou réduit sa colonne en icônes. Un clic droit sur
+  l'icône d'un panneau réduit le ferme ou développe la colonne.
+- Les flèches des poignées suivent l'affichage tourné ou en miroir.
+- Un outil prédéfini de **Recadrage** donne sa proportion au cadre affiché. En plein écran, Échap revient au mode
+  standard si aucun recadrage n'est en attente.
+- **Ajouter un plan de travail** s'arrête quand vous changez d'outil.
+- Avec l'outil **Déplacement**, le calque choisi dans l'image se montre dans le panneau Calques. Alt + clic droit
+  n'ouvre son groupe que si « Développer le groupe de calques au clic » est coché.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
