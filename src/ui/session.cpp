@@ -1126,11 +1126,16 @@ void Session::replaceColors(img::Document doc, const QString& label)
     const img::ColorMode was = doc_.color.format.mode;
     const bool mode = doc.color.format.mode != was;
     finishHistory(); // les états changent de numéro
+    const img::ChannelId alpha = view.alpha >= 0 && was == img::ColorMode::Multichannel && !inQuickMask() ? doc_.channels[static_cast<size_t>(view.alpha)].id : img::ChannelId{};
     const uint64_t from = history_.stateId(history_.index());
     colorTarget_ = kAllColors; // toutes les couches changent, quelle que soit la cible
     if (doc_.hasSelection() && !doc.hasSelection()) lastSelection_ = doc_.selection(); // Bitmap
     doc_ = std::move(doc);
     if (mode) changeChannelMode(view, was);
+    if (const int k = img::channelPlace(doc_.channels, alpha); mode && k >= 0) { // les encres parties, la couche alpha reste la cible (PhotoCraft #7002)
+        alphaTarget_ = k;
+        colorTarget_ = 0;
+    }
     editingMask_ = false;
     linkMoment_.whole = true;
     commit(label);

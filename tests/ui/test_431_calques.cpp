@@ -125,6 +125,31 @@ private slots:
         QCOMPARE(s->doc().layerCount(), layers - 1);
         w.dropDocuments();
     }
+
+    // Revenir du mode Multicouche garde la couche alpha ciblée ; une encre ciblée redevient l'image (PhotoCraft #7002)
+    void multichannelKeepsTheAlphaTarget()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(40, 30, true)->session();
+        const img::Document& d = s->doc();
+        QVERIFY(s->newChannel(QStringLiteral("A")) && s->newChannel(QStringLiteral("B")));
+        s->selectChannel(img::alphaBase(d) + 1, false);
+        QCOMPARE(s->alphaTarget(), 1);
+        w.command(QStringLiteral("image.mode.multichannel"))->trigger();
+        QCOMPARE(s->alphaTarget(), 4);
+        w.command(QStringLiteral("image.mode.rgb"))->trigger();
+        QCOMPARE(d.color.format.mode, img::ColorMode::Rgb);
+        QCOMPARE(s->alphaTarget(), 1);
+        QVERIFY(d.channels[1].name == "B" && !s->allColorsTargeted());
+        s->undo();
+        QCOMPARE(s->alphaTarget(), 4);
+        s->selectChannel(img::alphaBase(d) + 1, false);
+        QCOMPARE(s->alphaTarget(), 1);
+        w.command(QStringLiteral("image.mode.rgb"))->trigger();
+        QCOMPARE(s->alphaTarget(), -1);
+        QVERIFY(s->allColorsTargeted());
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest431Calques> registered;
