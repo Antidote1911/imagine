@@ -11448,6 +11448,17 @@ bool Session::autoBlend(const img::AutoBlendOptions& options, bool fill, QString
         return false;
     }
     const std::string top = entries.empty() ? std::string() : doc_.layer(entries.back()).name;
+    finishLate();
+    finishHistory();
+    // Le remplissage qui échoue rend tout : le document, les étapes et la sélection (PhotoCraft #21279)
+    struct Before {
+        img::Document doc;
+        img::History history;
+        img::Mask lastSelection;
+        bool modified, mask, undoOrRedo, fresh, fade;
+    };
+    std::optional<Before> before;
+    if (fill) before = Before{doc_, history_, lastSelection_, modified_, editingMask_, undoOrRedoLast_, fresh_, fadeBlocked_};
     using Error = img::AutoBlendResult::Error;
     switch (img::autoBlendLayers(doc_, options, tr("Calque 0").toStdString(), tr("Fusionné").toStdString()).error) {
     case Error::None: break;
@@ -11472,8 +11483,23 @@ bool Session::autoBlend(const img::AutoBlendOptions& options, bool fill, QString
     empty.invert();
     if (empty.empty()) return true;
     setSelection(std::move(empty), tr("Récupérer la sélection"));
-    contentAwareFill(img::BlendMode::Normal, 1.0f, false, tr("Remplir"));
-    return true;
+    const img::Layer& stamped = doc_.layer(at);
+    error = stamped.pixelsLocked() ? tr("Impossible de remplir les zones transparentes : le calque « %1 » est verrouillé.").arg(QString::fromStdString(stamped.name))
+                                   : tr("Impossible de remplir les zones transparentes des calques fusionnés.");
+    if (contentAwareFill(img::BlendMode::Normal, 1.0f, false, tr("Remplir"))) {
+        error.clear();
+        return true;
+    }
+    doc_ = std::move(before->doc);
+    history_ = std::move(before->history);
+    editingMask_ = before->mask;
+    lastSelection_ = std::move(before->lastSelection);
+    afterRestore(docRect().size());
+    undoOrRedoLast_ = before->undoOrRedo;
+    fresh_ = before->fresh;
+    fadeBlocked_ = before->fade;
+    setModified(before->modified);
+    return false;
 }
 
 void Session::stagePlacement(img::Layer layer, bool deselect, const QString& label, uint64_t artboard)

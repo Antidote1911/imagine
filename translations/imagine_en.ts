@@ -31425,6 +31425,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>The selected layers are empty.</translation>
     </message>
     <message>
+        <source>Impossible de remplir les zones transparentes : le calque « %1 » est verrouillé.</source>
+        <translation>Could not fill the transparent areas: the layer “%1” is locked.</translation>
+    </message>
+    <message>
+        <source>Impossible de remplir les zones transparentes des calques fusionnés.</source>
+        <translation>Could not fill the transparent areas of the blended layers.</translation>
+    </message>
+    <message>
         <source>Les calques sont trop grands pour être fusionnés.</source>
         <translation>The layers are too large to be blended.</translation>
     </message>
