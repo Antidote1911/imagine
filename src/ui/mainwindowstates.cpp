@@ -331,7 +331,10 @@ void MainWindow::updateActions()
                                        chosen && !chosen->shape && chosen->fill && chosen->fill->kind == img::FillContent::Kind::Gradient);
     }
     else optionsBar_->setGradientTarget(false, false, false);
-    optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
+    // Grisée pour un calque absent de la source, la case garde sa coche ; pour une autre taille d'image, un masque ou une
+    // couche absents, elle paraît décochée (PhotoCraft #17691, #28514, #28521)
+    const bool history = !s || s->historyHasActiveLayer();
+    optionsBar_->setEraseHistoryAvailable(history, history || !(s->grayTarget() || s->historyOtherSize()));
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
     updateChannelShortcuts(s);
     commands_[QStringLiteral("channel.target.layerMask")]->setEnabled(s && s->hasMask());

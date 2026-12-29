@@ -5353,9 +5353,10 @@ bool CanvasWidget::takesHistory(Qt::KeyboardModifiers mods, bool eraserTip) cons
 {
     if (tools_->tool == Tool::HistoryBrush && !eraserTip) return true;
     if (!eraserTip && tools_->tool != Tool::Eraser) return false;
-    // « Effacer de l'historique » coché mais grisé (l'état source n'a pas ce calque) : la gomme efface ; Alt, qui le
-    // demande, reçoit l'alerte (PhotoCraft #17692)
-    return tools_->eraseToHistory != bool(mods & Qt::AltModifier) && !(tools_->eraseToHistory && !(mods & Qt::AltModifier) && !session_->historyHasActiveLayer());
+    // « Effacer de l'historique » grisé (l'état source n'a pas ce calque, ou une autre taille d'image) : la gomme efface ;
+    // Alt reçoit l'alerte, que la case soit cochée ou non (PhotoCraft #17691, #17692)
+    const bool alt = mods & Qt::AltModifier;
+    return session_->historyHasActiveLayer() ? tools_->eraseToHistory != alt : alt;
 }
 
 PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& destination, QPointF docPos, bool eraserTip, const img::PixelSource& history,

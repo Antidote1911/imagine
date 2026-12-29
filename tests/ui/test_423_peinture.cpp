@@ -150,6 +150,61 @@ private slots:
         panel->refresh();
         QVERIFY(!shown("sizeControlOverride"));
     }
+
+    // « Effacer de l'historique » avec une source d'une autre taille d'image : grisée et décochée, choix gardé ; la gomme
+    // efface, Alt reçoit l'alerte, Annuler rend tout (PhotoCraft #17691)
+    void eraseToHistoryNeedsTheSameSize()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 100, 60);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 100, 60}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        QVERIFY(s->setHistorySource(s->history().index()));
+        w.setTool(Tool::Eraser);
+        w.tools().eraserMode = EraserMode::Brush;
+        w.tools().eraser.size = 10;
+        w.tools().eraser.hardness = 1;
+        w.tools().eraseToHistory = true;
+        auto* bar = w.findChild<OptionsBar*>();
+        bar->refresh();
+        QCheckBox* box = nullptr;
+        for (QCheckBox* c : w.findChildren<QCheckBox*>())
+            if (c->text() == QStringLiteral("Effacer de l'historique")) box = c;
+        QVERIFY(box && box->isEnabled() && box->isChecked());
+        s->resizeCanvas(QRect(0, 0, 90, 60), {255, 255, 255, 255});
+        QTRY_VERIFY(!box->isEnabled());
+        QVERIFY(!box->isChecked());
+        bar->refresh();
+        emit bar->changed();
+        QVERIFY(!box->isChecked() && w.tools().eraseToHistory);
+        const auto alpha = [&](int x, int y) {
+            const img::Layer& l = *d.activeLayer();
+            return int(l.pixels.pixel(x - l.x, y - l.y).a);
+        };
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        for (const bool stored : {true, false}) {
+            w.tools().eraseToHistory = stored;
+            const int states = s->history().index();
+            QCOMPARE(alpha(40, 30), 255);
+            QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(40, 30));
+            QCOMPARE(alpha(40, 30), 255);
+            QCOMPARE(s->history().index(), states);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 30));
+            QCOMPARE(alpha(40, 30), 0);
+            QCOMPARE(s->history().index(), states + 1);
+            QCOMPARE(w.tools().eraseToHistory, stored);
+            s->undo();
+        }
+        w.tools().eraseToHistory = true;
+        s->undo();
+        QCOMPARE(d.width(), 100);
+        QTRY_VERIFY(box->isEnabled() && box->isChecked());
+        w.tools().eraseToHistory = false;
+    }
 };
 
 static const UiTestsIn<UiTest423Peinture> registered;

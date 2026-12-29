@@ -649,8 +649,15 @@ public:
     // ailleurs. Après une nouvelle conversion en Couleurs indexées, l'arrière-plan de la source peint celui du document :
     // chaque pixel garde son entrée et en prend la couleur dans la table actuelle (PhotoCraft #17840). remapped le dit.
     std::shared_ptr<const img::IndexedSource> historyIndexedSource(bool erase, bool* remapped = nullptr) const;
+    // La source d'historique a une autre taille d'image que le document : « Effacer de l'historique » n'y peint pas les pixels
+    // d'un calque (PhotoCraft #17691)
+    bool historyOtherSize() const
+    {
+        return !grayTarget() && history_.hasSource() && (history_.sourceWidth() != doc_.width() || history_.sourceHeight() != doc_.height());
+    }
     bool historyHasActiveLayer() const
     {
+        if (historyOtherSize()) return false;
         // Les pixels d'un document passé en Bitmap ne reviennent pas d'une source d'un autre mode (PhotoCraft #27167)
         const auto bitmap = img::ColorMode::Bitmap;
         if (!grayTarget() && doc_.color.format.mode == bitmap && history_.hasSource() && history_.sourceFormat().mode != bitmap) return false;

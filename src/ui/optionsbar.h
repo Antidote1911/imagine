@@ -92,7 +92,7 @@ public:
     void focusToolOpacity(); // Pinceau et Pinceau de sélection
     void addAdjustmentBrushControls(class CommandTaskBar* bar, bool masked); // masked : un calque de réglage masqué est actif
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
-    void setEraseHistoryAvailable(bool available);
+    void setEraseHistoryAvailable(bool available, bool showsChoice);
     void setRemoveWaiting(bool waiting);
     void showCompareView(int view, bool splits);
     // Les trois vues, ici et dans la barre des tâches ; sans vues divisées, les deux premières sont grisées (PhotoCraft #28254)
@@ -247,6 +247,7 @@ private:
         QComboBox* mode = nullptr;       // pinceau et crayon
         QComboBox* eraserMode = nullptr; // gomme : pinceau, crayon, pavé
         QCheckBox* autoErase = nullptr;  // crayon
+        bool showsHistory = true; // la case montre le choix enregistré
         QCheckBox* eraseHistory = nullptr; // gomme : « Effacer de l'historique »
         QCheckBox *aligned = nullptr, *impressionist = nullptr; // Tampon de motif
         QSpinBox *patternScale = nullptr, *patternAngle = nullptr;

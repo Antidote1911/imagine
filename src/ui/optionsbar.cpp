@@ -1263,7 +1263,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
             page.flow->setEnabled(!block);
         }
         if (page.autoErase) tools_->autoErase = page.autoErase->isChecked();
-        if (page.eraseHistory && page.eraseHistory->isChecked() != std::exchange(tools_->eraseToHistory, page.eraseHistory->isChecked()) &&
+        if (page.eraseHistory && page.showsHistory && page.eraseHistory->isChecked() != std::exchange(tools_->eraseToHistory, page.eraseHistory->isChecked()) &&
             tools_->eraserMode == EraserMode::Block)
             ++tools_->lineBreaks; // la prochaine marque part seule
         if (page.aligned) {
@@ -6285,7 +6285,7 @@ void OptionsBar::syncBrush(BrushPage& page)
         page.flow->setEnabled(!block);
     }
     if (page.autoErase) page.autoErase->setChecked(tools_->autoErase);
-    if (page.eraseHistory) page.eraseHistory->setChecked(tools_->eraseToHistory);
+    if (page.eraseHistory) page.eraseHistory->setChecked(page.showsHistory && tools_->eraseToHistory);
     if (page.aligned) {
         page.aligned->setChecked(tools_->patternAligned);
         page.impressionist->setChecked(tools_->patternImpressionist);
@@ -6648,9 +6648,13 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     }
 }
 
-void OptionsBar::setEraseHistoryAvailable(bool available)
+void OptionsBar::setEraseHistoryAvailable(bool available, bool showsChoice)
 {
-    if (eraser_.eraseHistory) eraser_.eraseHistory->setEnabled(available);
+    if (!eraser_.eraseHistory) return;
+    const QSignalBlocker block(eraser_.eraseHistory);
+    eraser_.showsHistory = showsChoice;
+    eraser_.eraseHistory->setEnabled(available);
+    eraser_.eraseHistory->setChecked(showsChoice && tools_->eraseToHistory);
 }
 
 // Style, L et H d'un rectangle tracé, dans l'ordre de Photoshop : Style, L, bouton d'échange, H. Les champs
