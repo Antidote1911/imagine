@@ -369,6 +369,41 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Un réglage que nous ne savons pas lire porte un triangle d'alerte qui le dit (PhotoCraft #6541)
+    void unreadAdjustmentCarriesAWarning()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, true)->session();
+        img::Layer l;
+        l.name = "Mystère";
+        auto data = std::make_shared<img::psd::LayerData>();
+        data->blocks = {{"8BIM", "xyzw", img::psd::share({1, 2, 3, 4})}};
+        data->frozen = true;
+        data->revision = l.pixels.revision();
+        l.psd = data;
+        s->doc().restore({s->doc().layer(0), l}, 1);
+        s->commit(QStringLiteral("Lu"));
+        const auto bytes = img::encodeDocument(s->doc());
+        img::Document back(1, 1);
+        std::string error;
+        QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), back, error));
+        QCOMPARE(img::psd::keptAdjustment(back.layer(1)), std::string("xyzw"));
+        QCOMPARE(img::psd::keptAdjustment(back.layer(0)), std::string());
+        const auto said = [&] {
+            int n = 0;
+            for (const auto* list : w.findChildren<QListWidget*>())
+                for (int i = 0; i < list->count(); ++i) n += list->item(i)->toolTip() == QStringLiteral("Sans effet : ce réglage (xyzw) est gardé tel qu'il a été lu.");
+            return n;
+        };
+        QTRY_COMPARE(said(), 1);
+        // Peint, c'est un calque de pixels
+        s->doc().layer(1).pixels.fillRect({5, 5, 10, 10}, {200, 40, 40, 255});
+        s->commit(QStringLiteral("Peint"));
+        QTRY_COMPARE(said(), 0);
+        s->setUnsaved(false);
+    }
+
     // Un dégradé montré avec les pixels de Photoshop se redessine quand le masque qui le cadre est transformé (PhotoCraft #6808)
     void transformedFillDropsItsStoredPixels()
     {

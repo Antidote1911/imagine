@@ -97,7 +97,7 @@ constexpr int kShownRole = Qt::UserRole + 8;    // faux : un groupe parent est m
 constexpr int kBackgroundRole = Qt::UserRole + 9; // calque Arrière-plan
 constexpr int kIndexRole = Qt::UserRole + 75; // calque d'index transparent (Couleurs indexées)
 constexpr int kAdjustmentRole = Qt::UserRole + 10; // calque de réglage
-constexpr int kMissingFontRole = Qt::UserRole + 40; // calque de texte dont la police manque (triangle d'alerte)
+constexpr int kMissingFontRole = Qt::UserRole + 40; // triangle d'alerte : police manquante, ou réglage gardé sans être rendu
 constexpr int kQuickMaskRole = Qt::UserRole + 80;  // mode Masque : le voile posé sur la ligne du calque actif
 constexpr int kRolloverRole = Qt::UserRole + 41;    // calque survolé dans la vue avec l'outil Déplacement
 constexpr int kClipRole = Qt::UserRole + 11;       // 1 : calque écrêté ; 2 : base d'un masque d'écrêtage
@@ -3077,11 +3077,13 @@ void LayersPanel::rebuild()
         const img::Layer& seen = inside >= 0 ? doc.layer(inside) : l;
         item->setData(kShapeRole, bool(seen.shape));
         const bool missing = l.text && !missingTextFonts(*l.text).isEmpty();
-        item->setData(kMissingFontRole, missing);
+        const std::string unread = img::psd::keptAdjustment(l); // PhotoCraft #6541
+        item->setData(kMissingFontRole, missing || !unread.empty());
         item->setData(kRolloverRole, rollover_ >= 0 && i == rollover_);
-        if (missing) {
+        if (missing || !unread.empty()) {
             // La ligne dit pourquoi elle porte le triangle (PhotoCraft #18326)
-            const QString why = tr("Ce calque utilise une police qui n'est pas installée.");
+            const QString why = missing ? tr("Ce calque utilise une police qui n'est pas installée.")
+                                        : tr("Sans effet : ce réglage (%1) est gardé tel qu'il a été lu.").arg(QString::fromStdString(unread));
             item->setToolTip(why);
             item->setData(Qt::AccessibleDescriptionRole, why);
         } else {
@@ -3386,6 +3388,10 @@ void LayersPanel::updateThumbnails()
         }
         if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
+        if (!l.text && list_->item(row)->data(kMissingFontRole).toBool() && img::psd::keptAdjustment(l).empty()) {
+            rebuild(); // peint, ce n'est plus un réglage gardé
+            return;
+        }
         if (l.psd && !l.smart && !l.frame) {
             const auto state = smartState(l, session_);
             list_->item(row)->setData(kSmartRole, state ? 1 + int(*state) : 0);

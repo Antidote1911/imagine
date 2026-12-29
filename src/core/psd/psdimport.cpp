@@ -911,6 +911,18 @@ bool mergedHasAlpha(const File& f)
     return marked || !all || named;
 }
 
+std::string keptAdjustment(const Layer& l)
+{
+    if (l.group || l.text || l.smart || l.fill || l.adjustment || !originalPixels(l) || !l.pixels.tiles().empty()) return {};
+    constexpr std::string_view kContent[] = {"TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd", "SoCo", "GdFl", "PtFl", "vscg"};
+    std::string key;
+    for (const Block& b : l.psd->blocks) {
+        if (holds(kContent, b.key)) return {};
+        if (key.empty() && !holds(kLayerInfo, b.key)) key = b.key;
+    }
+    return key;
+}
+
 } // namespace img::psd
 
 namespace img {

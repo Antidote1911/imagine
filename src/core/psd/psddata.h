@@ -37,6 +37,7 @@ struct LayerData {
     bool operator==(const LayerData&) const = default;
 };
 
+std::string keptAdjustment(const Layer& layer); // la clé du réglage que nous ne savons pas lire, gardé tel quel et sans effet ; vide : aucun
 std::string artboardPreset(const LayerData& data); // la taille prédéfinie que dit le bloc du plan de travail ; vide : aucune
 
 struct MergedSource;

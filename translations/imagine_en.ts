@@ -11655,6 +11655,10 @@ or drop a file in the window.</translation>
         <translation>This layer uses a font that is not installed.</translation>
     </message>
     <message>
+        <source>Sans effet : ce réglage (%1) est gardé tel qu&apos;il a été lu.</source>
+        <translation>Not rendered: this adjustment (%1) is kept as imported.</translation>
+    </message>
+    <message>
         <source>Filtres dynamiques</source>
         <translation>Smart Filters</translation>
     </message>
