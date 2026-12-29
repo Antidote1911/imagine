@@ -572,12 +572,12 @@ std::vector<img::Rect> CanvasWidget::sliceTargets() const
 {
     const img::Document& doc = session_->doc();
     std::vector<img::Rect> out;
-    // Masquées (Affichage › Afficher › Tranches), elles n'attirent aucun outil ; affichées, elles n'attirent pas les outils
-    // de tranche (PhotoCraft #27954)
-    if (!showSlices_ || sliceToolActive() || drag_ == Drag::Guide || isTransforming()) return out;
+    // Masquées (Affichage › Afficher › Tranches), elles n'attirent aucun outil ; affichées, elles n'attirent pas la Sélection de
+    // tranche (PhotoCraft #27954)
+    if (!showSlices_ || tools_->tool == Tool::SliceSelect || drag_ == Drag::Guide || isTransforming()) return out;
     const bool moves = tools_->tool == Tool::Move || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected || drag_ == Drag::BoardMove;
-    // Ceux dont le tracé s'aimante aux tranches, tel que mesuré par PhotoCraft (#27954, #32890) ; les autres non
-    constexpr Tool drawn[] = {Tool::RectMarquee, Tool::EllipseMarquee, Tool::Rectangle, Tool::EllipseShape, Tool::Line, Tool::Crop};
+    // Ceux dont le tracé s'aimante aux tranches, tel que mesuré par PhotoCraft (#27954, #32890, #26602) ; les autres non
+    constexpr Tool drawn[] = {Tool::RectMarquee, Tool::EllipseMarquee, Tool::Rectangle, Tool::EllipseShape, Tool::Line, Tool::Crop, Tool::Slice};
     if (!moves && std::ranges::find(drawn, tools_->tool) == std::end(drawn)) return out;
     const std::vector<int> moved = movedLayers();
     // Une tranche qui suit un calque en mouvement, ou un groupe qui en contient un, n'est pas une cible

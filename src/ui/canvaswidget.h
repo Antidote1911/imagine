@@ -1098,7 +1098,7 @@ private:
     // Tranches (canvasslices.cpp)
     enum class SliceDrag { None, Create, Move, Resize };
     SliceDrag sliceDrag_ = SliceDrag::None;
-    QPointF sliceStart_, sliceEnd_;
+    QPointF sliceStart_, sliceEnd_, slicePress_; // slicePress_ : l'appui, avant l'aimantation
     QPoint sliceLast_;
     QRect sliceOrig_;
     int sliceHandle_ = -1;
@@ -1109,6 +1109,8 @@ private:
     bool sliceSelectMode(Qt::KeyboardModifiers mods) const;
     QRectF sliceScreenRect(const QRect& r) const;
     int sliceHandleAt(QPointF pos) const;
+    std::optional<img::ResolvedSlice> sliceUnder(QPointF docPos) const; // que l'outil peut choisir
+    bool sliceClicked() const; // l'outil Tranche a cliqué, sans tracer
     bool slicePress(QPointF pos, Qt::KeyboardModifiers mods);
     void sliceMove(QPointF pos);
     void sliceRelease();

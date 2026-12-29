@@ -870,7 +870,7 @@ private slots:
         if (!show->isChecked()) show->trigger();
         const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
         const auto snapped = [&](double x) { return c->snapPoint({x, 40}).x(); };
-        for (const Tool t : {Tool::RectMarquee, Tool::Rectangle, Tool::Crop, Tool::Move, Tool::EllipseMarquee, Tool::EllipseShape, Tool::Line}) {
+        for (const Tool t : {Tool::RectMarquee, Tool::Rectangle, Tool::Crop, Tool::Move, Tool::EllipseMarquee, Tool::EllipseShape, Tool::Line, Tool::Slice}) {
             w.setTool(t);
             QCOMPARE(snapped(104), 100.0); // tranche utilisateur
             QCOMPARE(snapped(256), 260.0); // d'après un calque
@@ -881,11 +881,9 @@ private slots:
             w.setTool(t);
             QCOMPARE(snapped(104), 104.0);
         }
-        // Les outils de tranche ne s'aimantent à aucune tranche
-        for (const Tool t : {Tool::Slice, Tool::SliceSelect}) {
-            w.setTool(t);
-            QCOMPARE(snapped(104), 104.0);
-        }
+        // La Sélection de tranche ne s'aimante à aucune tranche ; l'outil Tranche si (PhotoCraft #26602)
+        w.setTool(Tool::SliceSelect);
+        QCOMPARE(snapped(104), 104.0);
         // Tranches masquées : plus de cible
         w.setTool(Tool::RectMarquee);
         QCOMPARE(snapped(104), 100.0);
