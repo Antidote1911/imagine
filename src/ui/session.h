@@ -324,6 +324,9 @@ public:
     void endNudges() { nudgeAt_.invalidate(); }
     // Remplace l'état courant de l'historique par le document (une suite de changements en un seul état)
     void amendLast();
+    // Un glisser le long des yeux du panneau Calques : ses changements ne font qu'un état (PhotoCraft cdd74e5f53)
+    void beginEyeSweep() { eyeSweep_ = 0; }
+    void endEyeSweep() { eyeSweep_.reset(); }
 
     // Modifie un calque comme s'il était seul sélectionné, puis rend la sélection, aussi dans l'état d'historique créé
     void withLayerAlone(int layer, const std::function<void()>& edit);
@@ -1970,6 +1973,7 @@ private:
     void beforeTargetChange();
     enum class Nudge { None, First, Join, Recorded };
     Nudge nudge_ = Nudge::None;
+    std::optional<uint64_t> eyeSweep_; // glisser sur les yeux en cours : l'état qu'il a fait, ou 0
     QString nudgeTarget_;
     QElapsedTimer nudgeAt_;
     bool pickable(int i, LayerPick pick) const;

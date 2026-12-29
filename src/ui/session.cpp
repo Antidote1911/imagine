@@ -1736,10 +1736,14 @@ void Session::commit(const QString& label, img::History::Change change)
     placement_.reset();
     img::numberChannels(doc_.channels);
     const bool changed = modified_ || !history_.onlySelectionChanged(doc_); // choisir une zone ne modifie pas le document (PhotoCraft #6865)
-    if ((nudge_ == Nudge::Join || resumed_) && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == name)
+    const bool swept = eyeSweep_ && *eyeSweep_ && history_.stateId(history_.index()) == *eyeSweep_;
+    if (((nudge_ == Nudge::Join || resumed_) && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == name) || (swept && !history_.canRedo())) {
         history_.amend(doc_);
-    else
+    } else {
+        const uint64_t before = history_.stateId(history_.index());
         history_.push(doc_, name, change);
+        if (const uint64_t made = history_.stateId(history_.index()); eyeSweep_ && made != before) eyeSweep_ = made; // une visibilité hors de l'historique n'en fait pas
+    }
     if (nudge_ != Nudge::None) nudge_ = Nudge::Recorded;
     if (changed) setModified(true);
     emit historyChanged();
@@ -3488,7 +3492,7 @@ void Session::flatten()
 void Session::setLayerVisible(int i, bool visible)
 {
     if (i < 0 || i >= doc_.layerCount() || doc_.layer(i).visible == visible) return;
-    if (!visible && img::isIndexLayer(doc_, i)) return; // le calque d'index ne se masque pas (PhotoCraft #20026)
+    if (!visible && img::isIndexLayer(doc_, i)) return emit layersChanged(); // le calque d'index ne se masque pas (PhotoCraft #20026) : son œil revient
     doc_.layer(i).visible = visible;
     emit layersChanged();
     emit pixelsChanged(docRect());

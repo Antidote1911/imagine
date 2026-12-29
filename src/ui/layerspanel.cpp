@@ -1288,6 +1288,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                     return;
                 }
             }
+            eyeRow_ = -1;
+            if (const QModelIndex row = indexAt(event->position().toPoint()); row.isValid() && event->button() == Qt::LeftButton && panel->session_ &&
+                event->position().x() < visualRect(row).left() + kEyeWidth && (!(event->modifiers() & Qt::AltModifier) || LayerDelegate::isEffect(row))) {
+                eyeRow_ = row.row();
+                eyeOn_ = !row.data(kVisibleRole).toBool();
+                panel->session_->beginEyeSweep();
+            }
             // Sur un autre membre de la sélection, seul un clic terminé doit écarter ses voisins.
             // Le glisser peut partir de n’importe lequel des calques sélectionnés.
             const QModelIndex at = indexAt(event->position().toPoint());
@@ -1348,8 +1355,28 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                      LayerDelegate::nameRect(visualRect(at), at).contains(event->position().toPoint()))
                 panel->fillNameClicked(panel->layerIndexOfRow(at.row()));
         }
+        // Glisser le long des yeux : chaque ligne passée prend l'état donné à la première (PhotoCraft LayerColumn::Visibility)
+        void sweepEyes(QPoint pos)
+        {
+            const QModelIndex at = indexAt({viewport()->rect().center().x(), std::clamp(pos.y(), 0, viewport()->height() - 1)});
+            const int to = at.isValid() ? at.row() : pos.y() < 0 ? 0 : count() - 1;
+            while (eyeRow_ != to && eyeRow_ < count() && panel->session_) {
+                eyeRow_ += to > eyeRow_ ? 1 : -1;
+                if (QListWidgetItem* row = item(eyeRow_); row && row->data(kVisibleRole).toBool() != eyeOn_) row->setData(kVisibleRole, eyeOn_);
+            }
+        }
+        void endEyes()
+        {
+            if (std::exchange(eyeRow_, -1) < 0 || !panel->session_) return;
+            // L'œil d'un filtre dynamique attend la fin de l'événement : il compte encore
+            QTimer::singleShot(0, panel->session_, [s = panel->session_.data()] { s->endEyeSweep(); });
+        }
         void mouseMoveEvent(QMouseEvent* event) override
         {
+            if (eyeRow_ >= 0) {
+                if (event->buttons() & Qt::LeftButton) return sweepEyes(event->position().toPoint());
+                endEyes();
+            }
             if (fxPress_.uid && event->buttons() & Qt::LeftButton) {
                 if ((event->position().toPoint() - maskOrigin_).manhattanLength() < QApplication::startDragDistance()) return;
                 const FxPress fx = std::exchange(fxPress_, {});
@@ -1397,6 +1424,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         {
             vectorPress_ = QModelIndex();
             fxPress_ = {};
+            if (event->button() == Qt::LeftButton) endEyes();
             if (maskPress_.isValid() && event->button() == Qt::LeftButton) {
                 if (maskAlone_ && maskPress_ == indexAt(event->position().toPoint())) panel->clicked(maskPress_.row(), Click::MaskAlone);
                 maskPress_ = QModelIndex();
@@ -1505,6 +1533,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             }
             QListWidget::dropEvent(event);
         }
+        int eyeRow_ = -1; // dernière ligne passée par un glisser sur les yeux
+        bool eyeOn_ = false;
         struct FxPress {
             uint64_t uid = 0;
             int code = 0;
