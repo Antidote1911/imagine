@@ -703,6 +703,13 @@ void MainWindow::applyTextOptions(const QString& label)
     syncTextOptions();
 }
 
+void MainWindow::chooseDigits(img::CharStyle::Digits digits)
+{
+    tools_.text.digits = digits;
+    tools_.chooseText(img::CharPatch::Digits);
+    applyTextOptions();
+}
+
 std::vector<int> MainWindow::textCommandLayers() const
 {
     const Session* s = currentSession();

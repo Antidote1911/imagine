@@ -469,6 +469,7 @@ private:
     void recolorSelected(bool anyTool, int gesture = 0); // gesture : les couleurs d'un même geste ne font qu'une étape (0 : aucun)
     void syncColorPair();
     void setTextAntialias(img::TextContent::AntiAlias aa);
+    void chooseDigits(img::CharStyle::Digits digits); // Texte › Options de langue
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     enum class TextConversion { Point, Paragraph, Toggle };
     void convertText(TextConversion conversion);

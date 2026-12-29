@@ -1680,10 +1680,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("type.languageOptions.defaultFeatures"), {[] { QSettings().remove(QStringLiteral("type/languageFeatures")); }, false}},
         {QStringLiteral("type.languageOptions.eastAsianFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 1); }, false}},
         {QStringLiteral("type.languageOptions.middleEasternFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 2); }, false}},
-        {QStringLiteral("type.languageOptions.middleEasternAndSouthAsianComposer"), {[this] {
-             QSettings().setValue(QStringLiteral("type/middleEasternComposer"),
-                                  commands_[QStringLiteral("type.languageOptions.middleEasternAndSouthAsianComposer")]->isChecked());
-         }, false}},
+        // Sur les calques de texte choisis, le texte en cours de saisie ou le prochain texte, comme le panneau Caractère (PhotoCraft
+        // #32323)
+        {QStringLiteral("type.languageOptions.standardVerticalRomanAlignment"), {[this] {
+             tools_.text.openType ^= img::CharStyle::RotateRoman;
+             applyTextOptions();
+         }}},
+        {QStringLiteral("type.languageOptions.ltrArabicDigits"), {[this] { chooseDigits(img::CharStyle::Digits::Western); }}},
+        {QStringLiteral("type.languageOptions.hindiDigits"), {[this] { chooseDigits(img::CharStyle::Digits::ArabicIndic); }}},
+        {QStringLiteral("type.languageOptions.farsiDigits"), {[this] { chooseDigits(img::CharStyle::Digits::Persian); }}},
         {QStringLiteral("type.fontPreviewSize.small"), {[this] { setFontPreviewSize(0); }, false}},
         {QStringLiteral("type.fontPreviewSize.medium"), {[this] { setFontPreviewSize(1); }, false}},
         {QStringLiteral("type.fontPreviewSize.large"), {[this] { setFontPreviewSize(2); }, false}},

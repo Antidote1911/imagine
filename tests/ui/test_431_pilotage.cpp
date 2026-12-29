@@ -110,7 +110,7 @@ private slots:
     void defaultTypeStylesStayTheUsers()
     {
         for (const char* id : {"type.saveDefaultTypeStyles", "type.languageOptions.defaultFeatures", "type.languageOptions.eastAsianFeatures",
-                               "type.languageOptions.middleEasternFeatures", "type.languageOptions.middleEasternAndSouthAsianComposer"})
+                               "type.languageOptions.middleEasternFeatures", "type.languageOptions.hindiDigits"})
             QVERIFY2(!remote::commandAllowed(QLatin1String(id)), id);
         QVERIFY(remote::commandAllowed(QStringLiteral("type.convertToShape")));
     }

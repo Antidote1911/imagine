@@ -387,15 +387,15 @@ void CharacterPanel::fillMenu(QMenu& menu)
     };
     menu.addAction(tr("Changer l'orientation du texte"), this, &CharacterPanel::orientationRequested)->setEnabled(text_);
     {
-        // Romain tourné le long des colonnes : pour un texte vertical ou le style du prochain texte, coché quand les
-        // caractères romains sont couchés (PhotoCraft #16375)
+        // Pour un texte vertical ou le style du prochain texte : coché tant que les caractères romains se tiennent droits, décoché
+        // quand ils se couchent le long des colonnes (PhotoCraft #16375, #26783)
         QAction* a = menu.addAction(tr("Alignement vertical standard des caractères romains"), this, [this](bool on) {
-            tools_->text.openType = on ? tools_->text.openType | img::CharStyle::RotateRoman : tools_->text.openType & ~uint32_t(img::CharStyle::RotateRoman);
+            tools_->text.openType = on ? tools_->text.openType & ~uint32_t(img::CharStyle::RotateRoman) : tools_->text.openType | img::CharStyle::RotateRoman;
             emit changed();
         });
         a->setObjectName(QStringLiteral("rotateRoman"));
         a->setCheckable(true);
-        a->setChecked(tools_->text.hasFeature(img::CharStyle::RotateRoman));
+        a->setChecked(!tools_->text.hasFeature(img::CharStyle::RotateRoman));
         a->setEnabled(!text_ || vertical_);
     }
     missing(tr("Tate-chu-yoko"));

@@ -1152,6 +1152,21 @@ void MainWindow::updateActions()
             a->setEnabled(aaShown >= 0);
             a->setChecked(aaShown == i);
         }
+        // Texte › Options de langue : les chiffres et le romain du texte visé, sinon du prochain (PhotoCraft #32323)
+        const img::CharStyle& next = tools_.text;
+        for (const auto& [id, digits] : {std::pair{"ltrArabicDigits", img::CharStyle::Digits::Western}, {"hindiDigits", img::CharStyle::Digits::ArabicIndic}, {"farsiDigits", img::CharStyle::Digits::Persian}}) {
+            QAction* a = commands_[QStringLiteral("type.languageOptions.") + QLatin1String(id)];
+            a->setCheckable(true);
+            a->setEnabled(s);
+            a->setChecked(s && !tools_.mixedText(img::CharPatch::Digits) && next.digits == digits);
+        }
+        {
+            const img::TextContent* aimed = typing ? currentCanvas()->editedContent() : aaTexts.empty() ? nullptr : s->doc().layer(aaTexts.back()).text.get();
+            QAction* a = commands_[QStringLiteral("type.languageOptions.standardVerticalRomanAlignment")];
+            a->setCheckable(true);
+            a->setEnabled(aimed && aimed->vertical);
+            a->setChecked(aimed && !next.hasFeature(img::CharStyle::RotateRoman)); // droits, un caractère par carré (PhotoCraft #26783)
+        }
         for (const bool v : {false, true}) {
             QAction* a = commands_[v ? QStringLiteral("type.orientation.vertical") : QStringLiteral("type.orientation.horizontal")];
             a->setCheckable(true);

@@ -3583,7 +3583,7 @@ private slots:
             QMenu menu;
             panel->fillMenu(menu);
             QAction* roman = menu.findChild<QAction*>(QStringLiteral("rotateRoman"));
-            QVERIFY(roman && roman->isEnabled() && !roman->isChecked());
+            QVERIFY(roman && roman->isEnabled() && roman->isChecked()); // debout (PhotoCraft #26783)
             roman->trigger();
             QVERIFY(d.activeLayer()->text->hasFeature(img::CharStyle::RotateRoman));
             while (s->history().index() > before) s->undo();

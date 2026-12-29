@@ -17969,6 +17969,38 @@ Do you want to continue?</translation>
         <source>Impossible d&apos;estampiller : aucun calque n&apos;est visible.</source>
         <translation>Could not stamp: no layer is visible.</translation>
     </message>
+    <message>
+        <source>aucun document n&apos;est ouvert</source>
+        <translation>no document is open</translation>
+    </message>
+    <message>
+        <source>validez ou annulez d&apos;abord le recadrage en cours</source>
+        <translation>commit or cancel the current crop first</translation>
+    </message>
+    <message>
+        <source>validez ou annulez d&apos;abord la transformation en cours</source>
+        <translation>commit or cancel the current transform first</translation>
+    </message>
+    <message>
+        <source>terminez d&apos;abord la saisie du texte</source>
+        <translation>finish editing the text first</translation>
+    </message>
+    <message>
+        <source>convertissez l&apos;arrière-plan par Calque › Nouveau › Calque d&apos;après l&apos;arrière-plan</source>
+        <translation>convert the Background using Layer › New › Layer from Background</translation>
+    </message>
+    <message>
+        <source>elle ne s&apos;applique pas à l&apos;état actuel du document</source>
+        <translation>it does not apply to the document as it is now</translation>
+    </message>
+    <message>
+        <source>, puis </source>
+        <translation>, then </translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas disponible : %2.</source>
+        <translation>“%1” is not available: %2.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

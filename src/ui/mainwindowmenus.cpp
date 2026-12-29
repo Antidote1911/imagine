@@ -1011,7 +1011,7 @@ void MainWindow::createMenus()
         setFontPreviewSize(QSettings().value(QStringLiteral("type/fontPreview"), 2).toInt());
     }
     {
-        // Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient, et le compositeur
+        // Texte › Options de langue : Fonctionnalités par défaut, d'Asie orientale ou du Moyen-Orient
         auto* group = new QActionGroup(this);
         const char* ids[] = {"type.languageOptions.defaultFeatures", "type.languageOptions.eastAsianFeatures", "type.languageOptions.middleEasternFeatures"};
         for (const char* id : ids) {
@@ -1020,9 +1020,6 @@ void MainWindow::createMenus()
             group->addAction(a);
         }
         commands_[QLatin1String(ids[std::clamp(QSettings().value(QStringLiteral("type/languageFeatures"), 0).toInt(), 0, 2)])]->setChecked(true);
-        QAction* composer = commands_[QStringLiteral("type.languageOptions.middleEasternAndSouthAsianComposer")];
-        composer->setCheckable(true);
-        composer->setChecked(QSettings().value(QStringLiteral("type/middleEasternComposer"), false).toBool());
     }
 
     bindMeasurementPresets(commands_.value(QStringLiteral("image.analysis.setMeasurementScale.custom")),
