@@ -177,7 +177,7 @@ private slots:
             QApplication::sendEvent(c, &move);
             return c->cursor();
         };
-        const QCursor blade = paintcursors::iconAt(QLatin1String(toolInfo(Tool::Slice).icon), {2, 20}, c->devicePixelRatioF());
+        const QCursor blade = paintcursors::iconAt(QStringLiteral("slice-knife"), {3, 21}, c->devicePixelRatioF());
         QVERIFY(hover() == blade);
         s->setSlicesLocked(true);
         QCOMPARE(hover().shape(), Qt::ArrowCursor);

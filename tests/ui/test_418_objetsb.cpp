@@ -106,7 +106,7 @@ private slots:
             return c->cursor();
         };
         const double ratio = c->devicePixelRatioF();
-        const QCursor blade = paintcursors::iconAt(QLatin1String(toolInfo(Tool::Slice).icon), {2, 20}, ratio), cross = paintcursors::cross(ratio);
+        const QCursor blade = paintcursors::iconAt(QStringLiteral("slice-knife"), {3, 21}, ratio), cross = paintcursors::cross(ratio);
         s->setActiveLayer(0);
         QVERIFY(hover() == blade);
         s->addLayer();

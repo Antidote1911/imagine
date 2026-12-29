@@ -4859,6 +4859,7 @@ std::optional<std::vector<img::Slice>> Session::dividedSlices(uint32_t id, const
     cx.push_back(r.w);
     cy.push_back(r.h);
     if (cx.size() == 2 && cy.size() == 2) return std::nullopt;
+    if ((cx.size() - 1) * (cy.size() - 1) > 10000) return std::nullopt; // refusé d'un bloc (PhotoCraft #1020)
     uint32_t next = 0;
     for (const img::Slice& o : v) next = std::max(next, o.id);
     std::vector<img::Slice> parts;

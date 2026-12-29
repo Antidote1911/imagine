@@ -3041,7 +3041,7 @@ std::optional<QCursor> CanvasWidget::otherCursor(bool precise, Qt::KeyboardModif
         if (session_->slicesLocked()) return QCursor(Qt::ArrowCursor);
         if (const img::Layer* l = session_->doc().activeLayer(); l && (l->allLocks() & img::LockAll)) return paintcursors::cross(ratio);
         if (precise || ctrl || drag_ != Drag::None) return paintcursors::cross(ratio);
-        return paintcursors::iconAt(icon(), {2, 20}, ratio);
+        return paintcursors::iconAt(QStringLiteral("slice-knife"), {3, 21}, ratio);
     case Tool::ColorSampler: case Tool::RedEye:
         if (precise) return paintcursors::cross(ratio);
         return std::nullopt;
