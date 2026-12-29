@@ -346,8 +346,10 @@ void VariablesDialog::buildDataSets(QWidget* page)
     auto* vf = new QFormLayout;
     valueVar_ = new QComboBox;
     valueVar_->setObjectName(QStringLiteral("variablesValueName"));
-    connect(valueVar_, &QComboBox::currentIndexChanged, this, [this] {
-        if (!syncing_) refreshDataSets();
+    connect(valueVar_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        if (syncing_) return;
+        if (i >= 0 && i < static_cast<int>(state_.defs.size())) chosen_ = {state_.defs[static_cast<size_t>(i)].layer, state_.defs[static_cast<size_t>(i)].kind};
+        refreshDataSets();
     });
     vf->addRow(tr("Nom :"), valueVar_);
     valueEdit_ = new QStackedWidget;
@@ -410,7 +412,7 @@ void VariablesDialog::buildDataSets(QWidget* page)
     table_->header()->setSortIndicatorShown(true);
     connect(table_->header(), &QHeaderView::sortIndicatorChanged, this, [this](int column, Qt::SortOrder order) { table_->sortItems(column, order); });
     connect(table_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* it) {
-        if (!syncing_ && it) valueVar_->setCurrentText(it->text(0));
+        if (!syncing_ && it) valueVar_->setCurrentIndex(it->data(0, Qt::UserRole).toInt());
     });
     b->addWidget(table_, 1);
     p->addWidget(box, 1);
@@ -486,6 +488,7 @@ void VariablesDialog::setKind(VarKind kind, bool on)
         state_.defs.push_back(nd);
     } else if (!on && d) {
         const std::string name = d->name;
+        if (chosen_ == std::pair{d->layer, d->kind}) chosen_.reset();
         std::erase_if(state_.defs, [&](const img::VariableDef& x) { return &x == d; });
         for (img::DataSet& set : state_.dataSets) std::erase_if(set.values, [&](const img::DataValue& v) { return v.variable == name; });
     }
@@ -604,22 +607,30 @@ void VariablesDialog::refreshDataSets()
     setName_->setEnabled(set);
     setName_->setText(set ? qs(set->name) : QString());
     setDelete_->setEnabled(set);
-    const QString shown = valueVar_->currentText();
     valueVar_->clear();
     for (const img::VariableDef& d : state_.defs) valueVar_->addItem(qs(d.name));
-    if (valueVar_->findText(shown) >= 0) valueVar_->setCurrentText(shown);
     const img::Document& doc = session_->doc();
     table_->clear();
-    const img::VariableDef* chosen = state_.def(ss(valueVar_->currentText()));
+    // La variable choisie le reste sous un autre nom et après la suppression d'une autre ; la sienne supprimée, la première ligne
+    // de la table la remplace (PhotoCraft)
+    QTreeWidgetItem* row = nullptr;
     for (const img::VariableDef& d : state_.defs) {
         const img::DataValue* v = set ? set->get(d.name) : nullptr;
         QString value;
         if (v) value = d.kind == VarKind::Visibility ? (v->visible ? tr("Visible") : tr("Invisible")) : valueSummary(d.kind, qs(v->text));
         const int i = layerIndex(doc, d.layer);
         auto* it = new QTreeWidgetItem(table_, {qs(d.name), value, i >= 0 ? qs(doc.layer(i).name) : QString()});
-        if (&d == chosen) table_->setCurrentItem(it);
+        it->setData(0, Qt::UserRole, static_cast<int>(&d - state_.defs.data()));
+        if (chosen_ == std::pair{d.layer, d.kind}) row = it;
     }
     table_->sortItems(table_->header()->sortIndicatorSection(), table_->header()->sortIndicatorOrder());
+    if (!row) row = table_->topLevelItem(0);
+    const img::VariableDef* chosen = row ? &state_.defs[static_cast<size_t>(row->data(0, Qt::UserRole).toInt())] : nullptr;
+    if (chosen) {
+        chosen_ = {chosen->layer, chosen->kind};
+        table_->setCurrentItem(row);
+        valueVar_->setCurrentIndex(row->data(0, Qt::UserRole).toInt());
+    }
     valueEdit_->setEnabled(set && chosen);
     if (chosen) {
         valueEdit_->setCurrentIndex(static_cast<int>(chosen->kind));

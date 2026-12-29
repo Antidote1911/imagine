@@ -96,6 +96,7 @@ private:
     QLineEdit* setName_ = nullptr;
     QPushButton* setDelete_ = nullptr;
     QComboBox* valueVar_ = nullptr;
+    std::optional<std::pair<uint64_t, img::VarKind>> chosen_; // la variable choisie : son calque et son genre, pas son nom
     QStackedWidget* valueEdit_ = nullptr;
     QRadioButton* visible_ = nullptr;
     QRadioButton* invisible_ = nullptr;
