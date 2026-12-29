@@ -595,8 +595,10 @@ void MainWindow::openDialog()
         patterns << QStringLiteral("*.") + ext << QStringLiteral("*.") + ext.toUpper();
     if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai") << QStringLiteral("*.eps");
     const QString dir = lastFolder();
-    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
-                                                            tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
+    QStringList filters = tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))).split(QStringLiteral(";;"));
+    const QStringList each = saveformats::openFilters(patterns);
+    for (qsizetype i = 0; i < each.size(); ++i) filters.insert(1 + i, each[i]);
+    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir, filters.join(QStringLiteral(";;")));
     recordOpen(openFiles(paths));
 }
 

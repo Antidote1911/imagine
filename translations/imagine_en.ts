@@ -30377,6 +30377,42 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Format de document volumineux (*.psb)</source>
         <translation>Large Document Format (*.psb)</translation>
     </message>
+    <message>
+        <source>DPX et Cineon</source>
+        <translation>DPX and Cineon</translation>
+    </message>
+    <message>
+        <source>Images RAW</source>
+        <translation>RAW images</translation>
+    </message>
+    <message>
+        <source>Pinceaux</source>
+        <translation>Brushes</translation>
+    </message>
+    <message>
+        <source>Dégradés</source>
+        <translation>Gradients</translation>
+    </message>
+    <message>
+        <source>Styles</source>
+        <translation>Styles</translation>
+    </message>
+    <message>
+        <source>Motifs</source>
+        <translation>Patterns</translation>
+    </message>
+    <message>
+        <source>Nuancier</source>
+        <translation>Swatches</translation>
+    </message>
+    <message>
+        <source>Actions</source>
+        <translation>Actions</translation>
+    </message>
+    <message>
+        <source>Raccourcis clavier</source>
+        <translation>Keyboard Shortcuts</translation>
+    </message>
 </context>
 <context>
     <name>ScriptEventsDialog</name>

@@ -98,6 +98,33 @@ private slots:
         d.addLayer("Deux");
         QCOMPARE(warned(d), 1);
     }
+
+    // La boîte Ouvrir a un type par format, après « Images » (PhotoCraft #6337)
+    void openFilters443()
+    {
+        const QStringList few = saveformats::openFilters({QStringLiteral("*.psb"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.abr"), QStringLiteral("*.ABR")});
+        QCOMPARE(few, (QStringList{QStringLiteral("Format de document volumineux (*.psb)"), QStringLiteral("JPEG (*.jpg *.jpeg)"), QStringLiteral("Pinceaux (*.abr *.ABR)")}));
+        MainWindow w;
+        QVERIFY(open(w));
+        QStringList filters;
+        QTimer::singleShot(0, &w, [&] {
+            QTRY_VERIFY(w.findChild<QFileDialog*>());
+            auto* dialog = w.findChild<QFileDialog*>();
+            filters = dialog->nameFilters();
+            dialog->reject();
+        });
+        w.command(QStringLiteral("file.open"))->trigger();
+        QVERIFY(filters.size() > 30);
+        QVERIFY(filters.first().contains(QStringLiteral("*.png")) && filters.last().contains(QStringLiteral("(*)")));
+        QVERIFY(filters.contains(QStringLiteral("Photoshop (*.psd *.psdt)")) && filters.contains(QStringLiteral("PNG (*.png)")));
+        // Chaque extension de la première ligne est dans un des types
+        QStringList known;
+        for (const QString& f : filters.mid(1)) known << f.mid(f.lastIndexOf(QLatin1Char('(')) + 1).chopped(1).split(QLatin1Char(' '));
+        QStringList left;
+        for (const QString& p : filters.first().mid(filters.first().lastIndexOf(QLatin1Char('(')) + 1).chopped(1).split(QLatin1Char(' ')))
+            if (!known.contains(p)) left << p;
+        QVERIFY2(left.isEmpty(), qPrintable(left.join(QLatin1Char(' '))));
+    }
 };
 
 static const UiTestsIn<UiTest443ObjetsA> registered;

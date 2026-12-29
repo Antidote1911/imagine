@@ -38,6 +38,8 @@ bool copyTakes(const img::PixelFormat& format, const QString& suffix);
 // Les formats, parmi ceux demandés, qui gardent tout le document : calques, couches alpha, transparence, profondeur et mode
 // (PhotoCraft save_as_keeps, #26060)
 QStringList keeping(const img::Document& doc, const QStringList& ids);
+// Les types de la boîte Ouvrir, un par format, parmi les motifs que l'on sait lire (PhotoCraft #6337)
+QStringList openFilters(const QStringList& patterns);
 bool ask(QWidget* parent); // la boîte ; vrai si Terminé
 
 } // namespace saveformats
