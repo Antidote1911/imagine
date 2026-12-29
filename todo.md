@@ -2220,6 +2220,7 @@ est terminée. Les écarts qui restent sont en section 7.
 
 - [x] Le centre de rotation du cadre de texte se déplace, série 439 (`textPivot439`).
 - [ ] Texte : le lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
+- [x] Source de duplication. Sans masquage automatique, les retouches sont
       visibles pendant le trait. L’échantillon du pinceau reste figé au départ.
 - [x] Correcteur. Le raccord s’affiche pendant le trait. Au relâchement, le calcul
       complet repart des pixels d’origine et crée une seule étape d’historique.
