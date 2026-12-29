@@ -294,7 +294,7 @@ private slots:
         s->setUnsaved(false);
     }
 
-    // Marionnette et déformation de perspective : seules les lignes attendent ; l'en-tête et l'historique restent clairs, et ce qui s'y
+    // Marionnette et déformation de perspective : le panneau Calques et l'historique restent clairs, et ce qui s'y
     // règle est gardé, que la déformation soit annulée ou validée
     void warpsLeaveTheHeaderLive()
     {
@@ -312,7 +312,7 @@ private slots:
                     QVERIFY(c->isPuppetWarping() || c->isPerspectiveWarping());
                     if (c->isPuppetWarping()) c->puppetSetPins({{.src = {105, 100}, .dst = {105, 100}}, {.src = {155, 100}, .dst = {150, 118}}}, {1});
                     else c->perspectiveSetPlanes({{{{{100, 80}, {160, 80}, {160, 120}, {100, 120}}}, {{{90, 70}, {160, 80}, {160, 120}, {95, 125}}}}}, 0);
-                    QTRY_VERIFY(!on(w, "newLayerButton"));
+                    QVERIFY(on(w, "newLayerButton"));
                     for (const char* part : {"layerBlendMode", "panelOpacity", "fill", "layerFilterRow"}) QVERIFY2(on(w, part), part);
                     QVERIFY(w.findChild<HistoryPanel*>()->isEnabled());
                     const int before = s->history().index();

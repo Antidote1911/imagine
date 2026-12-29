@@ -1769,10 +1769,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (session_->linkLayers(on)) recorder::add({.kind = recorder::Kind::LinkState, .v = {double(on)}});
     });
     // Un calque déposé sur un bouton : le dupliquer (Alt : par sa boîte), le mettre dans un groupe, le supprimer
-    for (QToolButton* b : {add, addGroup, remove}) {
-        b->setAcceptDrops(true);
-        b->installEventFilter(this);
-    }
+    for (QToolButton* b : {add, addGroup, remove}) b->setAcceptDrops(true);
+    for (auto* b : footer_->findChildren<QAbstractButton*>()) b->installEventFilter(this);
     add->setObjectName(QStringLiteral("newLayerButton"));
     addGroup->setObjectName(QStringLiteral("newGroupButton"));
     remove->setObjectName(QStringLiteral("deleteLayerButton"));
@@ -2326,15 +2324,36 @@ void LayersPanel::navigate(Step step, bool add)
     recorder::selection(doc, before);
 }
 
+// Une transformation est ouverte. Un appui sur un autre calque ou sur un bouton du pied l'applique d'abord, puis agit (PhotoCraft
+// #1400, #5667) ; sur la ligne du calque qu'elle transforme, il ne fait rien. L'œil des autres calques se règle sous la boîte
+bool LayersPanel::holdsPress(QObject* watched, QEvent* event)
+{
+    const QEvent::Type t = event->type();
+    const bool press = t == QEvent::MouseButtonPress || t == QEvent::MouseButtonDblClick;
+    const auto settled = [this] { return endBox && endBox() && !hold_.rows; };
+    if (watched != list_->viewport()) {
+        const auto* button = qobject_cast<QAbstractButton*>(watched);
+        return press && button && button->isEnabled() && footer_->isAncestorOf(button) && !settled();
+    }
+    if (!press) return t == QEvent::MouseButtonRelease || t == QEvent::ContextMenu || t == QEvent::DragEnter || t == QEvent::DragMove || t == QEvent::Drop;
+    const auto* m = static_cast<QMouseEvent*>(event);
+    const QPoint pos = m->position().toPoint();
+    const int row = list_->indexAt(pos).row(), i = row < 0 ? -1 : layerIndexOfRow(row);
+    if (m->button() == Qt::LeftButton && i >= 0 && effects_[static_cast<size_t>(row)] == -1) {
+        const bool eye = pos.x() < list_->visualItemRect(list_->item(row)).left() + kEyeWidth;
+        if (eye && !(m->modifiers() & Qt::AltModifier) && !session_->inBox(i)) {
+            if (t == QEvent::MouseButtonPress) toggleVisible(i);
+            return true;
+        }
+        if (!eye && t == QEvent::MouseButtonPress && !m->modifiers() && i == session_->doc().activeOrNone() && session_->doc().selectedLayers().size() == 1) return true;
+    }
+    return !settled();
+}
+
 bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
 {
     const QEvent::Type t = event->type();
-    // Une boîte de transformation ouverte garde ses calques à leur rang : les lignes se lisent et défilent sans rien changer
-    if (hold_.rows && watched == list_->viewport()) {
-        const bool press = t == QEvent::MouseButtonPress || t == QEvent::MouseButtonDblClick;
-        if (press) emit refused(tr("Terminez d'abord la transformation en cours."));
-        if (press || t == QEvent::MouseButtonRelease || t == QEvent::ContextMenu || t == QEvent::DragEnter || t == QEvent::DragMove || t == QEvent::Drop) return true;
-    }
+    if (hold_.rows && holdsPress(watched, event)) return true;
     if (watched == blendPopup_) {
         if (t == QEvent::Hide && session_) session_->previewBlend(std::nullopt);
         if (t == QEvent::Show) { // la liste rouverte garde la ligne survolée avant Échap : y revenir ne dirait rien
@@ -3023,10 +3042,10 @@ void LayersPanel::rebuild()
         filterRow_->setEnabled(!cropPreview_ && !hold_.filter);
         lockLabel_->setEnabled(!hold_.locks);
         if (hold_.rows) { // une transformation ouverte retient une partie de l'en-tête (PhotoCraft #17889, #20038)
-            footer_->setEnabled(false);
             if (hold_.blend) blend_->setEnabled(false), opacity_->setEnabled(false);
             if (hold_.fill) fill_->setEnabled(false);
-            for (QAbstractButton* lock : locks_) lock->setEnabled(false);
+            if (hold_.locks)
+                for (QAbstractButton* lock : locks_) lock->setEnabled(false);
         }
         if (!cropPreview_) return;
         fill_->setEnabled(false);

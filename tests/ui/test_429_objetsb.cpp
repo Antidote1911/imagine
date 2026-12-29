@@ -66,17 +66,18 @@ private slots:
         w.findChild<LayersPanel*>()->findChild<QListWidget*>()->setFocus(); // la boîte lui reprend le clavier
         w.command(QStringLiteral("edit.freeTransform"))->trigger();
         QVERIFY(c->isTransforming());
-        QTRY_VERIFY(!on(w, "newLayerButton"));
+        QTest::qWait(20);
+        QVERIFY(on(w, "newLayerButton")); // il applique la boîte, puis agit (PhotoCraft #5667)
         QVERIFY(on(w, "layerBlendMode") && on(w, "panelOpacity") && on(w, "fill") && on(w, "layerFilterRow"));
         drag(c, {{120, 90}, {150, 110}, {180, 130}});
         QVERIFY(c->isTransforming() && !w.tools().transform.isIdentity());
         QTRY_VERIFY(!on(w, "layerFilterRow"));
         QVERIFY(on(w, "layerBlendMode") && on(w, "panelOpacity") && on(w, "fill"));
-        // Les lignes montrent le calque d'avant la boîte et ne se choisissent pas
+        // Les lignes montrent le calque d'avant la boîte ; un appui sur la sienne n'y change rien
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         const int active = s->doc().active();
-        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(1)).center());
-        QVERIFY(!list->hasFocus()); // ni par les flèches
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+        QVERIFY(!list->hasFocus()); // ni les flèches
         QCOMPARE(s->doc().active(), active);
         QVERIFY(c->isTransforming());
         QCOMPARE(img::contentBounds(s->restingDocument().layer(active)), (img::Rect{100, 80, 60, 40}));

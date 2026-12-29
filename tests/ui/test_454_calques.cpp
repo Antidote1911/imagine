@@ -286,8 +286,112 @@ private slots:
         QTRY_COMPARE(img::smartStageBytes(), size_t(0));
     }
 
+    // Pendant une transformation, un appui sur une autre ligne l'applique puis choisit ce calque ; sur la ligne transformée, rien
+    // (PhotoCraft #1400, #11101)
+    void rowPressEndsTheTransform454_data()
+    {
+        QTest::addColumn<QByteArray>("id");
+        for (const char* id : {"edit.freeTransform", "edit.transform.warp", "edit.puppetWarp", "edit.perspectiveWarp"}) QTest::newRow(id) << QByteArray(id);
+    }
+    void rowPressEndsTheTransform454()
+    {
+        QFETCH(QByteArray, id);
+        MainWindow w;
+        QVERIFY(shown(w));
+        CanvasWidget* c = pair(w);
+        Session* s = c->session();
+        const int before = s->history().index(), blue = named(s, "Bleu"), red = named(s, "Rouge");
+        w.command(QLatin1String(id))->trigger();
+        QVERIFY(c->isTransforming());
+        const bool box = id == "edit.freeTransform";
+        if (box) w.tools().transform.scaleX = 1.5, emit c->transformChanged();
+        QTest::qWait(20);
+        pressRow(w, "Bleu");
+        QVERIFY(c->isTransforming());
+        QCOMPARE(s->history().index(), before);
+        pressRow(w, "Rouge");
+        QVERIFY(!c->isTransforming());
+        QCOMPARE(s->doc().active(), red);
+        if (box) {
+            QCOMPARE(s->history().index(), before + 1);
+            QCOMPARE(img::contentBounds(s->doc().layer(blue)).w, 90);
+        }
+        // Le geste ne laisse pas un glisser commencé : la ligne suivante se choisit comme d'habitude
+        pressRow(w, "Bleu");
+        QCOMPARE(s->doc().active(), blue);
+        s->setUnsaved(false);
+    }
 
+    // Les boutons du pied appliquent la transformation avant d'agir (PhotoCraft #5667)
+    void footerPressEndsTheTransform454()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        for (const char* name : {"newLayerButton", "newGroupButton", "deleteLayerButton"}) {
+            CanvasWidget* c = pair(w);
+            Session* s = c->session();
+            const int before = s->history().index(), count = s->doc().layerCount();
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            w.tools().transform.scaleX = 1.5;
+            emit c->transformChanged();
+            QTest::qWait(20);
+            QVERIFY(c->isTransforming() && button(w, name)->isEnabled());
+            const bool trash = !qstrcmp(name, "deleteLayerButton");
+            QTest::mouseClick(button(w, name), Qt::LeftButton, trash ? Qt::AltModifier : Qt::NoModifier); // Alt : sans question
+            QVERIFY(!c->isTransforming());
+            QCOMPARE(s->history().index(), before + 2);
+            QCOMPARE(s->doc().layerCount(), count + (trash ? -1 : 1));
+            s->undo();
+            QCOMPARE(img::contentBounds(s->doc().layer(named(s, "Bleu"))).w, 90);
+            s->setUnsaved(false);
+        }
+    }
 
+    // L'œil d'un autre calque et les verrous se règlent sous la boîte, qui reste ; Échap ne les reprend pas
+    void eyeAndLocksUnderTheBox454()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        for (const bool keep : {false, true}) {
+            CanvasWidget* c = pair(w);
+            Session* s = c->session();
+            const int before = s->history().index(), blue = named(s, "Bleu"), red = named(s, "Rouge");
+            w.command(QStringLiteral("edit.freeTransform"))->trigger();
+            QVERIFY(c->isTransforming());
+            QTest::qWait(20);
+            const auto locks = [&] {
+                const auto all = w.findChild<LayersPanel*>()->findChildren<QAbstractButton*>();
+                return std::ranges::any_of(all, [](const QAbstractButton* b) { return b->isEnabled() && b->toolTip() == QStringLiteral("Verrouiller la position"); });
+            };
+            QVERIFY(locks());
+            if (!keep) {
+                for (QAbstractButton* b : w.findChild<LayersPanel*>()->findChildren<QAbstractButton*>())
+                    if (b->toolTip() == QStringLiteral("Verrouiller la position")) QTest::mouseClick(b, Qt::LeftButton);
+                QVERIFY(c->isTransforming());
+                QVERIFY(s->doc().layer(blue).locks & img::LockPosition);
+                QCOMPARE(s->history().index(), before + 1);
+            }
+            w.tools().transform.scaleX = 1.5;
+            emit c->transformChanged();
+            QTRY_VERIFY(!locks()); // la boîte a changé (PhotoCraft #17889)
+            pressEye(w, "Rouge");
+            QVERIFY(c->isTransforming());
+            QVERIFY(!s->doc().layer(red).visible);
+            QCOMPARE(s->history().index(), before + (keep ? 1 : 2));
+            c->setFocus();
+            QTest::keyClick(c, keep ? Qt::Key_Return : Qt::Key_Escape);
+            QVERIFY(!c->isTransforming());
+            QVERIFY(!s->doc().layer(red).visible && s->doc().layer(blue).visible);
+            QCOMPARE(img::contentBounds(s->doc().layer(blue)), (keep ? img::Rect{85, 80, 90, 40} : img::Rect{100, 80, 60, 40}));
+            if (keep) s->undo();
+            QCOMPARE(img::contentBounds(s->doc().layer(blue)), (img::Rect{100, 80, 60, 40}));
+            QVERIFY(!s->doc().layer(red).visible);
+            QCOMPARE(bool(s->doc().layer(blue).locks & img::LockPosition), !keep);
+            s->undo();
+            QVERIFY(s->doc().layer(red).visible);
+            s->setUnsaved(false);
+        }
+    }
 
 };
 

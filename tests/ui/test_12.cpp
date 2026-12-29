@@ -1547,14 +1547,14 @@ private slots:
         const int base = s->history().index();
         QCOMPARE(pixel(130, 110), red);
 
-        // Ctrl+T : la boîte entoure le contenu du calque ; du panneau Calques, le pied et les lignes attendent, l'en-tête non
-        // (PhotoCraft #17889, #20038)
+        // Ctrl+T : la boîte entoure le contenu du calque ; le panneau Calques reste clair : un appui sur le pied ou sur
+        // une autre ligne l'applique (PhotoCraft #17889, #20038, #1400, #5667)
         QTest::keyClick(&w, Qt::Key_T, Qt::ControlModifier);
         QVERIFY(canvas->isTransforming() && t.active);
         QCOMPARE(t.box, QRectF(100, 100, 60, 20));
         QCOMPARE(QPointF(t.x, t.y), QPointF(130, 110));
         QVERIFY(w.findChild<LayersPanel*>()->isEnabled());
-        QVERIFY(!w.findChild<LayersPanel*>()->findChild<QToolButton*>(QStringLiteral("newLayerButton"))->isEnabled());
+        QVERIFY(w.findChild<LayersPanel*>()->findChild<QToolButton*>(QStringLiteral("newLayerButton"))->isEnabled());
 
         // Un clic loin de la boîte (plus de 200 pixels d'écran) valide ; plus près, il tourne (PhotoCraft abea9f6488)
         canvas->zoomTo(1.0, QPointF(canvas->rect().center()));

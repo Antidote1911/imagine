@@ -99,6 +99,7 @@ public:
     // Une boîte de Transformation manuelle ouverte retient les lignes et une partie de l'en-tête (Session::headerHold)
     std::function<bool()> boxChanged; // la boîte a bougé, hors de l'Échelle basée sur le contenu
     void transformMoved();
+    std::function<bool()> endBox; // applique la transformation ouverte ; faux si elle reste
     // L'appui sur une ligne de cet aperçu a validé le cadre : la ligne de calque qui a pris sa place reçoit le clic (PhotoCraft
     // #21144). Faux ailleurs
     bool clickPastCrop(QObject* target, const QMouseEvent* press);
@@ -151,6 +152,7 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    bool holdsPress(QObject* watched, QEvent* event);
     bool eventFilter(QObject* watched, QEvent* event) override; // calques déposés sur les boutons du bas, pointeur sorti de la liste
 
 signals:

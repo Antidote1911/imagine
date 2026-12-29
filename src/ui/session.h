@@ -541,6 +541,7 @@ public:
         bool operator==(const HeaderHold&) const = default;
     };
     HeaderHold headerHold(bool boxChanged) const;
+    bool inBox(int i) const; // le calque i est de ceux que la boîte ouverte transforme
     img::Document restingDocument() const; // le document sans la transformation ouverte : ses calques entiers, à leur place
     void setSelectedLocks(uint8_t mask, uint8_t values);
     void unlockLayer(int i); // tous ses verrous, qu'il soit choisi ou non
@@ -2424,7 +2425,7 @@ private:
     std::vector<int> samplerModes_;
 
     void carryUnderBox();
-    void commitUnderBox(const QString& label);
+    void commitUnderBox(const QString& label, img::History::Change change = img::History::Change::Other);
     struct Floating {
         bool asPixels = false; // rien que des pixels ou un masque : un simple déplacement arrive sur des pixels entiers
         bool shape = false; // calque de forme : le tracé se transforme

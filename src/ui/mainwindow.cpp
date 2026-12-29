@@ -1317,6 +1317,13 @@ void MainWindow::createDocks()
         });
         box->open();
     });
+    layersPanel_->endBox = [this] {
+        CanvasWidget* c = currentCanvas();
+        if (!c || !c->isTransforming()) return true;
+        if (!c->applyTransform()) return false;
+        c->session()->finishLate(); // l'appui agit sur le résultat
+        return !c->isTransforming();
+    };
     connect(layersPanel_, &LayersPanel::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
     connect(layersPanel_, &LayersPanel::duplicateDialogRequested, this, [this] { duplicateLayerDialog(); });
     connect(layersPanel_, &LayersPanel::newLayerDialog, this, &MainWindow::newLayerDialog);
