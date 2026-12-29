@@ -185,6 +185,29 @@ private slots:
         QCOMPARE(s->doc().activeOrNone(), layers[0]);
         s->setUnsaved(false);
     }
+
+    // Glyphes récents : cases à la taille de départ, quelle que soit celle de la grille (PhotoCraft #30333)
+    void recentGlyphCells439()
+    {
+        QSettings settings;
+        const QVariant size = settings.value(QStringLiteral("glyphs/size")), recent = settings.value(QStringLiteral("glyphs/recent"));
+        const auto restore = qScopeGuard([&] {
+            size.isValid() ? settings.setValue(QStringLiteral("glyphs/size"), size) : settings.remove(QStringLiteral("glyphs/size"));
+            recent.isValid() ? settings.setValue(QStringLiteral("glyphs/recent"), recent) : settings.remove(QStringLiteral("glyphs/recent"));
+        });
+        settings.setValue(QStringLiteral("glyphs/size"), 64);
+        settings.setValue(QStringLiteral("glyphs/recent"), QStringList{QStringLiteral("A"), QStringLiteral("é")});
+        GlyphsPanel panel;
+        panel.resize(400, 500);
+        panel.show();
+        auto* row = panel.findChild<QListWidget*>(QStringLiteral("glyphsRecent"));
+        auto* grid = panel.findChild<QListView*>(QStringLiteral("glyphsGrid"));
+        QTRY_COMPARE(row->count(), 2);
+        QTRY_COMPARE(grid->gridSize(), QSize(64, 64));
+        QCOMPARE(row->item(0)->sizeHint(), QSize(30, 30));
+        QCOMPARE(row->item(0)->font().pixelSize(), 20);
+        QVERIFY(row->visualItemRect(row->item(0)).bottom() < row->viewport()->height());
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;

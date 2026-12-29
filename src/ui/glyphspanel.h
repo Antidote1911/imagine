@@ -71,7 +71,7 @@ private:
     void fillRecent(); // les récents seuls (la grille garde ses cases pendant un double-clic)
     void fillStyles();
     void setUnicodeOrder(bool on);
-    QFont cellFont(const QString& family, const QString& style) const;
+    QFont cellFont(const QString& family, const QString& style, int cell = 0) const; // cell 0 : le curseur de taille
     QFont cellFont() const;
 
     QFontComboBox* family_ = nullptr;

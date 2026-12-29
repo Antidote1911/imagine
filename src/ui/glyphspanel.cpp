@@ -179,6 +179,8 @@ void GlyphsModel::setFont(const QFont& font)
     if (!glyphs_.empty()) emit dataChanged(index(0), index(rowCount() - 1), {Qt::FontRole});
 }
 
+static constexpr int kCell = 30; // côté d'une case au départ
+
 GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("glyphsPanel"));
@@ -233,7 +235,7 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     zoom_ = new QSlider(Qt::Horizontal);
     zoom_->setRange(16, 64);
     zoom_->setFixedWidth(90);
-    zoom_->setValue(QSettings().value(QStringLiteral("glyphs/size"), 30).toInt());
+    zoom_->setValue(QSettings().value(QStringLiteral("glyphs/size"), kCell).toInt());
     auto* larger = new QToolButton;
     larger->setIcon(icons::get(QStringLiteral("zoom-in")));
     larger->setToolTip(tr("Augmenter la taille d'affichage"));
@@ -351,10 +353,10 @@ void GlyphsPanel::fillStyles()
 
 QFont GlyphsPanel::cellFont() const { return cellFont(family_->currentFont().family(), style_->currentText()); }
 
-QFont GlyphsPanel::cellFont(const QString& family, const QString& style) const
+QFont GlyphsPanel::cellFont(const QString& family, const QString& style, int cell) const
 {
     QFont f = style.isEmpty() ? QFont(family) : QFontDatabase::font(family, style, 12);
-    f.setPixelSize(std::max(8, zoom_->value() * 2 / 3));
+    f.setPixelSize(std::max(8, (cell ? cell : zoom_->value()) * 2 / 3));
     f.setStyleStrategy(QFont::NoFontMerging); // les caractères de la police seule
     return f;
 }
@@ -399,7 +401,8 @@ void GlyphsPanel::fillRecent()
 {
     // Un double-clic sur un récent : la liste est refaite après la fin du signal
     QTimer::singleShot(0, this, [this] {
-        const QSize cell(zoom_->value(), zoom_->value());
+        // Des cases à la taille de départ : le curseur ne règle que la grille, et la rangée ne coupe rien (PhotoCraft #30333)
+        const QSize cell(kCell, kCell);
         recent_->clear();
         for (const QString& s : recentList_) {
             const QStringList parts = s.split(QLatin1Char('\t'));
@@ -408,7 +411,7 @@ void GlyphsPanel::fillRecent()
             const auto alternate = readAlternate(parts.value(1));
             auto* it = new QListWidgetItem(parts[0], recent_);
             it->setData(Qt::UserRole, s);
-            it->setFont(alternate ? withAlternate(cellFont(parts.value(2), parts.value(3)), alternate) : cellFont());
+            it->setFont(alternate ? withAlternate(cellFont(parts.value(2), parts.value(3), kCell), alternate) : cellFont(family_->currentFont().family(), style_->currentText(), kCell));
             it->setTextAlignment(Qt::AlignCenter);
             it->setSizeHint(cell);
             it->setToolTip(codeOf(u.front(), alternate));
