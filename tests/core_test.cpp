@@ -26018,6 +26018,28 @@ static void testTextRanges()
 
 static void testObjectSelection()
 {
+    // Un fond de studio plus clair vers le sujet : chaque passe n'en rend qu'une bande au fond, et huit ne suffisent pas (PhotoCraft
+    // #6975)
+    {
+        constexpr int w = 200, h = 300;
+        const auto figure = [](int x, int y) { return std::abs((x + .5) / w - .5) < .1 && (y + .5) / h > .25 && (y + .5) / h < .9; };
+        const QuickSampler studio = [&](Rect r, std::vector<std::array<float, 4>>& out) {
+            out.clear();
+            for (int y = r.y; y < r.bottom(); ++y)
+                for (int x = r.x; x < r.right(); ++x) {
+                    const float dx = (x - w / 2.f) / (w / 2.f), dy = (y - h / 2.f) / (h / 2.f);
+                    const float grain = .01f * float(std::sin(x * 12.9898 + y * 78.233) * std::cos(x * 3.7 - y * 9.1)), g = .55f + .2f * (1 - dx * dx - dy * dy) + grain;
+                    if (!figure(x, y)) out.push_back({g, g, g * .99f, 1});
+                    else if (y < h / 2) out.push_back({.82f, .62f, .52f, 1});
+                    else out.push_back({.1f, .1f, .12f, 1});
+                }
+        };
+        const auto found = objectSelect(studio, w, h, {20, 30, 160, 240});
+        int wrong = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) wrong += (found && objectCovers(*found, x, y)) != figure(x, y);
+        CHECK(found && wrong < 100);
+    }
     // Un disque rouge de rayon 30 sur un fond gris légèrement bruité, image de 200 × 200
     const int W = 200, H = 200;
     std::vector<std::array<float, 4>> image(static_cast<size_t>(W) * H);
