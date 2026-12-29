@@ -309,6 +309,30 @@ private slots:
             s->setUnsaved(false);
         }
     }
+
+    // Avec le défilement au-delà des bords, une image entière au centre se pose sur un pixel entier ; déplacée, elle reste où on l'a mise
+    void overscrollCentresOnPixels()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.tools().overscroll = true;
+        for (const int side : {300, 301}) {
+            CanvasWidget* c = w.newDocument(side, side + 1, true);
+            QCoreApplication::processEvents();
+            c->zoomTo(1, QRectF(c->viewRect()).center());
+            const QPointF at = c->fromDoc({0, 0});
+            QCOMPARE(at, QPointF(std::round(at.x()), std::round(at.y())));
+            // Au centre de la vue aussi, barres de défilement comprises : à moins d'un pixel du milieu exact
+            c->centerOn(QPointF(side, side + 1) / 2);
+            const QPointF mid = c->fromDoc({0, 0});
+            QCOMPARE(mid, QPointF(std::round(mid.x()), std::round(mid.y())));
+            QVERIFY(QLineF(c->fromDoc(QPointF(side, side + 1) / 2), QRectF(c->viewRect()).center()).length() < 1);
+            c->panBy({40, 30});
+            QCOMPARE(c->fromDoc({0, 0}), mid + QPointF(40, 30));
+            c->session()->setUnsaved(false);
+        }
+        w.tools().overscroll = false;
+    }
 };
 static const UiTestsIn<UiTest423ObjetsB> registered;
 #include "test_423_objetsb.moc"

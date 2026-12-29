@@ -2034,6 +2034,7 @@ void CanvasWidget::updateScrollBars()
     // Dépassement coché, une image entière se déplace elle aussi ; sinon elle reste au centre (PhotoCraft, clamp_image)
     const bool overflows = aligned && (tools_->overscroll || image.width() > view.width() || image.height() > view.height());
     const auto kept = [](double imageSize) { return std::min(100.0, imageSize); };
+    const double bars = viewRect().width() - view.width(); // la place des barres de défilement
     if (aligned && view.width() > 0 && view.height() > 0) {
         const auto constrain = [&](double offset, double imageSize, double viewSize) {
             if (!overflows) {
@@ -2041,6 +2042,11 @@ void CanvasWidget::updateScrollBars()
                 if (stretch != 1. && offset >= 0 && offset + imageSize <= viewSize) return offset;
                 return std::round((viewSize - imageSize) / 2);
             }
+            // Une image entière au centre se pose sur un pixel entier, comme sans dépassement ; déplacée, elle reste où on l'a mise. Deux
+            // centres : la zone libre, et la vue avec ses barres, celui de centerOn et du zoom
+            if (stretch == 1. && imageSize <= viewSize)
+                for (const double centre : {(viewSize - imageSize) / 2, (viewSize + bars - imageSize) / 2})
+                    if (std::abs(offset - centre) <= 0.5) return std::round(centre);
             return std::clamp(offset, kept(imageSize) - imageSize, std::max(kept(imageSize) - imageSize, viewSize - kept(imageSize)));
         };
         const QPointF o(constrain(shown.x(), image.width(), view.width()), constrain(shown.y(), image.height(), view.height()));
