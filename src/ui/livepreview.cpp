@@ -3,6 +3,7 @@
 #include "canvaswidget.h"
 #include "filterpane.h"
 
+#include "core/colormanage.h"
 #include "core/parallel.h"
 
 #include <QElapsedTimer>
@@ -234,7 +235,7 @@ void LivePreview::start(std::unique_ptr<Job> job)
     j->id = ++lastId_;
     jobs_.push_back(std::move(job));
     const auto parts = j->complete && filter_.whole ? composed() : std::vector<img::Rect>();
-    j->thread = std::thread([this, j, parts, full = j->complete ? filter_.full : Session::Filter(), picture = filter_.picture, whole = j->complete ? filter_.whole : decltype(filter_.whole)()] {
+    j->thread = std::thread(img::withColorSettings([this, j, parts, full = j->complete ? filter_.full : Session::Filter(), picture = filter_.picture, whole = j->complete ? filter_.whole : decltype(filter_.whole)()] {
         QElapsedTimer clock;
         clock.start();
         try {
@@ -256,7 +257,7 @@ void LivePreview::start(std::unique_ptr<Job> job)
         j->ms = static_cast<double>(clock.nsecsElapsed()) * 1e-6;
         // Livré au fil de l'interface ; l'objet détruit entre-temps, l'événement l'est aussi
         QMetaObject::invokeMethod(this, [this, id = j->id] { finish(id); }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void LivePreview::finish(uint64_t id)

@@ -7,6 +7,7 @@
 #include "imageio.h"
 #include "session.h"
 
+#include "core/colormanage.h"
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -633,11 +634,11 @@ void HistoryPanel::requestThumbnail()
         });
         auto job = std::make_shared<QPromise<QImage>>();
         watcher->setFuture(job->future());
-        QThreadPool::globalInstance()->start([job, doc, side = qRound(kThumbSide * ratio)] {
+        QThreadPool::globalInstance()->start(img::withColorSettings([job, doc, side = qRound(kThumbSide * ratio)] {
             job->start();
             job->addResult(imageio::filePreview(*doc, side));
             job->finish();
-        });
+        }));
         break;
     }
 }

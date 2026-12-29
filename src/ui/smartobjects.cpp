@@ -15,6 +15,7 @@
 #include "saveformats.h"
 #include "session.h"
 
+#include "core/colormanage.h"
 #include "core/pdfimport.h"
 #include "core/frame.h"
 #include "core/geometry.h"
@@ -1312,10 +1313,10 @@ class MainWindow::LinkWatch final : public QObject {
         auto job = std::make_shared<QPromise<void>>();
         job->start();
         watcher->setFuture(job->future());
-        QThreadPool::globalInstance()->start([job, stamps] {
+        QThreadPool::globalInstance()->start(img::withColorSettings([job, stamps] {
             for (auto& [path, stamp] : *stamps) stamp = linkedFileStamp(QString::fromStdString(path));
             job->finish();
-        });
+        }));
     }
 
 public:

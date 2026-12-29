@@ -3,6 +3,7 @@
 #include "filterdialogs.h"
 
 #include "adjustdialogs.h"
+#include "core/colormanage.h"
 #include "core/geometry.h"
 #include "core/paintnative.h"
 #include "core/parallel.h"
@@ -178,7 +179,7 @@ private:
         job->doc = std::move(doc);
         auto ended = std::make_shared<std::promise<void>>();
         job->ended = ended->get_future().share();
-        QThreadPool::globalInstance()->start([job, ended, work, box = QPointer<ModeDialog>(this)] {
+        QThreadPool::globalInstance()->start(img::withColorSettings([job, ended, work, box = QPointer<ModeDialog>(this)] {
             try {
                 const img::CancelScope scope(&job->cancel);
                 job->made = work(job->doc);
@@ -190,7 +191,7 @@ private:
             QMetaObject::invokeMethod(qApp, [job, box] {
                 if (box && box->job_ == job && job->finished) box->give(job->doc, job->made);
             }, Qt::QueuedConnection);
-        });
+        }));
     }
     void give(const img::Document& doc, bool made)
     {

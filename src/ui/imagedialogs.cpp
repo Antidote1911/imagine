@@ -8,6 +8,7 @@
 #include "imageio.h"
 #include "layercolors.h"
 
+#include "core/colormanage.h"
 #include "core/artboard.h"
 #include "core/blendnative.h"
 #include "core/fileformat.h"
@@ -230,7 +231,7 @@ private:
         auto job = std::make_shared<QPromise<QImage>>();
         job->start();
         watcher_.setFuture(job->future());
-        QThreadPool::globalInstance()->start([job, cancel = cancel_, doc = img::Document(doc_), view, size = size_, method = method_, scaleStyles = scaleStyles_, noise = noise_]() mutable {
+        QThreadPool::globalInstance()->start(img::withColorSettings([job, cancel = cancel_, doc = img::Document(doc_), view, size = size_, method = method_, scaleStyles = scaleStyles_, noise = noise_]() mutable {
             QImage image(view.size(), QImage::Format_RGBA8888_Premultiplied);
             const img::Rect area{view.x(), view.y(), view.width(), view.height()};
             try {
@@ -244,7 +245,7 @@ private:
             }
             job->addResult(std::move(image));
             job->finish();
-        });
+        }));
     }
 
     const img::Document& doc_;

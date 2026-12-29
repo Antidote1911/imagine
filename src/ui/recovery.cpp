@@ -2,6 +2,7 @@
 
 #include "actionspanel.h"
 #include "canvaswidget.h"
+#include "core/colormanage.h"
 #include "core/parallel.h"
 #include "documentarea.h"
 #include "filebands.h"
@@ -363,13 +364,13 @@ void Recovery::configure(const Preferences& prefs)
 void Recovery::work(std::function<void()> job)
 {
     ++jobs_;
-    pool_.start([this, job = std::move(job)]() mutable {
+    pool_.start(img::withColorSettings([this, job = std::move(job)]() mutable {
         job();
         job = {}; // l'instantané du document se libère ici, pas dans l'interface
         QMetaObject::invokeMethod(this, [this] {
             if (--jobs_ == 0 && !unreadable_.isEmpty()) retry_.start(250);
         }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 std::vector<Session*> Recovery::sessions() const

@@ -1,6 +1,7 @@
 #include "livelinks.h"
 
 #include "brushpreview.h"
+#include "core/colormanage.h"
 #include "core/channels.h"
 #include "core/depthlink.h"
 #include "core/displacelink.h"
@@ -184,7 +185,7 @@ void Session::startLive()
     if (!liveLinks_) liveLinks_ = std::make_shared<img::LiveLinks>();
     job->links = liveLinks_;
     liveJob_ = job;
-    livePool_.start([this, job = std::move(job)]() mutable {
+    livePool_.start(img::withColorSettings([this, job = std::move(job)]() mutable {
         const auto start = std::chrono::steady_clock::now();
         try {
             job->run();
@@ -202,7 +203,7 @@ void Session::startLive()
         job->channels.reset();
         job->links.reset();
         QMetaObject::invokeMethod(this, [this, job = std::move(job)] { liveDone(job); }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void Session::liveDone(const std::shared_ptr<LiveJob>& job)
@@ -222,10 +223,10 @@ void Session::liveDone(const std::shared_ptr<LiveJob>& job)
         ++liveRuns_;
         if (!job->areas.empty()) emit liveLinksChanged(job->areas, job->views);
         // L'image et les tuiles d'avant se libèrent dans l'autre fil
-        livePool_.start([job] {
+        livePool_.start(img::withColorSettings([job] {
             job->made.clear();
             job->views.pictures.clear();
-        });
+        }));
     }
     // Un long calcul laisse la plus grande part de la machine au geste, qui recompose peut-être toute la vue
     constexpr double kFrameMs = 16;

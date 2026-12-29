@@ -7,6 +7,7 @@
 
 #include "icons.h"
 
+#include "core/colormanage.h"
 #include "core/geometry.h"
 #include "core/layermask.h"
 
@@ -1538,10 +1539,10 @@ void SelectMaskDialog::startPreview()
     const auto job = std::make_shared<QPromise<void>>();
     job->start();
     watcher->setFuture(job->future());
-    QThreadPool::globalInstance()->start([worker = worker_, job] {
+    QThreadPool::globalInstance()->start(img::withColorSettings([worker = worker_, job] {
         worker->render(*job);
         job->finish();
-    });
+    }));
 }
 
 img::Mask SelectMaskDialog::PreviewWorker::baseFor()

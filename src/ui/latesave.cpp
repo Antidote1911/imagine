@@ -5,6 +5,7 @@
 #include "canvaswidget.h"
 #include "documentio.h"
 #include "session.h"
+#include "core/colormanage.h"
 #include "core/parallel.h"
 
 #include <QApplication>
@@ -56,7 +57,7 @@ void MainWindow::writeLate(Session* s, const QString& path, bool cancellable, Wr
     job->done = std::move(done);
     job->ended = job->promise.get_future();
     job->id = ++lateSaveId_;
-    job->thread = std::thread([this, job, cancellable, work = std::move(work)]() mutable {
+    job->thread = std::thread(img::withColorSettings([this, job, cancellable, work = std::move(work)]() mutable {
         try {
             const img::CancelScope scope(cancellable ? &job->cancel : nullptr);
             job->written = written(work);
@@ -66,7 +67,7 @@ void MainWindow::writeLate(Session* s, const QString& path, bool cancellable, Wr
         work = {}; // la copie du document ne sert plus à ce fil
         QMetaObject::invokeMethod(this, [this, id = job->id] { endLateSave(id, false); }, Qt::QueuedConnection);
         job->promise.set_value();
-    });
+    }));
     lateSave_ = std::move(save);
     // Une écriture courte se finit ici, comme avant
     if (job->ended.wait_for(std::chrono::milliseconds(saveWaitMs)) == std::future_status::ready) return endLateSave(job->id, true);

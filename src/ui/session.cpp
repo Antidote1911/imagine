@@ -441,7 +441,7 @@ void Session::startHeal(img::Plane before, Heal heal)
         q->running = true;
     }
     if (q->thread.joinable()) q->thread.join();
-    q->thread = std::thread([this, q] {
+    q->thread = std::thread(img::withColorSettings([this, q] {
         for (;;) {
             const Heal* work = nullptr;
             Heal copy;
@@ -472,7 +472,7 @@ void Session::startHeal(img::Plane before, Heal heal)
         QMetaObject::invokeMethod(this, [this, q] {
             if (heals_.get() == q) holdHeals(q->held);
         }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void Session::holdHeals(bool on)
@@ -14497,7 +14497,7 @@ void Session::launchLate(std::unique_ptr<Late> late)
     job->id = ++lateId_;
     late_ = std::move(late);
     watchGestures();
-    job->thread = std::thread([this, job] {
+    job->thread = std::thread(img::withColorSettings([this, job] {
         try {
             const img::CancelScope scope(&job->cancel);
             if (job->whole) {
@@ -14513,7 +14513,7 @@ void Session::launchLate(std::unique_ptr<Late> late)
             if (late_ && late_->id == id) finishLate();
         }, Qt::QueuedConnection);
         job->ended.set_value();
-    });
+    }));
     emit titleChanged(); // il y a de quoi enregistrer
 }
 
@@ -14705,10 +14705,10 @@ const std::shared_ptr<Session::FilterRender>& Session::filterRenderFor(int i)
     filterRender_ = std::make_shared<FilterRender>(resolved ? *resolved : doc_.layer(i), doc_.bounds());
     filterRender_->anywhere = resolved.has_value();
     // Un filtre que seule l'interface sait reconstruire se calcule ici, à la première demande
-    filterRender_->ready = std::async(resolved && bigEnoughForLate() ? std::launch::async : std::launch::deferred, [r = filterRender_.get()] {
+    filterRender_->ready = std::async(resolved && bigEnoughForLate() ? std::launch::async : std::launch::deferred, img::withColorSettings([r = filterRender_.get()] {
         const img::CancelScope scope(&r->cancel);
         r->render.prepare();
-    }).share();
+    })).share();
     return filterRender_;
 }
 

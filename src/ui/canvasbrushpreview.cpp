@@ -5,6 +5,7 @@
 
 #include "blendcombo.h"
 #include "brushpreview.h"
+#include "core/colormanage.h"
 #include "core/nativepixels.h"
 #include "core/parallel.h"
 #include "session.h"
@@ -456,7 +457,7 @@ void CanvasWidget::startBrushPreview()
     p.running = std::make_shared<std::atomic<bool>>(false);
     p.started.start();
     ++p.runs;
-    p.pool.start([this, job = std::move(job), cancel = p.running]() mutable {
+    p.pool.start(img::withColorSettings([this, job = std::move(job), cancel = p.running]() mutable {
         QElapsedTimer clock;
         clock.start();
         std::shared_ptr<const brushpreview::Result> result;
@@ -469,7 +470,7 @@ void CanvasWidget::startBrushPreview()
         const double ms = static_cast<double>(clock.nsecsElapsed()) / 1e6;
         // Le travail revient avec son résultat : ses tuiles se rendent dans le fil de la vue, qui réutilise les siennes
         QMetaObject::invokeMethod(this, [this, job = std::move(job), cancel, result = std::move(result), ms] { brushPreviewDone(cancel->load() ? nullptr : result, ms); }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void CanvasWidget::brushPreviewDone(const std::shared_ptr<const brushpreview::Result>& result, double ms)

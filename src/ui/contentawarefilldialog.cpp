@@ -4,6 +4,7 @@
 #include "icons.h"
 #include "screenzoom.h"
 
+#include "core/colormanage.h"
 #include "core/geometry.h"
 
 #include <QAbstractSpinBox>
@@ -1524,7 +1525,7 @@ void ContentAwareFillDialog::startPreview()
     progress_->show();
     job_ = std::make_unique<Job>();
     Job* job = job_.get();
-    job->thread = std::thread([this, job, run, in = input(), rq] {
+    job->thread = std::thread(img::withColorSettings([this, job, run, in = input(), rq] {
         auto r = std::make_shared<PreviewResult>();
         std::string why;
         const std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, rq, &why, &job->cancel);
@@ -1563,7 +1564,7 @@ void ContentAwareFillDialog::startPreview()
             }
         }
         QMetaObject::invokeMethod(this, [this, run, r] { finishPreview(run, r); }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void ContentAwareFillDialog::finishPreview(int run, std::shared_ptr<PreviewResult> r)

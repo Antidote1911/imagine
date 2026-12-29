@@ -340,7 +340,7 @@ size_t tileBytes(const Tile& t)
 bool ownsPixels(const Tile& t)
 {
     const bool own = t.native.use_count() <= 1 && t.nativeProxy.use_count() <= 1 && t.gray.use_count() <= 1;
-    std::atomic_thread_fence(std::memory_order_acquire); // un autre fil a pu les lire avant de les rendre
+    takenBack(t.native), takenBack(t.nativeProxy), takenBack(t.gray); // un autre fil a pu les lire avant de les rendre
     return own;
 }
 

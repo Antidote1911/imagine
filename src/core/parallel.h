@@ -36,8 +36,10 @@ inline void cancellationPoint()
     if (detail::cancelFlag && detail::cancelFlag->load(std::memory_order_relaxed)) throw Cancelled{};
 }
 
+struct ColorSettings;
 namespace detail {
 inline thread_local bool serialOnly = false;
+inline thread_local const ColorSettings* frozenColors = nullptr; // ColorSettingsScope (colormanage.h), que les fils d'une boucle reprennent
 }
 
 // Le temps de sa portée, les boucles lancées de ce fil tournent sur lui seul : les copies de secours, qui laissent les autres
@@ -76,7 +78,11 @@ inline size_t threadCount() { return detail::serialOnly ? 1 : std::max<size_t>(1
 template <class F> void onThreads(int n, F fn)
 {
     std::vector<std::thread> pool;
-    for (int i = 1; i < n; ++i) pool.emplace_back(fn, i);
+    for (int i = 1; i < n; ++i)
+        pool.emplace_back([fn, i, colors = detail::frozenColors]() mutable {
+            detail::frozenColors = colors;
+            fn(i);
+        });
     fn(0);
     for (std::thread& t : pool) t.join();
 }
@@ -99,7 +105,11 @@ template <class F> void parallelFor(size_t n, F fn)
     };
     std::vector<std::thread> pool;
     pool.reserve(threads - 1);
-    for (size_t t = 1; t < threads; ++t) pool.emplace_back(work);
+    for (size_t t = 1; t < threads; ++t)
+        pool.emplace_back([&work, colors = detail::frozenColors] {
+            detail::frozenColors = colors;
+            work();
+        });
     {
         // Le fil appelant travaille aussi ; une boucle imbriquée n'y lance rien tant que les autres fils tournent
         const CancelScope none(nullptr);

@@ -5,6 +5,7 @@
 #include "icons.h"
 #include "session.h"
 
+#include "core/colormanage.h"
 #include "core/document.h"
 #include "core/parallel.h"
 
@@ -357,7 +358,7 @@ void PluginPreview::start(int level, const img::Rect& area, bool refining)
     job_->expected = static_cast<double>(area.w) * area.h * 1e-6 * msPerMegapixel_;
     if (!busy_.isActive() && !showBusy_) busy_.start();
     Job* job = job_.get();
-    job->thread = std::thread([this, job, level, area, params = params_, revision = revision_] {
+    job->thread = std::thread(img::withColorSettings([this, job, level, area, params = params_, revision = revision_] {
         QElapsedTimer clock;
         clock.start();
         Result r = compute(level, area, params, job->cancel);
@@ -365,7 +366,7 @@ void PluginPreview::start(int level, const img::Rect& area, bool refining)
         r.ms = static_cast<double>(clock.nsecsElapsed()) * 1e-6;
         // Livré au fil de l'interface ; la vue détruite entre-temps, l'événement l'est aussi
         QMetaObject::invokeMethod(this, [this, r = std::move(r)]() mutable { finish(std::move(r)); }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void PluginPreview::finish(Result r)

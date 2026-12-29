@@ -1,5 +1,6 @@
 #include "antsbrush.h"
 #include "preferences.h"
+#include "core/colormanage.h"
 #include "core/blendnative.h"
 #include "core/geometry.h"
 #include "canvaswidget.h"
@@ -863,7 +864,7 @@ void CanvasWidget::composeApart()
     job->changed = std::exchange(late_, {});
     job->covered = {wanted};
     // Le document est copié (tuiles partagées) : ce fil ne lit plus la session
-    job->thread = std::thread([this, job, doc = session_->shownDocument()] {
+    job->thread = std::thread(img::withColorSettings([this, job, doc = session_->shownDocument()] {
         try {
             const img::CancelScope scope(&job->cancel);
             job->pixels = img::composeTiles(doc, job->covered);
@@ -871,7 +872,7 @@ void CanvasWidget::composeApart()
         } catch (const std::bad_alloc&) {
         }
         QMetaObject::invokeMethod(this, [this, job] { apartDone(job); }, Qt::QueuedConnection);
-    });
+    }));
 }
 
 void CanvasWidget::apartDone(const Apart* job)

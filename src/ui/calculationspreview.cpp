@@ -2,6 +2,7 @@
 
 #include "canvaswidget.h"
 
+#include "core/colormanage.h"
 #include <QPromise>
 #include <QThreadPool>
 
@@ -68,14 +69,14 @@ void CalculationsPreview::start()
     done->start();
     watcher_.setFuture(done->future());
     // Un seul calcul à la fois. Seuls les instantanés et les données de cette tâche passent au fil de travail.
-    QThreadPool::globalInstance()->start([job = current_, done, request = settings_()] {
+    QThreadPool::globalInstance()->start(img::withColorSettings([job = current_, done, request = settings_()] {
         try {
             job->render(request);
         } catch (const std::bad_alloc&) {
             job->gray = {};
         }
         done->finish();
-    });
+    }));
 }
 
 std::vector<float> CalculationsPreview::takeResult()

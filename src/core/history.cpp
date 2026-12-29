@@ -1320,7 +1320,7 @@ bool History::sharedTiles(size_t bytes, size_t& got, std::chrono::steady_clock::
                 if (!ownsPixels(*t)) return false;
                 out.push_back({.tile = t, .part = 3, .refs = n.refs});
             } else {
-                std::atomic_thread_fence(std::memory_order_acquire);
+                takenBack(t);
                 out.push_back({.tile = {}, .mask = t, .part = 3, .refs = n.refs});
             }
             got += tileBytes(*t);
@@ -1366,7 +1366,7 @@ size_t History::putAway(std::span<const ColdTile> tiles, std::span<const std::sh
             if (!counted || !places[k]) continue;
             if (c.tile && !c.tile->away && c.tile.use_count() == most && ownsPixels(*c.tile)) take(c.tile, k);
             if (c.mask && !c.mask->away && c.mask.use_count() == most) {
-                std::atomic_thread_fence(std::memory_order_acquire);
+                takenBack(c.mask);
                 take(c.mask, k);
             }
             continue;

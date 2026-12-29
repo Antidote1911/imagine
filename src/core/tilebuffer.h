@@ -20,6 +20,16 @@
 
 namespace img {
 
+// p n'est plus tenue que par l'appelant (use_count), qui va y écrire : ce qu'un autre fil y a lu avant de la rendre est fini
+template <class T> void takenBack([[maybe_unused]] const std::shared_ptr<T>& p)
+{
+#ifdef __SANITIZE_THREAD__
+    const std::shared_ptr<T> again = p; // ThreadSanitizer ne suit pas les barrières ; le compteur, si
+#else
+    std::atomic_thread_fence(std::memory_order_acquire);
+#endif
+}
+
 constexpr int kTile = 256;
 
 struct NativePixels;  // nativepixels.h

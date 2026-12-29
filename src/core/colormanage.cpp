@@ -319,6 +319,7 @@ DisplayFilter makeFilter(const DocumentColor& c, const ViewColor& view)
 ColorSettings& colorSettings()
 {
     static ColorSettings s;
+    if (detail::frozenColors) return const_cast<ColorSettings&>(*detail::frozenColors); // personne n'y écrit d'un calcul de fond
     return s;
 }
 

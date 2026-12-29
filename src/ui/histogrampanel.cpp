@@ -3,6 +3,7 @@
 #include "icons.h"
 #include "session.h"
 
+#include "core/colormanage.h"
 #include <QActionGroup>
 #include <QComboBox>
 #include <QFutureWatcher>
@@ -425,7 +426,7 @@ void HistogramPanel::refreshNow()
         if (pending_ && !timer_->isActive()) refreshNow();
     });
     watcher->setFuture(job->future());
-    QThreadPool::globalInstance()->start([job, input = img::Document(doc), before = beforePreview(*session_), source, limit] {
+    QThreadPool::globalInstance()->start(img::withColorSettings([job, input = img::Document(doc), before = beforePreview(*session_), source, limit] {
         try {
             Counts counts;
             counts.current = img::computeHistogram(input, source, limit);
@@ -435,7 +436,7 @@ void HistogramPanel::refreshNow()
             // Garder le dernier graphique et le bouton de recalcul si la mémoire manque.
         }
         job->finish();
-    });
+    }));
 }
 
 void HistogramPanel::updatePlot()

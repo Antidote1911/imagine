@@ -1,5 +1,6 @@
 // Sélection d'objet et « Choisir un objet » du Pinceau de réglage (PhotoCraft, tools/object_finder.rs).
 #include "canvaswidget.h"
+#include "core/colormanage.h"
 #include "core/objectselect.h"
 
 #include <QFutureWatcher>
@@ -120,7 +121,7 @@ struct CanvasWidget::ObjectFinder : QObject {
         auto job = std::make_shared<QPromise<void>>();
         job->start();
         watcher->setFuture(job->future());
-        QThreadPool::globalInstance()->start([job, doc, result, point, every, composite = allLayers, choose = brush] {
+        QThreadPool::globalInstance()->start(img::withColorSettings([job, doc, result, point, every, composite = allLayers, choose = brush] {
             const auto sampler = smartSampler(*doc, composite);
             const int w = doc->width(), h = doc->height();
             if (every) {
@@ -132,7 +133,7 @@ struct CanvasWidget::ObjectFinder : QObject {
                 if (region) result->push_back(std::make_shared<img::QuickRegion>(std::move(*region)));
             }
             job->finish();
-        });
+        }));
     }
 
     void sync(bool refresh = false)

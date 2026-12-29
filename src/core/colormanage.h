@@ -5,11 +5,13 @@
 
 #include "blend.h"
 #include "nativepixels.h"
+#include "parallel.h"
 #include "proof.h"
 
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace img {
@@ -36,6 +38,27 @@ struct ColorSettings {
 };
 // Réglages de l'application (posés par l'interface depuis ses préférences)
 ColorSettings& colorSettings();
+// Le temps de sa portée, ce fil et ceux de ses boucles lisent ces réglages-ci : un calcul de fond garde ceux de son départ pendant
+// que l'utilisateur change les siens
+class ColorSettingsScope {
+public:
+    explicit ColorSettingsScope(const ColorSettings& s) : own_(s), was_(std::exchange(detail::frozenColors, &own_)) {}
+    ~ColorSettingsScope() { detail::frozenColors = was_; }
+    ColorSettingsScope(const ColorSettingsScope&) = delete;
+    ColorSettingsScope& operator=(const ColorSettingsScope&) = delete;
+
+private:
+    const ColorSettings own_;
+    const ColorSettings* const was_;
+};
+// fn, à lancer dans un autre fil, avec les réglages de couleur de maintenant
+template <class F> auto withColorSettings(F fn)
+{
+    return [colors = colorSettings(), fn = std::move(fn)]() mutable {
+        const ColorSettingsScope scope(colors);
+        return fn();
+    };
+}
 // Les 13 jeux de réglages nommés, dans l'ordre du menu ; un jeu garde le profil de l'écran
 const std::vector<std::string>& colorPresets();
 ColorSettings colorPreset(const ColorSettings& from, const std::string& name);

@@ -10,6 +10,7 @@
 #include "canvaswidget.h"
 #include "clonesourcepanel.h"
 #include "colordialogs.h"
+#include "core/colormanage.h"
 #include "core/artboard.h"
 #include "core/frame.h"
 #include "core/heiffile.h"
@@ -272,12 +273,12 @@ bool MainWindow::readPdfData(const QString& path, const QByteArray& bytes, img::
         std::atomic<bool> stop = false;
         QElapsedTimer since;
         since.start();
-        auto job = std::async(std::launch::async, [&] {
+        auto job = std::async(std::launch::async, img::withColorSettings([&] {
             return documentio::readPages(bytes, options, [&](float t) {
                 done = t;
                 return !stop;
             });
-        });
+        }));
         while (job.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready) {
             if (!stop && !wait.isVisible() && since.elapsed() > wait.minimumDuration()) wait.show();
             wait.setValue(std::min(99, static_cast<int>(done * 100)));

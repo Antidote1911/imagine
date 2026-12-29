@@ -143,7 +143,7 @@ Tile& TileBuffer::open(std::shared_ptr<Tile>& t, bool proxy) const
         if (fill_ != Rgba8{}) setPixels(t->px.data(), static_cast<size_t>(kTile) * kTile, fill_);
     } else if (t->gray) t = opened(*t->gray);
     else if (t.use_count() > 1) t = std::make_shared<Tile>(*t);
-    else std::atomic_thread_fence(std::memory_order_acquire); // un autre fil a pu la copier avant de la rendre
+    else takenBack(t); // un autre fil a pu la copier avant de la rendre
     // L'appelant va changer px : retenir l'image à laquelle les valeurs exactes correspondent
     if (proxy && t->native && !t->nativeProxy) t->nativeProxy = std::make_shared<const std::vector<uint8_t>>(t->px);
     return *t;
