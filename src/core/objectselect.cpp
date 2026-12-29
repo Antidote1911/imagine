@@ -1,7 +1,9 @@
 #include "objectselect.h"
 
 #include "adjust.h"
+#include "layer.h"
 #include "maxflow.h"
+#include "nativepixels.h"
 #include "parallel.h"
 
 #include <algorithm>
@@ -819,6 +821,39 @@ bool objectCovers(const QuickRegion& r, int x, int y)
 std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y)
 {
     return objectAtTuned(sampler, width, height, x, y, false);
+}
+
+QuickRegion wholeObjectArea(int width, int height)
+{
+    return {{0, 0, width, height}, std::vector<uint8_t>(static_cast<size_t>(width) * static_cast<size_t>(height), 254)};
+}
+
+std::optional<QuickRegion> objectAreaAt(const Plane& layer, const DocumentColor& color, int width, int height, int x, int y)
+{
+    const Rect canvas{0, 0, width, height};
+    if (!canvas.contains(x, y)) return std::nullopt;
+    // Pleine résolution et valeurs exactes : une copie réduite joindrait deux objets séparés d'un seul pixel
+    const size_t n = static_cast<size_t>(color.format.channels()), w = static_cast<size_t>(width);
+    std::vector<float> row(w * n), first;
+    std::vector<bool> opaque(w * static_cast<size_t>(height));
+    bool flat = true, any = false;
+    for (int yy = 0; yy < height; ++yy) {
+        readNative(layer.pixels, color, {-layer.x, yy - layer.y, width, 1}, row.data());
+        if (first.empty()) first.assign(row.begin(), row.begin() + static_cast<std::ptrdiff_t>(n));
+        for (size_t xx = 0; xx < w; ++xx) {
+            const auto px = row.begin() + static_cast<std::ptrdiff_t>(xx * n);
+            const bool on = px[static_cast<std::ptrdiff_t>(n) - 1] >= 0.5f;
+            opaque[static_cast<size_t>(yy) * w + xx] = on;
+            any = any || on;
+            flat = flat && on && std::equal(first.begin(), first.end(), px);
+        }
+    }
+    if (flat) return wholeObjectArea(width, height);
+    if (!any || opaque[static_cast<size_t>(y) * w + static_cast<size_t>(x)] || components(opaque, width, height, true).second.size() != 2) return std::nullopt;
+    QuickRegion area = wholeObjectArea(width, height);
+    for (size_t i = 0; i < opaque.size(); ++i)
+        if (opaque[i]) area.coverage[i] = 0;
+    return area;
 }
 
 namespace {

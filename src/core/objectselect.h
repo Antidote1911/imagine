@@ -14,6 +14,9 @@
 
 namespace img {
 
+struct DocumentColor;
+struct Plane;
+
 // Mélange de gaussiennes sur la couleur RVB (0 à 1)
 struct Gmm {
     struct Component {
@@ -75,6 +78,10 @@ float focusSplit(const std::vector<float>& sharp);
 std::vector<float> subjectSaliency(const std::vector<std::array<float, 3>>& px, int w, int h);
 // L'objet sous le point (x, y) ; rien sur un fond qui touche presque tout le bord de l'image
 std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y);
+// Un clic qui ne trouve pas d'objet dans le calque de pixels layer (PhotoCraft #12863) : tout le document si le calque y est uni,
+// ou le document sans l'unique objet du calque quand le clic tombe à côté ; rien sinon. Jamais plein : 254 sur 255
+std::optional<QuickRegion> objectAreaAt(const Plane& layer, const DocumentColor& color, int width, int height, int x, int y);
+QuickRegion wholeObjectArea(int width, int height); // tout le document, à 254 : un clic avec un groupe actif
 // L'outil de recherche considère un point couvert dès la moitié de la couverture.
 bool objectCovers(const QuickRegion& region, int x, int y);
 // « Afficher tous les objets » : les objets distincts rencontrés sur la grille de PhotoCraft.

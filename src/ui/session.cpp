@@ -5222,9 +5222,16 @@ bool Session::focusAreaMerged() const
 
 bool Session::focusAreaSelectsNothing() const
 {
-    const img::Layer* l = doc_.activeLayer();
-    return l && l->group && !l->artboard && !l->frame && !doc_.hasSelection() && !focusAreaMerged();
+    return plainGroupActive() && !doc_.hasSelection() && !focusAreaMerged();
 }
+
+bool Session::plainGroupActive() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->group && !l->artboard && !l->frame;
+}
+
+bool Session::plainGroupTargeted(bool allLayers) const { return !allLayers && plainGroupActive() && !grayTarget() && allColorsTargeted(); }
 
 bool Session::selectSky(bool allLayers)
 {
@@ -5341,12 +5348,24 @@ bool Session::maskAllObjects()
 bool Session::objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge, const img::QuickRegion* region)
 {
     std::optional<img::QuickRegion> found;
-    if (!region) {
+    const int w = doc_.width(), h = doc_.height();
+    // Un groupe n'a pas de pixels : le clic prend tout le document, pas un objet de l'image fusionnée (PhotoCraft #12863)
+    const bool group = plainGroupTargeted(allLayers);
+    if (group) region = nullptr;
+    if (!region && !group) {
         found = img::objectAt(smartSampler(doc_, allLayers), doc_.width(), doc_.height(), static_cast<float>(p.x()), static_cast<float>(p.y()));
         if (found) region = &*found;
     }
-    if (!region) return false;
-    const int w = doc_.width(), h = doc_.height();
+    if (!region) {
+        const img::Layer* l = doc_.activeLayer();
+        if (grayTarget() || !allColorsTargeted() || !docRect().contains(QPoint(static_cast<int>(std::floor(p.x())), static_cast<int>(std::floor(p.y()))))) return false;
+        if (group) found = img::wholeObjectArea(w, h);
+        else if (!allLayers && l && l->hasPixels() && !l->smart && !l->text && !l->shape)
+            found = img::objectAreaAt(*l, doc_.color, w, h, static_cast<int>(std::floor(p.x())), static_cast<int>(std::floor(p.y())));
+        if (!found) return false;
+        combineSelection(regionMask(*found, w, h), op, tr("Sélection d'objet")); // « Contour net » décoché ne change pas ces zones
+        return true;
+    }
     combineSelection(regionMask(hardEdge ? *region : img::softenObjectEdge(*region, w, h), w, h), op, tr("Sélection d'objet"));
     return true;
 }
@@ -5356,7 +5375,11 @@ bool Session::quickSelection(const std::vector<QPointF>& points, float size, boo
     if (points.empty()) return false;
     const auto* layer = doc_.activeLayer();
     const bool layerAlpha = !allLayers && layer && layer->hasPixels() && doc_.color.format.plainRgb8();
-    const auto sampler = smartSampler(doc_, allLayers);
+    // Un groupe actif, sans « Échantillonner tous les calques », n'a pas de pixels : le trait garde le disque de la pointe au lieu
+    // d'une forme de l'image fusionnée (PhotoCraft #12933)
+    const auto sampler = !allLayers && plainGroupActive() ? img::QuickSampler([](img::Rect r, std::vector<std::array<float, 4>>& out) {
+        out.assign(static_cast<size_t>(r.w) * static_cast<size_t>(r.h), {0, 0, 0, 1});
+    }) : smartSampler(doc_, allLayers);
     std::vector<std::pair<float, float>> pts;
     for (const QPointF& p : points) pts.emplace_back(static_cast<float>(p.x()), static_cast<float>(p.y()));
     const auto region = img::quickSelect(sampler, doc_.width(), doc_.height(), pts, size, layerAlpha);

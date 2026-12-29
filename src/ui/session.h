@@ -1578,6 +1578,10 @@ public:
     // calque vide et une sélection (PhotoCraft #27012)
     bool focusAreaMerged() const;
     bool focusAreaSelectsNothing() const; // groupe simple sans sélection : l'étape seule
+    // Un groupe ordinaire est actif (ni plan de travail, ni cadre) ; et visé, sans « Échantillonner tous les calques » : le clic de
+    // la Sélection d'objet y prend tout le document et le survol n'y montre rien (PhotoCraft #12863)
+    bool plainGroupActive() const;
+    bool plainGroupTargeted(bool allLayers) const;
     void focusAreaOfGroup() { commit(tr("Zone de mise au point")); }
     void selectMask(img::Mask mask, const QString& label) { setSelection(std::move(mask), label); } // un état d'historique
     // Ce que la sélection automatique peut prendre : tout ; ce qui n'est pas entièrement verrouillé (Déplacement donné par

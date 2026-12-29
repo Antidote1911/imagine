@@ -152,7 +152,7 @@ struct CanvasWidget::ObjectFinder : QObject {
         }
         if (refresh) ready = true;
         const bool active = enabled && view->isVisible() && view->drag_ == Drag::None && !view->isTransforming()
-            && (composite || (layer && !layer->group))
+            && (composite || (layer && !view->session_->plainGroupTargeted(false)))
             && !(choose && (view->mods_ & (Qt::AltModifier | Qt::ControlModifier)));
         const bool showAll = active && !choose && o.showAll;
         std::optional<QPoint> point;
