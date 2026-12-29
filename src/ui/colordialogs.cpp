@@ -1567,6 +1567,14 @@ bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bo
         add(Couleur::tr("Convertir vers l'espace de travail (%1)").arg(working), img::OpenAction::Convert);
         add(Couleur::tr("Ignorer le profil incorporé (sans gestion des couleurs)"), img::OpenAction::Discard);
     }
+    // Le choix devient la règle de Couleurs pour ce mode, et la question ne revient plus (PhotoCraft #5208)
+    QCheckBox* remember = nullptr;
+    if (!q->missing) {
+        remember = new QCheckBox(Couleur::tr("Mémoriser ce choix pour les prochaines images"));
+        remember->setObjectName(QStringLiteral("rememberOpen"));
+        remember->setToolTip(Couleur::tr("Pour que la question revienne : Édition › Couleurs…, Non-concordances des profils"));
+        outer->addWidget(remember);
+    }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     outer->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
@@ -1574,6 +1582,13 @@ bool askOpenProfile(QWidget* parent, const QString& name, img::Document& doc, bo
     if (d.exec() != QDialog::Accepted) return false;
     for (const auto& [b, a] : choices)
         if (b->isChecked()) {
+            if (remember && remember->isChecked()) {
+                img::ColorSettings& now = img::colorSettings();
+                (space == IccSpace::Cmyk ? now.policyCmyk : space == IccSpace::Gray ? now.policyGray : now.policyRgb) =
+                    a == img::OpenAction::Convert ? img::ColorPolicy::Convert : a == img::OpenAction::Discard ? img::ColorPolicy::Off : img::ColorPolicy::Preserve;
+                now.askMismatch = false;
+                saveSettings();
+            }
             if (a == img::OpenAction::Convert || a == img::OpenAction::AssignWorking) awaitWorking(doc.color.format.mode);
             img::resolveOpen(doc, a);
             if (modified) *modified = a == img::OpenAction::AssignWorking || (a == img::OpenAction::Convert && q->suggested == img::OpenAction::Preserve);

@@ -7000,6 +7000,14 @@ Working: %3</translation>
         <translation>Discard the embedded profile (don&apos;t color manage)</translation>
     </message>
     <message>
+        <source>Mémoriser ce choix pour les prochaines images</source>
+        <translation>Remember this choice for future images</translation>
+    </message>
+    <message>
+        <source>Pour que la question revienne : Édition › Couleurs…, Non-concordances des profils</source>
+        <translation>To be asked again: Edit › Color Settings…, Profile Mismatches</translation>
+    </message>
+    <message>
         <source>Motif personnalisé :</source>
         <translation>Custom Pattern:</translation>
     </message>
