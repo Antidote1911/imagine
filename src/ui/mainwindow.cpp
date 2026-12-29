@@ -2612,6 +2612,11 @@ void MainWindow::askScratchDisks()
     if (scratch_) scratch_->configure(prefs_);
 }
 
+void MainWindow::firstTool()
+{
+    if (!QSettings().contains(QStringLiteral("tools/tool"))) setTool(Tool::Move);
+}
+
 void MainWindow::startScratch()
 {
     if (!scratch_) scratch_ = new ScratchDisk(this);

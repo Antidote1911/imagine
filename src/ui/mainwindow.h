@@ -276,6 +276,7 @@ public:
     // Le fichier d'échange des anciens états d'historique (scratchdisk.h). De même : seul le programme lancé normalement en a un
     void askScratchDisks(); // Ctrl+Alt au lancement, avant la récupération et les fichiers donnés
     void startScratch();
+    void firstTool(); // tant qu'aucun réglage n'a été enregistré : l'outil Déplacement, comme dans Photoshop (PhotoCraft #5355)
     class ScratchDisk* scratch() const { return scratch_; }
     CanvasWidget* currentCanvas() const;
     bool closeDocumentView(CanvasWidget* canvas); // ferme l'onglet de la vue (false si l'utilisateur annule)
