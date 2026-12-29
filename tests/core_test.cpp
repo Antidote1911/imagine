@@ -23406,6 +23406,55 @@ static void testPngText()
     CHECK(!pngText(out, "XML"));
     CHECK(!pngText(bytes, "XML:com.adobe.xmp"));
     CHECK(pngWithText({1, 2, 3}, "a", "b").empty());
+
+    // Les textes d'information (PhotoCraft #1684) : ordre, doublons, latin-1 et UTF-8 gardés, clés interdites passées
+    const TextMetadata texts{{"Software", "Générateur 2"}, {"parameters", "steps: 20"}, {"Comment", "日本"}, {"Comment", "deux"}, {"Clé", "x"}};
+    TextMetadata given = texts;
+    given.emplace_back("", "sans clé");
+    given.emplace_back(std::string(80, 'k'), "trop longue");
+    given.emplace_back("日", "hors du latin-1");
+    given.emplace_back("XML:com.adobe.xmp", "le paquet a sa place");
+    std::vector<uint8_t> full = pngWithTexts(bytes, given);
+    CHECK(pngTexts(full).entries == texts && !pngTexts(full).cut);
+    CHECK(std::memcmp(full.data() + 37, "tEXt", 4) == 0);
+    CHECK(pngTexts(pngWithText(full, "XML:com.adobe.xmp", xmp)).entries == texts);
+    CHECK(pngTexts(bytes).entries.empty() && pngTexts({}).entries.empty() && pngWithTexts({1, 2}, texts).empty());
+    // Une somme de contrôle fausse ôte ce texte seul ; un fichier coupé garde ce qui précède
+    std::vector<uint8_t> hurt = full;
+    hurt[33 + 8 + 10] ^= 1;
+    CHECK(pngTexts(hurt).entries == TextMetadata(texts.begin() + 1, texts.end()));
+    for (size_t n = 0; n < full.size(); ++n) CHECK(pngTexts(std::span(full).first(n)).entries.size() <= texts.size());
+    CHECK(pngTexts(std::span(full).first(33 + 12 + 9 + 12 + 5)).entries.size() == 1);
+    // zTXt : lu comme les autres, borné une fois décompressé ; un paquet XMP peut s'y trouver aussi
+    const auto packed = [&](const std::string& key, const std::string& text, size_t cut) {
+        uLongf n = compressBound(static_cast<uLong>(text.size()));
+        std::string z(n, '\0');
+        compress(reinterpret_cast<Bytef*>(z.data()), &n, reinterpret_cast<const Bytef*>(text.data()), static_cast<uLong>(text.size()));
+        const std::string body = "zTXt" + key + std::string(2, '\0') + z.substr(0, n - cut);
+        std::vector<uint8_t> out(bytes.begin(), bytes.begin() + 33);
+        const auto word = [&](uint32_t v) { for (int s = 24; s >= 0; s -= 8) out.push_back(static_cast<uint8_t>(v >> s)); };
+        word(static_cast<uint32_t>(body.size() - 4));
+        out.insert(out.end(), body.begin(), body.end());
+        word(static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef*>(body.data()), static_cast<uInt>(body.size()))));
+        out.insert(out.end(), bytes.begin() + 33, bytes.end());
+        return out;
+    };
+    CHECK(pngTexts(packed("Comment", "caf\xE9", 0)).entries == (TextMetadata{{"Comment", "café"}}));
+    CHECK(pngTexts(packed("Comment", "café", 6)).entries.empty());
+    CHECK(pngText(packed("XML:com.adobe.xmp", "<x/>", 0), "XML:com.adobe.xmp") == "<x/>");
+    const auto bomb = pngWithTexts(packed("Comment", std::string(1 << 20, 'a'), 0), {{"Software", "S"}});
+    CHECK(pngTexts(bomb).entries.size() == 2);
+    const PngTexts small = pngTexts(bomb, 1 << 19);
+    CHECK(small.cut && small.entries == (TextMetadata{{"Software", "S"}}));
+    // Titre, auteur, description et copyright suivent Fichier › Informations
+    Document::FileInfo info;
+    const TextMetadata named{{"Title", "Un"}, {"Software", "S"}, {"Title", "Deux"}, {"Author", "Moi"}};
+    fillFileInfo(info, named);
+    CHECK(info.title == "Un" && info.author == "Moi" && info.description.empty());
+    CHECK(textsWithFileInfo(named, info) == named);
+    info.title = "Neuf";
+    info.author.clear();
+    CHECK(textsWithFileInfo(named, info) == (TextMetadata{{"Title", "Neuf"}, {"Software", "S"}}));
 }
 
 // Fichier › Informations : seuls les champs changés sont réécrits, le reste du paquet est gardé (PhotoCraft)

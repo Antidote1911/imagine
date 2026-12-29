@@ -2595,6 +2595,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Plusieurs valeurs tapées de suite dans **Opacité** ou **Fond** ne font qu'un état d'historique.
 - **Pipette** : à 100 % et en dessous, une moyenne couvre une zone de l'écran, donc plus de pixels de l'image quand la
   vue s'éloigne.
+- Les textes d'information d'un PNG (logiciel, commentaire, réglages d'un générateur…) restent dans le fichier
+  enregistré. **Fichier › Informations** remplace le titre, l'auteur, la description et le copyright.
+- **Importer** un gros fichier ne fige plus la fenêtre : au-delà d'une demi-seconde, une boîte permet d'annuler.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

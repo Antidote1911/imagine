@@ -68,16 +68,18 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Fichiers et boîtes, série 440 (`test_440_fichiers.cpp`, `core_test`) : pas des champs (#11825), touches des espaces de
       travail (#25170), double-clic des curseurs de Paramètres de forme (#3099), Fond nul (#10985), inverse qui déborde (#8651),
       limite de taille nommée (#19829).
-- [ ] Importer décode le fichier sur le fil principal (#10147) ; la comparaison avec un autre document ouvert à l'enregistrement
-      aussi (#32920).
-- [ ] Galerie de filtres : pas d'annulation à elle (#18553).
+- [x] Importer lit et met à l'échelle le fichier dans un autre fil, avec Annuler (#10147), série 441 (`test_444_fichiers.cpp`).
+      JPEG 2000, JPEG XL et HEIF vont au bout du décodage avant de s'arrêter.
+- [ ] Remplacer le contenu, Rééditer le lien et Mettre à jour lisent encore le fichier sur le fil principal ; la comparaison avec
+      un autre document ouvert à l'enregistrement aussi (#32920).
+- [x] Galerie de filtres : elle avait déjà ses Ctrl+Z, Maj+Ctrl+Z et Ctrl+Y (#18553).
 - [ ] Enregistrement : l'échec de la mise sur disque du dossier n'est pas signalé (#5420).
 - [ ] Remplissage d'après le contenu : aperçu réduit au-delà de 4096 px (#6530).
 - [ ] Fondu sous Verrouiller la transparence avec la Forme d'historique à comparer (#19483).
 - [x] Texte, série 439 (`test_439_objetsa.cpp`) : mot surligné par l'orthographe (#14188), glyphes récents (#30333), pointeur au
       bouton tenu sur un tracé (#6230), nom de police PSD après MT (#608), petites capitales de la police (#1644). Un texte
       existant en petites capitales change d'aspect quand il est redessiné, si sa police a les siennes.
-- [ ] Textes d'information d'un PNG (tEXt), peut-être perdus à l'enregistrement (#1684).
+- [x] Textes d'information d'un PNG gardés à l'enregistrement, lus jusqu'à 16 Mio (#1684), série 441 (`test_444_fichiers.cpp`).
 - [x] OpenEXR : images profondes ouvertes, échantillons fondus selon la profondeur ; une partie à plat du même fichier passe
       devant (écart voulu), série 439 (`testDeepExr`).
 - [x] Bouton du panneau Annotations accordé au volet (#26223) ; fenêtre rattachée à son lanceur sous X11 (`StartupWMClass`), série

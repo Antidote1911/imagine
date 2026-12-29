@@ -704,6 +704,18 @@ static void clearBmpPadding(QByteArray& data)
     for (qint64 y = 0; y < height; ++y) std::fill(px + y * row + used, px + (y + 1) * row, '\0');
 }
 
+namespace {
+// Le fichier en mémoire que lit Qt : la lecture s'arrête dès que le calcul est abandonné (core/parallel.h)
+class StoppableBuffer : public QBuffer {
+protected:
+    qint64 readData(char* to, qint64 most) override
+    {
+        const std::atomic<bool>* const stop = img::detail::cancelFlag;
+        return stop && *stop ? -1 : QBuffer::readData(to, most);
+    }
+};
+} // namespace
+
 bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings, bool asStored, bool svgPage)
 {
     filebands::Input input(path);
@@ -809,7 +821,8 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         error = tr("ce SVG montre un autre fichier : il ne s'ouvre pas pendant un pilotage externe");
         return false;
     }
-    QBuffer buffer;
+    img::cancellationPoint();
+    StoppableBuffer buffer;
     buffer.setData(asXpm3(withOnePlane(data)));
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer);
@@ -864,6 +877,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     if (svgPage && reader.format().startsWith("svg"))
         if (const QSize page = svgPageSize(data, reader.size()); !page.isEmpty()) reader.setScaledSize(page);
     QImage image = reader.read();
+    img::cancellationPoint();
     if (image.isNull()) {
         error = reader.errorString();
         return false;

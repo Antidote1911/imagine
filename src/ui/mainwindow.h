@@ -181,7 +181,10 @@ public:
     void revealLinkedFile();
     // Les objets dynamiques liés à path, dans les documents ouverts (sauf except), reprennent le contenu du fichier
     void refreshLinked(const QString& path, Session* except = nullptr);
-    std::shared_ptr<const img::Document> readContents(const QString& path, QString* why = nullptr);
+    std::shared_ptr<const img::Document> readContents(const QString& path, QString* why = nullptr, bool* cancelled = nullptr); // cancelled : comme readDocument
+    // Fait work, qui ne touche pas à l'interface, dans un autre fil ; une boîte label paraît si c'est long, et l'arrête. Faux :
+    // annulé (cancelled), ou la mémoire a manqué et error le dit
+    bool awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error);
     // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
     std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
     // Filtres dynamiques (smartfilters.cpp)
@@ -654,7 +657,8 @@ private:
     QColor wellColor(const QColor& c) const; // une couleur d'outil comme la montre la pastille de la barre d'outils
     // format : celui d'Ouvrir sous, sinon d'après le fichier ; asStored : sans redresser l'image (imageio::read), ce que
     // la préférence demande pour Ouvrir, Version précédente et Charger des fichiers dans une pile seulement (PhotoCraft)
-    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr, bool asStored = false, bool preview = false, bool placed = false); // placed : importé dans un document
+    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr, bool asStored = false, bool preview = false, bool placed = false,
+                      bool* cancelled = nullptr); // placed : importé dans un document ; cancelled : lu dans un autre fil, qu'Annuler arrête (awaitAside)
     bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
