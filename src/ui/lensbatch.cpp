@@ -1,4 +1,5 @@
 #include "lensbatch.h"
+#include "filebands.h"
 #include "lensprofile.h"
 #include "lenssearch.h"
 #include <QMessageBox>
@@ -194,7 +195,10 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
             QSaveFile file(target);
             if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
                 errors << QStringLiteral("%1 : %2").arg(info.fileName(), bytes.isEmpty() ? error : file.errorString());
-            else written << target;
+            else {
+                written << target;
+                filebands::exported(target);
+            }
         };
         if (native) {
             correctNative(doc, lc);

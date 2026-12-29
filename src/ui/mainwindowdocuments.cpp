@@ -1,5 +1,6 @@
 // Vues des documents, transformations, panneau Informations et barre d'état.
 #include "mainwindow.h"
+#include "filebands.h"
 #include "mainwindow_p.h"
 
 #include "actionspanel.h"
@@ -2414,5 +2415,6 @@ bool MainWindow::exportMeasurements(const QString& path, const std::vector<uint6
         QMessageBox::warning(this, tr("Exporter les mesures"), tr("Impossible d'écrire « %1 ».").arg(path));
         return false;
     }
+    filebands::exported(path);
     return true;
 }

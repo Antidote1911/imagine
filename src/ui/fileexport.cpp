@@ -3,6 +3,7 @@
 #include "core/document.h"
 #include "core/webexport.h"
 #include "exportdialog.h"
+#include "filebands.h"
 #include "imageio.h"
 
 #include <QCheckBox>
@@ -247,7 +248,10 @@ bool write(const img::Document& doc, QImage image, const QString& path, const QS
         }
     }
     QSaveFile out(path);
-    if (!bytes.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) return true;
+    if (!bytes.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) {
+        filebands::exported(path);
+        return true;
+    }
     if (error) *error = QObject::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), bytes.isEmpty() ? why : out.errorString());
     return false;
 }

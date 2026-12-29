@@ -1,5 +1,6 @@
 // Création, ouverture, enregistrement et fermeture des documents.
 #include "mainwindow.h"
+#include "filebands.h"
 #include "mainwindow_p.h"
 #include "mainwindowaspects_p.h"
 
@@ -964,6 +965,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
                 QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(out.fileName()).fileName(), bytes.isEmpty() ? error : out.errorString()));
                 return false;
             }
+            filebands::exported(out.fileName());
         }
         if (asked) {
             s->setSaveFolder(path);
@@ -1033,6 +1035,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), bytes.isEmpty() ? error : out.errorString()));
         return false;
     }
+    filebands::exported(path);
     if (asked) {
         s->setSaveFolder(QFileInfo(path).absolutePath());
         rememberExportFolder(s->saveFolder());

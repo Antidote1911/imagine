@@ -7,6 +7,7 @@
 #include "core/layercomps.h"
 #include "core/pdfexport.h"
 #include "documentio.h"
+#include "filebands.h"
 #include "pdfsave.h"
 #include "scaledslider.h"
 #include "session.h"
@@ -295,6 +296,7 @@ QStringList exportArtboardsToPdf(const Session* s, const ArtboardExportOptions& 
             return false;
         }
         files << path;
+        filebands::exported(path);
         return true;
     };
     if (o.perArtboard) {
@@ -716,6 +718,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), why);
                 return {};
             }
+            filebands::exportNoticed(why);
             files << path;
             continue;
         }
@@ -741,6 +744,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
                 return {};
             }
             files << path;
+            filebands::exported(path);
             continue;
         }
         QImage image = layerCompImage(s, c.id);
@@ -761,6 +765,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
                 return {};
             }
+            filebands::exported(path);
         } else if (o.format == QLatin1String("pdf")) {
             // Comme Enregistrer sous : les textes et les formes simples du haut restent en vecteurs
             img::Document comp = s->doc();
@@ -773,6 +778,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
                 if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté.").arg(QFileInfo(path).fileName());
                 return {};
             }
+            filebands::exported(path);
         } else {
             if (!writeFile(s->doc(), std::move(image), path, o, error)) return {};
         }

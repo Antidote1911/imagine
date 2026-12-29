@@ -1,4 +1,5 @@
 #include "savewebdialog.h"
+#include "filebands.h"
 #include "startfolder.h"
 #include "actionrecorder.h"
 
@@ -1251,6 +1252,7 @@ bool SaveForWebDialog::saveTo(const QString& path, QString* error)
         QFile f(file);
         if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) return false;
         written_ << file;
+        filebands::exported(file);
         return true;
     };
     const img::Document& doc = session_->doc();

@@ -35,6 +35,38 @@ private slots:
         QSettings().clear();
     }
 
+    // Une exportation dont le dossier n'est pas mis sur disque le dit, comme un enregistrement, sans retenir la fenêtre (PhotoCraft #5420)
+    void exportFolderNotOnDiskIsTold()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.show();
+        w.newDocument(40, 30, true);
+        std::atomic<int> status = 0, count = 0;
+        std::atomic<bool> apart = true;
+        filebands::syncFolder = [&](const QString& d) {
+            if (d == dir.path()) ++count;
+            if (QThread::isMainThread()) apart = false;
+            return status.load();
+        };
+        const QString notice = QStringLiteral("n'a pas pu mettre son dossier sur disque");
+        for (const int code : {0, int(EINVAL), int(EIO)}) {
+            status = code, count = 0;
+            w.statusBar()->clearMessage();
+            QVERIFY(w.quickExportPng(w.currentCanvas(), dir.filePath(QStringLiteral("a.png"))));
+            const QString told = w.statusBar()->currentMessage();
+            QTRY_COMPARE(count.load(), 1);
+            QThreadPool::globalInstance()->waitForDone();
+            QCoreApplication::processEvents();
+            QCOMPARE(w.statusBar()->currentMessage().contains(notice), code == EIO);
+            QVERIFY(w.statusBar()->currentMessage().startsWith(told)); // le message de l'exportation reste
+        }
+        QVERIFY(apart);
+        count = 0; // cent fichiers : un seul passage
+        for (int i = 0; i < 100; ++i) filebands::exported(dir.filePath(QString::number(i)));
+        QTRY_COMPARE(count.load(), 1);
+    }
+
     // Un fichier « portable.txt » à côté du programme garde réglages et données dans ImagineData (PhotoCraft #228)
     void portableCopyKeepsItsSettings()
     {
