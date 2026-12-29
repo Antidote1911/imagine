@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques et sélections, série 427 (`test_426_calques.cpp`) : Sélection d'objet et Sélection rapide sur un groupe ou un calque
+      uni (#12863, #12933) ; mode Masque en Multicouche, annuler, rétablir et Ctrl+2 gardent la bonne cible (#20747, #20748,
+      #19850) ; refus de ce qui perdrait l'effet d'un filtre dynamique non pris en charge (#15448) ; aperçu de transformation dans
+      le mode de fusion du calque (#11588) ; case d'un cadre et marque de son contenu (#20356) ; avertissement d'OpenRaster pour
+      un masque vectoriel désactivé (#22849).
 - [x] Panneaux, calques et vue, série 427 (`test_426_objetsb.cpp`) : calque vide actif changé en calque de remplissage Motif, avec
       ses réglages (dfbeea1a71) ; Tampon des calques visibles hors d'un calque masqué, verrouillé ou écrêté ; icône de panneau
       fermée d'une séance à l'autre ; geste abandonné quand l'outil change bouton tenu (#9223) ; Ctrl suspend le magnétisme
@@ -61,9 +66,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#26256) ; verrous des pixels et de la transparence (#4892) ; clic sur l'aperçu du recadrage (#21144) ; Rechercher les
       calques et la sélection (#13157) ; Tab entre Opacité et Fond (#19889, #19890) ; nom du plan actif en gras (#25454) ;
       document « Sans titre N » (#14608).
-- [ ] Calques : info-bulle sur la vignette d'un calque de texte (#27148) ; message d'OpenRaster pour un masque vectoriel désactivé
-      (#22849) ; le cadre du contour gardé par #26256 n'est pas écrit dans un PSD. À comparer : #21727, #15094, #21339, #25718,
-      #20747, #20748, #18634, #12011.
+- [ ] Calques : info-bulle sur la vignette d'un calque de texte (#27148) ; la marque du contour gardé par #26256 n'est pas écrite
+      dans un PSD, sans effet sur l'image tant que le document du contenu n'est pas agrandi ; peindre sur le masque filtrant d'un
+      filtre non pris en charge perd encore son effet (#15448) ; si le remplissage qui suit Fusion automatique échoue, la fusion
+      reste (#21279) ; ton d'une encre visée en Multicouche dans le Sélecteur de couleurs (#25359). À comparer : #16531, #22037,
+      #20945, #16076, #10880, #10883, #5898.
 - [x] Texte et transformation, série 426 (`test_424_objetsa.cpp`) : cadre des calques entiers pour plusieurs calques ou des
       calques liés, aussi avec les contrôles de l'outil Déplacement (#25373) ; clics à la suite dans la barre des tâches réunis en
       un pas (#19622) ; clic droit loin de la boîte (#16729) ; noms du menu pour un tracé (#16730, #12913) ; ouverture au palier
