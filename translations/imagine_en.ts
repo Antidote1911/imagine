@@ -7039,6 +7039,14 @@ Working: %3</translation>
         <source>Profil de l&apos;écran : %1</source>
         <translation>Screen profile: %1</translation>
     </message>
+    <message>
+        <source>Mémoriser ce choix pour les prochaines images</source>
+        <translation>Remember this choice for future images</translation>
+    </message>
+    <message>
+        <source>Pour que la question revienne : Édition › Couleurs…, Non-concordances des profils, Demander à l&apos;ouverture.</source>
+        <translation>To be asked again: Edit › Color Settings…, Profile Mismatches, Ask When Opening.</translation>
+    </message>
 </context>
 <context>
     <name>CropSettings</name>

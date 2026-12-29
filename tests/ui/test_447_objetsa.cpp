@@ -191,6 +191,56 @@ private slots:
         QSettings().remove(QStringLiteral("purge/skipQuestion"));
         QTRY_VERIFY(!w.command(QStringLiteral("edit.paste"))->isEnabled());
     }
+
+    // « Mémoriser ce choix » dans Non-concordance du profil incorporé : la réponse devient la règle du mode dans Couleurs…, et
+    // les images suivantes s'ouvrent sans question (PhotoCraft #5208)
+    void rememberOpenProfile447()
+    {
+        const img::ColorSettings kept = img::colorSettings();
+        const auto restore = qScopeGuard([&] {
+            img::colorSettings() = kept;
+            colorui::saveSettings();
+        });
+        img::colorSettings().askMismatch = true;
+        img::colorSettings().policyRgb = img::ColorPolicy::Preserve;
+        const img::ColorPolicy gray = img::colorSettings().policyGray;
+        const img::IccProfilePtr p3 = img::IccProfile::builtin("display-p3");
+        QVERIFY(p3);
+        const auto document = [&] {
+            img::Document d(4, 4);
+            d.addLayer("Fond");
+            d.color.setProfile(p3);
+            return d;
+        };
+        int asked = 0;
+        const auto ask = [&](img::Document& d, bool remember) {
+            QTimer::singleShot(0, this, [&asked, remember] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                ++asked;
+                dlg->findChild<QRadioButton*>(QStringLiteral("open%1").arg(int(img::OpenAction::Convert)))->setChecked(true);
+                auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("openRemember"));
+                if (box && !box->isHidden()) box->setChecked(remember);
+                dlg->accept();
+            });
+            const bool ok = colorui::askOpenProfile(nullptr, QStringLiteral("a.png"), d);
+            QCoreApplication::processEvents();
+            return ok && !(d.color.profile && d.color.profile->hash() == p3->hash());
+        };
+        img::Document one = document(), two = document(), three = document();
+        QVERIFY(ask(one, false));
+        QCOMPARE(asked, 1);
+        QVERIFY(img::colorSettings().askMismatch); // sans la case, la question revient
+        QVERIFY(ask(two, true));
+        QCOMPARE(asked, 2);
+        QVERIFY(ask(three, true)); // convertie sans question
+        QCOMPARE(asked, 2);
+        img::colorSettings() = {};
+        colorui::loadSettings(); // et retenu d'un lancement à l'autre
+        QVERIFY(!img::colorSettings().askMismatch);
+        QCOMPARE(img::colorSettings().policyRgb, img::ColorPolicy::Convert);
+        QCOMPARE(img::colorSettings().policyGray, gray);
+    }
 };
 
 static const UiTestsIn<UiTest447ObjetsA> registered;
