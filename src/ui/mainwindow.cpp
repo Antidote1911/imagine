@@ -1538,11 +1538,11 @@ void MainWindow::createDocks()
                     return;
                 }
                 // Avec la Taille et l'Échantillon de la Pipette, comme elle (PhotoCraft #16746)
-                const int size = imagepick::sampleSize();
+                const Session::SampleBox size(imagepick::sampleSize(), shownZoom());
                 const img::SampleLayers from = tools_.eyedropperLayers;
                 // En Lab, les nombres gardés du pixel, sans passer par le RVB (PhotoCraft #19720)
                 if (const auto lab = s->pickLab(p, size, from)) picker.chooseLab(*lab);
-                else if (const auto tone = s->pickInkTone(p, size)) picker.setColor(*tone);
+                else if (const auto tone = s->pickInkTone(p, size.size)) picker.setColor(*tone);
                 else if (const auto color = s->pickColor(p, size, from)) picker.setColor(*color);
             };
             // Le clic droit ouvre le menu de la Pipette sans rien prélever ; le sélecteur reste ouvert (PhotoCraft #19715)

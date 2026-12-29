@@ -752,11 +752,11 @@ QImage Session::thumbnail(int maxSide) const
 
 namespace {
 // Une même lecture dans les couches du document pour la Pipette et le panneau Informations.
-std::optional<img::Readout> sampleArea(const img::Document& doc, QPoint p, int size, bool allLayers = true)
+std::optional<img::Readout> sampleArea(const img::Document& doc, QPoint p, Session::SampleBox size, bool allLayers = true)
 {
     if (!QRect(0, 0, doc.width(), doc.height()).contains(p)) return std::nullopt;
-    const int half = std::max(size, 1) / 2;
-    const img::Rect r = img::Rect{p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1}.intersected(doc.bounds());
+    const QRect box = size.around(p);
+    const img::Rect r = img::Rect{box.x(), box.y(), box.width(), box.height()}.intersected(doc.bounds());
     const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
     std::vector<float> px(n * static_cast<size_t>(doc.color.format.channels()));
     const auto* layer = doc.activeLayer();
@@ -766,6 +766,16 @@ std::optional<img::Readout> sampleArea(const img::Document& doc, QPoint p, int s
 }
 } // namespace
 
+QRect Session::SampleBox::around(QPoint p) const
+{
+    const int half = std::max(size, 1) / 2;
+    if (size <= 1 || !(zoom > 0) || zoom > 1 + 1e-8) return {p.x() - half, p.y() - half, 2 * half + 1, 2 * half + 1};
+    constexpr double kWidest = 4096; // en pixels de l'image : à 1 %, une grande moyenne en lirait 10 200
+    const int side = static_cast<int>(std::clamp(std::round((size + 1) / zoom), double(size + 1), kWidest));
+    const int before = (side + 1) / 2 - 1; // le pixel visé est juste avant le milieu
+    return {p.x() - before, p.y() - before, side, side};
+}
+
 std::optional<QColor> Session::sampleColor(QPoint p, int size, bool allLayers) const
 {
     const auto value = sampleArea(doc_, p, size, allLayers);
@@ -774,7 +784,7 @@ std::optional<QColor> Session::sampleColor(QPoint p, int size, bool allLayers) c
     return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]), level(value->alpha));
 }
 
-std::optional<QColor> Session::pickColor(QPoint p, int size, img::SampleLayers from) const
+std::optional<QColor> Session::pickColor(QPoint p, SampleBox size, img::SampleLayers from) const
 {
     std::optional<img::Document> shown;
     if (from != img::SampleLayers::All && !(shown = img::sampledDocument(doc_, from))) return std::nullopt;
@@ -785,7 +795,7 @@ std::optional<QColor> Session::pickColor(QPoint p, int size, img::SampleLayers f
     return QColor(level(value->rgb[0]), level(value->rgb[1]), level(value->rgb[2]));
 }
 
-std::optional<std::array<float, 3>> Session::pickLab(QPoint p, int size, img::SampleLayers from) const
+std::optional<std::array<float, 3>> Session::pickLab(QPoint p, SampleBox size, img::SampleLayers from) const
 {
     if (doc_.color.format.mode != img::ColorMode::Lab || doc_.color.format.sample == img::SampleType::F32) return std::nullopt;
     std::optional<img::Document> shown;
@@ -814,13 +824,13 @@ std::optional<QColor> Session::pickMask(QPoint p, int size) const
     return mask ? samplePlane(doc_, *mask, p, size) : std::nullopt;
 }
 
-std::optional<QColor> Session::pickChannel(QPoint p, int size, img::SampleLayers from, bool& aimed) const
+std::optional<QColor> Session::pickChannel(QPoint p, SampleBox size, img::SampleLayers from, bool& aimed) const
 {
     aimed = false;
     if (const int k = alphaTarget(); k >= 0) {
         const img::AlphaChannel& c = doc_.channels[static_cast<size_t>(k)];
         aimed = !c.spot; // un ton direct garde de l'encre, pas un ton
-        return aimed ? samplePlane(doc_, c.plane, p, size) : std::nullopt;
+        return aimed ? samplePlane(doc_, c.plane, p, size.size) : std::nullopt;
     }
     const unsigned colors = colorTarget();
     if (img::panelColors(doc_) < 2 || std::popcount(colors) != 1 || maskView() || editingFilterMask()) return std::nullopt;
@@ -851,7 +861,7 @@ std::optional<QColor> Session::pickInkTone(QPoint p, int size) const
     return QColor(paper, paper, paper);
 }
 
-std::optional<img::Readout> Session::sampleValues(QPoint p, int size) const
+std::optional<img::Readout> Session::sampleValues(QPoint p, SampleBox size) const
 {
     return sampleArea(doc_, p, size, true);
 }

@@ -459,6 +459,7 @@ private:
     QPointer<CanvasWidget> compareCanvas_;
     Tool compareTool_{};
     QList<QAction*> heldByRemove_; // grisées par les traits en attente de l'outil Retirer, à rendre ensuite
+    double shownZoom() const; // de la vue active ; 0 : pas de vue
     void greyByMode();
     static bool bitmapRefuses(const QString& id);
     void greyHiddenLayer();

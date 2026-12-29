@@ -1869,7 +1869,7 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
         sample.position = *docPos;
         if (const auto g = held->draggedGuide()) sample.guide = {g->vertical, g->position};
         if (!noColor) {
-            sample.color = s->sampleValues(px, tools_.eyedropperSize);
+            sample.color = s->sampleValues(px, {tools_.eyedropperSize, held->shownZoom()});
             sample.mask = s->quickMaskValue(px);
             // Mode Masque d'un document RVB 32 bits : la cellule CMJN lit le masque en noir seul (PhotoCraft #28223)
             if (const auto ink = sample.color ? s->quickMaskInk(px) : std::nullopt) {

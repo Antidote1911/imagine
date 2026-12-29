@@ -299,6 +299,35 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // À 100 % et en dessous, la moyenne de la Pipette couvre (N + 1) × (N + 1) pixels de l'écran (PhotoCraft #11751)
+    void eyedropperAverageFollowsZoom441()
+    {
+        const auto box = [](int size, double zoom) { return Session::SampleBox(size, zoom).around({50, 50}); };
+        QCOMPARE(box(3, 2), QRect(49, 49, 3, 3));
+        QCOMPARE(box(3, 0), QRect(49, 49, 3, 3));
+        QCOMPARE(box(1, .5), QRect(50, 50, 1, 1));
+        QCOMPARE(box(3, 1), QRect(49, 49, 4, 4));
+        QCOMPARE(box(3, .5), QRect(47, 47, 8, 8));
+        QCOMPARE(box(101, .01).width(), 4096);
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 200, 150}, {255, 255, 255, 255});
+        s->doc().layer(0).pixels.fillRect({52, 40, 100, 100}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Bord"));
+        w.tools().eyedropperSize = 3;
+        w.setTool(Tool::Eyedropper);
+        const auto pick = [&](double zoom) {
+            c->zoomToShown(zoom, QRectF(c->rect()).center());
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({50.25, 60.25}).toPoint());
+            return w.tools().foreground;
+        };
+        QCOMPARE(pick(2), QColor(255, 255, 255)); // de 49 à 51 : tout blanc
+        QCOMPARE(pick(1), QColor(191, 191, 191)); // de 49 à 52 : une colonne noire sur quatre
+        s->setUnsaved(false);
+    }
+
     // Opacité ou Fond : les valeurs tapées de suite sur un même calque ne font qu'un état (PhotoCraft #20305)
     void typedOpacityJoins441()
     {
