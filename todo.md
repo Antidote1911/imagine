@@ -365,6 +365,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Comparer avec l'original : Zoom, Main et Fermer la comparaison remplacent la barre d'options, série 369 (`compareWithOriginal`).
 - [x] Comparer avec l'original : les styles et les textes de l'original sont refaits à la nouvelle taille (#28255).
 - [ ] Comparer avec l'original : un état relu d'un historique enregistré n'a pas de comparaison.
+- Contrôle avant publication de la 0.47.0 : 1821 essais ui et 542 essais du cœur ; 2504 essais (interface et cœur) sous AddressSanitizer et UBSan : un
+  seul défaut, dans deux essais qui relisaient un PSD libéré, corrigé ; cinq délais dépassés, réussis une fois rejoués. ThreadSanitizer : 535 des
+  542 essais du cœur sans conflit ; les sept autres touchent à ce que l'outil ne suit pas (PDFium, `longjmp` de libjpeg, `mremap`, mémoire mesurée).
 
 ### Version 0.46.0
 
