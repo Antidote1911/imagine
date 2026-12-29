@@ -33227,12 +33227,48 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>TextStylesPanel</name>
     <message>
-        <source>Aperçu</source>
-        <translation>Preview</translation>
+        <source>Ligatures standard</source>
+        <translation>Standard Ligatures</translation>
     </message>
     <message>
-        <source>Il n&apos;y a pas encore de réglages OpenType ici.</source>
-        <translation>There are no OpenType settings here yet.</translation>
+        <source>Variantes contextuelles</source>
+        <translation>Contextual Alternates</translation>
+    </message>
+    <message>
+        <source>Ligatures conditionnelles</source>
+        <translation>Discretionary Ligatures</translation>
+    </message>
+    <message>
+        <source>Lettres ornées</source>
+        <translation>Swash</translation>
+    </message>
+    <message>
+        <source>Style ancien</source>
+        <translation>Oldstyle</translation>
+    </message>
+    <message>
+        <source>Variantes stylistiques</source>
+        <translation>Stylistic Alternates</translation>
+    </message>
+    <message>
+        <source>Variantes de titrage</source>
+        <translation>Titling Alternates</translation>
+    </message>
+    <message>
+        <source>Ornements</source>
+        <translation>Ornaments</translation>
+    </message>
+    <message>
+        <source>Ordinaux</source>
+        <translation>Ordinals</translation>
+    </message>
+    <message>
+        <source>Fractions</source>
+        <translation>Fractions</translation>
+    </message>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
     </message>
     <message>
         <source>Fonctions OpenType</source>

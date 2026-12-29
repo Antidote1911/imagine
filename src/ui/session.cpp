@@ -4419,6 +4419,20 @@ void Session::selectionBrush(img::Mask result)
     makeSelection(std::move(result), tr("Pinceau de sélection"));
 }
 
+QRect Session::outlineRoom() const
+{
+    const int mx = std::clamp(doc_.width(), 1024, 8192), my = std::clamp(doc_.height(), 1024, 8192);
+    return docRect().adjusted(-mx, -my, mx, my);
+}
+
+void Session::combineText(const img::TextContent& t, img::Mask::Op op, const QString& label)
+{
+    img::Mask wide;
+    QPoint origin;
+    const img::Mask shape = textMask(t, doc_.width(), doc_.height(), &wide, &origin, outlineRoom());
+    combineSelection(shape, op, label, wide, origin);
+}
+
 void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label, const img::Mask& wide, QPoint origin)
 {
     img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
@@ -12485,7 +12499,7 @@ void Session::paintGlyphs(img::TextContent t, const QString& label)
         ++images;
     }
     if (images != 1 || !doc_.shown(image) || doc_.layer(image).pixelsLocked()) {
-        makeSelection(textMask(t, doc_.width(), doc_.height()), label);
+        combineText(t, img::Mask::Op::Replace, label);
         emit refused(tr("Le texte a seulement été sélectionné. Pour le peindre, il faut un seul calque d’image, visible et déverrouillé."));
         return;
     }

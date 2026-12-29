@@ -634,8 +634,7 @@ QWidget* TextStylesPanel::buildDialog(const std::vector<QGridLayout*>& pages)
         bold.setBold(true);
         title->setFont(bold);
         column->addWidget(title);
-        if (i < static_cast<int>(pages.size())) column->addLayout(pages[static_cast<size_t>(i)]);
-        else column->addWidget(new QLabel(tr("Il n'y a pas encore de réglages OpenType ici.")));
+        column->addLayout(pages[static_cast<size_t>(i)]);
         column->addStretch(1);
         auto* scroll = new QScrollArea;
         scroll->setWidgetResizable(true);
@@ -674,9 +673,9 @@ void TextStylesPanel::buildOptions()
     QScrollArea* scroll = nullptr;
     QWidget* page = nullptr;
     QGridLayout* grid = nullptr;
-    std::vector<QGridLayout*> pages; // d'un style de caractère : base et avancés
+    std::vector<QGridLayout*> pages; // d'un style de caractère : base, avancés et OpenType
     if (!paragraph_) {
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             pages.push_back(new QGridLayout);
             pages.back()->setColumnStretch(2, 1);
         }
@@ -748,7 +747,7 @@ void TextStylesPanel::buildOptions()
         });
     };
     const auto character = [&](const QString& label, const char* key, QWidget* field, C part, std::function<void()> fill) {
-        const auto has = [part](const img::TextStyle& s) { return (s.chars.fields & part.fields & ~uint32_t{C::FontStyle}) || (s.chars.styles & part.styles); };
+        const auto has = [part](const img::TextStyle& s) { return (s.chars.fields & part.fields & ~uint32_t{C::FontStyle}) || (s.chars.styles & part.styles) || (s.chars.openType & part.openType); };
         line(label, key, field, has, [part, chars](img::TextStyle& s, bool on) {
             if (!on) return s.chars.remove(part);
             C more = part;
@@ -881,6 +880,29 @@ void TextStylesPanel::buildOptions()
             });
         });
         character(label, key, on, {.styles = which}, [=] { on->setChecked(chars().has(which)); });
+    }
+
+    if (!paragraph_) {
+        grid = pages[2];
+        const std::tuple<QString, const char*, img::CharStyle::OpenType> features[] = {
+            {tr("Ligatures standard"), "Liga", img::CharStyle::Liga},         {tr("Variantes contextuelles"), "Calt", img::CharStyle::Calt},
+            {tr("Ligatures conditionnelles"), "Dlig", img::CharStyle::Dlig},  {tr("Lettres ornées"), "Swsh", img::CharStyle::Swsh},
+            {tr("Style ancien"), "Onum", img::CharStyle::Onum},               {tr("Variantes stylistiques"), "Salt", img::CharStyle::Salt},
+            {tr("Variantes de titrage"), "Titl", img::CharStyle::Titl},       {tr("Ornements"), "Ornm", img::CharStyle::Ornm},
+            {tr("Ordinaux"), "Ordn", img::CharStyle::Ordn},                   {tr("Fractions"), "Frac", img::CharStyle::Frac}};
+        for (const auto& [label, key, bit] : features) {
+            auto* on = new QCheckBox;
+            const img::CharStyle::OpenType which = bit;
+            connect(on, &QCheckBox::clicked, this, [this, which](bool checked) {
+                changeOptions([&](img::TextStyle& s) {
+                    C p;
+                    p.openType = which;
+                    p.value.openType = checked ? which : 0;
+                    s.chars.add(p);
+                });
+            });
+            character(label, key, on, {.openType = which}, [=] { on->setChecked(chars().hasFeature(which)); });
+        }
     }
 
     if (paragraph_) {

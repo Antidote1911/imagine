@@ -190,5 +190,6 @@ struct TypeGuides {
 std::optional<TypeGuides> typeGuides(const img::TextContent& t);
 // Les mesures d'un texte de point pour Copier CSS, dans son espace ; rien sans encre
 std::optional<img::CssInk> textCssInk(const img::TextContent& t);
-// Masque du texte (outils Masque de texte), à la taille du document
-img::Mask textMask(const img::TextContent& t, int width, int height);
+// Masque du texte (outils Masque de texte), à la taille du document. outside, room donnés : si des lettres dépassent de
+// l'image, le masque entier borné à room, son coin à origin dans le document ; sinon vide (PhotoCraft #12074)
+img::Mask textMask(const img::TextContent& t, int width, int height, img::Mask* outside = nullptr, QPoint* origin = nullptr, QRect room = {});

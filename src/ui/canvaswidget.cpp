@@ -8170,8 +8170,7 @@ void CanvasWidget::finishLasso()
     img::Mask wide;
     QPoint origin;
     if (reaches && tools_->selectionSettings().feather <= 0 && !QRectF(session_->docRect()).contains(frame)) {
-        const int mx = std::clamp(doc.width(), 1024, 8192), my = std::clamp(doc.height(), 1024, 8192);
-        const QRect area = frame.toAlignedRect().intersected(session_->docRect().adjusted(-mx, -my, mx, my));
+        const QRect area = frame.toAlignedRect().intersected(session_->outlineRoom());
         for (img::PointF& p : pts) p = {p.x - static_cast<float>(area.x()), p.y - static_cast<float>(area.y())};
         wide = img::Mask::polygon(area.width(), area.height(), pts, tools_->selectionSettings().antialias, img::Mask::Rule::Lasso);
         origin = area.topLeft();
