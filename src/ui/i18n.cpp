@@ -122,6 +122,14 @@ QString language() { return current; }
 
 bool english() { return current != QLatin1String("fr"); }
 
+QString withAccessKey(const QString& label, char french, char english)
+{
+    QString shown = QString(label).replace(QLatin1Char('&'), QLatin1String("&&"));
+    const char letter = current == QLatin1String("fr") ? french : current == QLatin1String("en") ? english : '\0';
+    if (const qsizetype at = letter ? shown.indexOf(QLatin1Char(letter), 0, Qt::CaseInsensitive) : -1; at >= 0) shown.insert(at, QLatin1Char('&'));
+    return shown;
+}
+
 void setLanguage(const QString& code) { current = offered(code) ? code : QStringLiteral("fr"); }
 
 const std::vector<Language>& languages()

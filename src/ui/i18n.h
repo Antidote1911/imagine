@@ -25,6 +25,9 @@ const std::vector<Language>& languages();
 QString fromTag(const QString& tag);
 QLocale locale(const QString& code); // nombres et dates, toujours en chiffres latins
 
+// Le libellé avec sa lettre d'accès (Alt), celle du français ou de l'anglais ; 0 : aucune. Une autre langue n'en reçoit pas.
+QString withAccessKey(const QString& label, char french, char english);
+
 // Langue proposée au premier lancement : la première langue du système qu'Imagine propose, sinon l'anglais.
 QString systemLanguage();
 

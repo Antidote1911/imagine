@@ -21,6 +21,7 @@
 #include "gradientpicker.h"
 #include "histogrampanel.h"
 #include "homescreen.h"
+#include "i18n.h"
 #include "icons.h"
 #include "kys.h"
 #include "layerspanel.h"
@@ -176,6 +177,24 @@ bool actionRecordable(const QString& id)
                               "select.transformSelection", "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
+}
+
+// Calque › Nouveau calque de réglage : les lettres d'accès mesurées par PhotoCraft (#28268), et une lettre par ligne en français. En
+// anglais, Light et Levels partagent L, qui passe de l'une à l'autre, et Color Lookup n'en a pas. Une autre langue n'en reçoit pas.
+QString adjustmentLabel(const QString& id, const QString& label)
+{
+    static constexpr struct {
+        std::string_view id;
+        char french, english;
+    } keys[] = {{"light", 'L', 'L'}, {"brightnessContrast", 'U', 'N'}, {"vibrance", 'V', 'R'}, {"clarityDehaze", 'C', 'C'}, {"grain", 'G', 'G'},
+                {"levels", 'N', 'L'}, {"curves", 'O', 'V'}, {"exposure", 'E', 'E'}, {"hueSaturation", 'T', 'H'}, {"colorBalance", 'B', 'B'},
+                {"blackWhite", 'R', 'K'}, {"photoFilter", 'F', 'F'}, {"channelMixer", 'M', 'X'}, {"colorLookup", 'P', 0}, {"selectiveColor", 'S', 'S'},
+                {"invert", 'A', 'I'}, {"posterize", 'H', 'P'}, {"threshold", 'I', 'T'}, {"gradientMap", 'D', 'M'}};
+    const QLatin1String prefix("layer.newAdjustmentLayer.");
+    if (!id.startsWith(prefix)) return label;
+    const std::string name = id.mid(prefix.size()).toStdString();
+    const auto key = std::ranges::find(keys, std::string_view(name), [](const auto& k) { return k.id; });
+    return key == std::end(keys) ? label : i18n::withAccessKey(label, key->french, key->english);
 }
 
 // Libellé d'une commande dans le panneau Actions : son texte de menu, sans « & » ni points de suspension
@@ -709,7 +728,7 @@ void MainWindow::createMenus()
             setCommandKeys(id, keys, alternates);
             continue;
         }
-        QAction* a = menu ? menu->addAction(label) : new QAction(label, this);
+        QAction* a = menu ? menu->addAction(adjustmentLabel(id, label)) : new QAction(label, this);
         if (id.startsWith(QLatin1String("layer.distribute."))) {
             // Les mêmes icônes que dans la barre du Déplacement (PhotoCraft #30490).
             static const QHash<QString, QString> iconsByEdge{
@@ -1764,7 +1783,7 @@ void MainWindow::setCommandKeys(const QString& id, const QString& keys, const QS
     }
     const QString label = labels_.value(id, a->text().section(QLatin1Char('\t'), 0, 0));
     if (done_.contains(id)) {
-        a->setText(label);
+        a->setText(adjustmentLabel(id, label));
         a->setShortcuts(shortcuts);
     } else {
         // Commande pas encore faite : son raccourci est montré mais pas actif, la touche reste libre.

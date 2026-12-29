@@ -35,6 +35,7 @@
 #include "guidedialogs.h"
 #include "homescreen.h"
 #include "imagedialogs.h"
+#include "i18n.h"
 #include "imageio.h"
 #include "imageprocessor.h"
 #include "layercompspanel.h"
@@ -2454,9 +2455,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  auto* list = new QComboBox;
                  list->setObjectName(QStringLiteral("workspaceList"));
                  for (const auto& [title, name] : spaces) list->addItem(title, name);
-                 form->addRow(tr("Espace de travail :"), list);
+                 form->addRow(i18n::withAccessKey(tr("Espace de travail :"), 'E', 'W'), list); // PhotoCraft #30180
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-                 buttons->button(QDialogButtonBox::Ok)->setText(tr("Supprimer"));
+                 buttons->button(QDialogButtonBox::Ok)->setText(i18n::withAccessKey(tr("Supprimer"), 'S', 'D'));
                  form->addRow(buttons);
                  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
                  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
