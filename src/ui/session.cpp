@@ -1350,6 +1350,8 @@ img::ToolColor Session::eraserColor(const img::ToolColor& c) const
         const auto level = static_cast<uint8_t>(std::lround(*gray * 255));
         return img::Rgba8{level, level, level, plain.a};
     }
+    // Une seule couche d'une image RVB 8 bits : le gris que la couleur donne sur un masque (PhotoCraft #17705)
+    if (singleComponent() >= 0 && doc_.color.format.mode == img::ColorMode::Rgb && doc_.color.format.sample == img::SampleType::U8) return img::maskGray(plain);
     const std::optional<img::Rgba8> gray = img::eraserSwatch(doc_.color, plain);
     return gray ? img::ToolColor(*gray) : docColor(c);
 }

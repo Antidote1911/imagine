@@ -5732,7 +5732,9 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
     // Pixels transparents verrouillés : l'alpha ne change pas, et la gomme peint l'arrière-plan
     // Le Crayon, seul, peint aussi les pixels transparents du calque d'index que laisse la palette Exacte : son verrou reste
     // (PhotoCraft #28573)
-    const bool keepAlpha = !mask && layer.transparencyLocked() && !(pencil && img::isIndexLayer(session_->doc(), session_->doc().active()));
+    // Des couches de couleur ciblées, mais pas toutes : la gomme y peint aussi l'arrière-plan, la transparence reste (PhotoCraft #20010)
+    const bool someColors = erases && !mask && !history && !session_->allColorsTargeted();
+    const bool keepAlpha = !mask && (layer.transparencyLocked() || someColors) && !(pencil && img::isIndexLayer(session_->doc(), session_->doc().active()));
     const img::ToolColor paint = keepAlpha && erases ? session_->eraserColor(toToolColor(tools_->background))
                                  : rawColors               ? toToolColor(toBackground ? tools_->background : tools_->foreground)
                                                            : color;
