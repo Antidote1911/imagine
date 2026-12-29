@@ -23492,6 +23492,7 @@ struct Part {
     std::string name, view;
     int w = 4, h = 4;
     std::vector<std::pair<std::string, float>> channels; // triées par nom, comme OpenEXR les écrit
+    std::vector<float> primaries = {}; // rouge, vert, bleu et blanc ; vide : non déclarées
 };
 void put32(std::vector<uint8_t>& v, uint32_t x)
 {
@@ -23530,6 +23531,15 @@ std::vector<uint8_t> file(std::vector<Part> parts)
         attr(v, "dataWindow", "box2i", box);
         attr(v, "displayWindow", "box2i", box);
         attr(v, "lineOrder", "lineOrder", {0});
+        if (!p.primaries.empty()) {
+            std::vector<uint8_t> xy;
+            for (const float x : p.primaries) {
+                uint32_t u;
+                std::memcpy(&u, &x, 4);
+                put32(xy, u);
+            }
+            attr(v, "chromaticities", "chromaticities", xy);
+        }
         if (!p.name.empty()) attr(v, "name", "string", std::vector<uint8_t>(p.name.begin(), p.name.end()));
         if (!p.view.empty()) attr(v, "view", "string", std::vector<uint8_t>(p.view.begin(), p.view.end()));
         if (multi) {
@@ -23720,6 +23730,32 @@ static void testExrParts()
     CHECK(layers.size() == 1 && layers[0].name == "beauty (precomp)" && !warnings.empty());
     px = reinterpret_cast<const float*>(layers[0].image.at(0));
     CHECK(near(px[3], .5f, 1e-6f) && near(px[0], .5f / .5f, 1e-5f)); // somme .5, alpha la plus grande couverture
+
+    // Des parties aux primaires différentes : la première qui en déclare donne l'espace, l'autre y est convertie ; une partie muette
+    // garde ses nombres. Une couleur au-delà du petit espace y devient négative, sans être coupée
+    {
+        const std::vector<float> p3 = {.68f, .32f, .265f, .69f, .15f, .06f, .3127f, .329f}, rec709 = {.64f, .33f, .3f, .6f, .15f, .06f, .3127f, .329f};
+        const std::vector<std::pair<std::string, float>> red = {{"R", 2.f}, {"G", 0.f}, {"B", 0.f}, {"A", .5f}};
+        const auto mixed = exrfix::file({Part{"muette", "", 2, 2, red}, Part{"a", "", 2, 2, red, rec709}, Part{"b", "", 2, 2, red, p3}});
+        sel = {};
+        sel.parts = {"muette", "a", "b"};
+        CHECK(img::importExrParts(mixed, sel, layers, warnings, error) && layers.size() == 3);
+        const auto linear = img::IccProfile::builtin("linear-srgb"), wide = img::withCurve(img::IccProfile::builtin("display-p3"), true, "x");
+        CHECK(!layers[0].image.ownPrimaries && layers[1].image.icc == linear->bytes() && layers[2].image.icc == linear->bytes());
+        for (const size_t i : {0, 1}) {
+            px = reinterpret_cast<const float*>(layers[i].image.at(3));
+            CHECK(px[0] == 2.f && px[1] == 0.f && px[3] == .5f);
+        }
+        px = reinterpret_cast<const float*>(layers[2].image.at(3));
+        float want[3];
+        const float from[3] = {2.f, 0.f, 0.f};
+        img::ColorTransform::make(wide, linear, img::RenderingIntent::RelativeColorimetric, false)->exact(from, want);
+        for (int c = 0; c < 3; ++c) CHECK(near(px[c], want[c], 5e-3f));
+        CHECK(px[0] > 2.2f && px[1] < -.05f && px[3] == .5f);
+        // Des primaires impossibles ne donnent aucun profil
+        CHECK(!img::linearRgb({.3f, .3f, .3f, .3f, .3f, .3f, .3127f, .329f}) && !img::linearRgb({.64f, .33f, .3f, .6f, .15f, .06f, .9f, .9f}));
+        CHECK(!img::linearRgb({std::nanf(""), .33f, .3f, .6f, .15f, .06f, .3127f, .329f}));
+    }
 
     // Vues stéréo : le filtre écarte l'autre vue
     const auto stereo = exrfix::file({Part{"gauche", "left", 2, 2, {{"R", 1.f}, {"G", 0.f}, {"B", 0.f}}}, Part{"droite", "right", 2, 2, {{"R", 0.f}, {"G", 1.f}, {"B", 0.f}}}});
