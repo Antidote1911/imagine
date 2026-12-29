@@ -3,8 +3,10 @@
 #include "core/numexpr.h"
 #include "unitspin.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QKeyEvent>
 #include <QRegularExpression>
 #include <QSpinBox>
@@ -31,9 +33,25 @@ bool looksLikeSum(QStringView text, const QLocale& locale)
     return found;
 }
 
+// Un nombre seul, même hors de la plage ou trop précis pour le champ : il peut encore devenir un calcul. Le signe moins
+// vaut dans un champ qui a des valeurs négatives ; le signe décimal est celui de la région, l'autre se perd (#28391)
+bool looksLikeNumber(QStringView text, const QLocale& locale, bool negative = true)
+{
+    text = text.trimmed();
+    if (negative && (text.startsWith(QLatin1Char('-')) || text.startsWith(kMinus))) text = text.sliced(1).trimmed();
+    int points = 0, digits = 0;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar c = text[i];
+        if (c >= QLatin1Char('0') && c <= QLatin1Char('9')) ++digits;
+        else if (locale.decimalPoint() == c) ++points;
+        else return false;
+    }
+    return digits && points <= 1;
+}
+
 std::optional<double> valueOf(QString text, const QLocale& locale)
 {
-    if (!looksLikeSum(text, locale)) return std::nullopt;
+    if (!looksLikeSum(text, locale) && !looksLikeNumber(text, locale)) return std::nullopt;
     text.replace(kMinus, QLatin1Char('-')).replace(kTimes, QLatin1Char('*')).replace(kOver, QLatin1Char('/')).replace(QLatin1Char(','), QLatin1Char('.'));
     text.remove(QRegularExpression(QStringLiteral("\\s"))); // « 1 234 »
     return img::evaluateArithmetic(text.toStdString());
@@ -49,14 +67,20 @@ QString withoutUnit(const QAbstractSpinBox* field, QString text)
     return text;
 }
 
-// Les règles du champ, puis un calcul : ses signes et ses parenthèses se tapent
+// Les règles du champ, puis un calcul : ses signes et ses parenthèses se tapent, comme un premier nombre au-delà de la limite
+// (« 1920/2 » dans un champ limité à 1000), que la validation ramène dans la plage
 class SumValidator final : public QValidator {
 public:
     SumValidator(QAbstractSpinBox* field, const QValidator* own) : QValidator(field), field_(field), own_(own) {}
     State validate(QString& text, int& pos) const override
     {
         const State state = own_ ? own_->validate(text, pos) : Acceptable;
-        return state == Invalid && looksLikeSum(withoutUnit(field_, text), field_->locale()) ? Intermediate : state;
+        if (state != Invalid) return state;
+        const QString typed = withoutUnit(field_, text);
+        const auto* whole = qobject_cast<const QSpinBox*>(field_);
+        const auto* real = qobject_cast<const QDoubleSpinBox*>(field_);
+        const bool below = whole ? whole->minimum() < 0 : real && real->minimum() < 0;
+        return looksLikeSum(typed, field_->locale()) || looksLikeNumber(typed, field_->locale(), below) ? Intermediate : Invalid;
     }
     void fixup(QString& text) const override
     {
@@ -111,13 +135,16 @@ bool FieldCalc::settle(QWidget* widget)
     if (!edit) return false;
     QString text = edit->text();
     int pos = 0;
-    if (field->validate(text, pos) == QValidator::Acceptable) return false;
+    const auto state = field->validate(text, pos);
+    if (state == QValidator::Acceptable) return false;
     if (auto* lengths = dynamic_cast<UnitSpin*>(field)) // « 2 in + 10 » : les longueurs aussi
         if (const auto px = lengths->calculated(edit->text())) {
             lengths->setValue(*px);
             return true;
         }
-    const auto v = valueOf(withoutUnit(field, edit->text()), field->locale());
+    const QString typedText = withoutUnit(field, edit->text());
+    if (state != QValidator::Invalid && looksLikeNumber(typedText, field->locale())) return false; // un nombre seul que le champ juge lui-même
+    const auto v = valueOf(typedText, field->locale());
     if (!v) return false;
     auto* whole = qobject_cast<QSpinBox*>(field);
     auto* real = qobject_cast<QDoubleSpinBox*>(field);
@@ -142,6 +169,16 @@ bool FieldCalc::settle(QWidget* widget)
 bool FieldCalc::eventFilter(QObject* object, QEvent* event)
 {
     const auto type = event->type();
+    // La lettre d'accès ou le clic d'un bouton qui ne prend pas le clavier : la valeur du champ est lue sans qu'il l'ait perdu
+    if (type == QEvent::Shortcut || type == QEvent::MouseButtonPress) {
+        auto* button = qobject_cast<QAbstractButton*>(object);
+        auto* box = button ? qobject_cast<QDialogButtonBox*>(button->parentWidget()) : nullptr;
+        const bool cancels = box && box->buttonRole(button) == QDialogButtonBox::RejectRole;
+        if (button && !cancels && !(type == QEvent::MouseButtonPress && (button->focusPolicy() & Qt::ClickFocus)))
+            if (QWidget* focus = QApplication::focusWidget(); focus && focus->window() == button->window()) settle(focus);
+    }
+    // Les flèches du champ et la molette partent du résultat
+    if ((type == QEvent::MouseButtonPress || type == QEvent::Wheel) && qobject_cast<QAbstractSpinBox*>(object)) settle(static_cast<QWidget*>(object));
     if (type != QEvent::FocusIn && type != QEvent::FocusOut && type != QEvent::KeyPress) return false;
     auto* spin = qobject_cast<QAbstractSpinBox*>(object);
     auto* combo = spin ? nullptr : qobject_cast<QComboBox*>(object);
