@@ -9798,6 +9798,139 @@ static void testMergedTilesMatchTheView()
         paper[i + 3] = 255;
     }
     CHECK(seen(flat) == paper);
+
+    // Tout ce qui passe par des caches partagés entre les fils : effets, masques, réglages, objet dynamique, texte. Chaque calcul
+    // part d'un document neuf, dont rien n'est en cache ; le calcul réparti passe en premier
+    const auto rich = [](SampleType depth, bool spatial) {
+        Document doc(900, 600);
+        const auto add = [&doc](const char* name) -> Layer& { return doc.layer(doc.addLayer(name)); };
+        const auto styled = [](Layer& l, std::initializer_list<FxKind> kinds) {
+            LayerStyle style;
+            for (const FxKind kind : kinds) {
+                Effect e = defaultEffect(kind);
+                e.enabled = true;
+                e.size = 9;
+                style.items.push_back(e);
+            }
+            l.style = std::make_shared<const LayerStyle>(style);
+        };
+        const auto adjusted = [](Layer& l, Adjustment a) { l.adjustment = std::make_shared<const Adjustment>(std::move(a)); };
+        Layer& below = add("dessous");
+        for (int i = 0; i < 36; ++i) below.pixels.fillRect({i * 22, i * 13, 170, 110}, {uint8_t(i * 5), uint8_t(130 - i * 3), uint8_t(i * 2), uint8_t(180 + i * 2)});
+        Layer& shadow = add("ombre et masque");
+        shadow.pixels.fillRect({120, 90, 500, 330}, {200, 60, 20, 255}); // opaque : le contour intérieur couvre un calque translucide entier
+        LayerMask& painted = shadow.mask.emplace(255);
+        painted.pixels.fillRect({200, 150, 130, 220}, {90, 90, 90, 255});
+        painted.feather = 6;
+        styled(shadow, {FxKind::DropShadow, FxKind::Stroke});
+        Layer& clipped = add("écrêté");
+        clipped.pixels.fillRect({60, 200, 400, 90}, {20, 160, 60, 210});
+        clipped.clipped = true;
+        clipped.blend = BlendMode::Multiply;
+        Layer& hue = add("teinte");
+        adjusted(hue, {.kind = Adjustment::Kind::HueSaturation, .hue = 40});
+        hue.mask.emplace(0).pixels.fillRect({240, 0, 300, 600}, {200, 200, 200, 255});
+
+        const int group = doc.addGroup("groupe");
+        doc.layer(group).blend = BlendMode::Normal;
+        doc.layer(group).opacity = 220;
+        doc.layer(group).mask.emplace(255).pixels.fillRect({500, 250, 60, 200}, {40, 40, 40, 255});
+        doc.setActive(group);
+        Layer& glow = add("lueur et masque vectoriel");
+        glow.pixels.fillRect({380, 180, 420, 300}, {30, 60, 190, 240});
+        glow.vmask.emplace(VectorMask{ellipseShape(400, 200, 330, 240)}).feather = 3;
+        styled(glow, {FxKind::OuterGlow, FxKind::InnerShadow, FxKind::Satin});
+        Layer& follows = add("masque dynamique");
+        follows.pixels.fillRect({0, 240, 900, 40}, {120, 120, 10, 200});
+        DynamicMask light;
+        light.source = DynamicMask::Source::Below;
+        setDynamicMask(follows.mask.emplace(0), light);
+        CHECK(doc.parentOf(doc.active()) >= 0);
+        doc.setActive(doc.parentOf(doc.active()));
+
+        Layer& object = add("objet dynamique");
+        object.pixels.fillRect({200, 330, 300, 200}, {210, 200, 40, 250});
+        CHECK(convertToSmartObject(doc));
+        Layer& smart = doc.layer(doc.active());
+        SmartFilter filter;
+        filter.command = "essai";
+        filter.opacity = 170;
+        filter.fn = [](Plane& p, const FilterArea&, const Mask&) {
+            const Rect changed{230, 350, 150, 190};
+            p.pixels.fillRect(changed.translated(-p.x, -p.y), {10, 90, 160, 200});
+            return changed;
+        };
+        CHECK(editSmartFilters(smart, doc.bounds(), [&](SmartObject& sm) {
+            sm.filters.push_back(filter);
+            sm.filterMask.emplace(255).pixels.fillRect({250, 330, 30, 210}, {0, 0, 0, 255});
+        }));
+        styled(smart, {FxKind::BevelEmboss, FxKind::GradientOverlay, FxKind::InnerGlow});
+        smart.fillOpacity = 200;
+        Layer& text = add("texte");
+        for (int i = 0; i < 12; ++i) text.pixels.fillRect({40 + i * 70, 500 - i * 30, 40, 60}, {uint8_t(i * 9), 0, 90, 150});
+        TextContent words;
+        words.text = "essai";
+        text.text = std::make_shared<const TextContent>(words);
+        styled(text, {FxKind::ColorOverlay, FxKind::DropShadow});
+        FillContent ramp;
+        ramp.kind = FillContent::Kind::Gradient;
+        ramp.stops = {{0.f, {0, .2f, 1}}, {1.f, {1, .6f, .1f}}};
+        Layer& fill = add("remplissage");
+        fill.fill = std::make_shared<const FillContent>(ramp);
+        fill.blend = BlendMode::Overlay;
+        fill.opacity = 90;
+        if (spatial) adjusted(add("clarté"), {.kind = Adjustment::Kind::ClarityDehaze, .clarity = 30});
+        if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
+        refreshDynamicMasks(doc);
+        return doc;
+    };
+    const auto values = [](const TileBuffer& b, const Document& doc) {
+        std::vector<float> v(size_t(doc.width()) * size_t(doc.height()) * 4);
+        readNative(b, doc.color, doc.bounds(), v.data());
+        return v;
+    };
+    for (const SampleType depth : {SampleType::U8, SampleType::U16})
+        for (const bool spatial : {false, true}) {
+            Document whole = rich(depth, spatial), joined = rich(depth, spatial), stamped = rich(depth, spatial), opaque = rich(depth, spatial);
+            const int count = stamped.layerCount();
+            whole.flatten("fond", true);
+            CHECK(joined.mergeVisible() && joined.layerCount() == 1);
+            CHECK(stamped.stampVisible("tampon") && stamped.layerCount() == count + 1);
+            opaque.flatten("fond");
+            const SerialScope alone;
+            const Document fresh = rich(depth, spatial);
+            const auto byTiles = [&](bool paper) {
+                TileBuffer out;
+                for (int y = 0; y < fresh.height(); y += kTile)
+                    for (int x = 0; x < fresh.width(); x += kTile) {
+                        const Rect r = Rect{x, y, kTile, kTile}.intersected(fresh.bounds());
+                        if (depth == SampleType::U8) {
+                            std::vector<uint8_t> px(size_t(r.w) * size_t(r.h) * 4);
+                            fresh.composite(r, px.data(), r.w * 4);
+                            for (size_t i = 0; paper && i < px.size(); i += 4) {
+                                for (size_t k = 0; k < 3; ++k) px[i + k] = uint8_t(std::min(255, px[i + k] + 255 - px[i + 3]));
+                                px[i + 3] = 255;
+                            }
+                            out.writeRect(r, px.data(), r.w * 4);
+                        } else {
+                            const TileBuffer part = fresh.nativePixels(r, paper);
+                            if (const Tile* t = part.tile(x / kTile, y / kTile)) out.setTile(x / kTile, y / kTile, std::make_shared<Tile>(*t));
+                        }
+                    }
+                return values(out, fresh);
+            };
+            const std::vector<float> clear = byTiles(false);
+            CHECK(values(whole.layer(0).pixels, whole) == clear);
+            CHECK(values(joined.layer(0).pixels, joined) == clear);
+            CHECK(values(stamped.activeLayer()->pixels, stamped) == clear);
+            CHECK(values(opaque.layer(0).pixels, opaque) == byTiles(true));
+            // Chaque sorte de calque compte dans l'image : sans lui, elle change
+            for (int i = 0; i < fresh.layerCount() && !spatial && depth == SampleType::U8; ++i) {
+                Document without = fresh;
+                without.layer(i).visible = false;
+                CHECK(without.stampVisible("sans") && values(without.activeLayer()->pixels, without) != clear);
+            }
+        }
 }
 
 static void testMovedLayers()
