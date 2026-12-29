@@ -328,6 +328,40 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // En Bitmap, la Gomme peint l'arrière-plan en noir ou en blanc, sans gris au bord, dès 50 % d'opacité (PhotoCraft #17702, #17703)
+    void bitmapEraser441()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 80, 60);
+        QVERIFY(c);
+        Session* s = c->session();
+        QVERIFY(img::convertMode(s->doc(), img::ColorMode::Grayscale, false, "Fond"));
+        img::convertToBitmap(s->doc(), img::BitmapScreen{}, "Fond");
+        s->commit(QStringLiteral("Mode"));
+        w.setTool(Tool::Eraser);
+        w.tools().background = QColor(148, 148, 148); // du noir, au seuil de 50 %
+        img::BrushSettings& tip = w.tools().activeBrush();
+        const img::BrushSettings kept = tip;
+        const auto restore = qScopeGuard([&] { w.tools().activeBrush() = kept; });
+        tip.size = 21;
+        tip.hardness = 0;
+        tip.flow = .6f;
+        const auto tones = [&](float opacity) {
+            w.tools().activeBrush().opacity = opacity;
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({40.5, 30.5}).toPoint());
+            std::set<int> seen;
+            const QImage image = s->render();
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) seen.insert(qGray(image.pixel(x, y)));
+            return seen;
+        };
+        QCOMPARE(tones(.4f), std::set<int>{255});
+        QCOMPARE(tones(.5f), (std::set<int>{0, 255}));
+        w.tools().background = QColor(149, 149, 149); // du blanc
+        QCOMPARE(tones(.5f), std::set<int>{255});
+        s->setUnsaved(false);
+    }
+
     // Opacité ou Fond : les valeurs tapées de suite sur un même calque ne font qu'un état (PhotoCraft #20305)
     void typedOpacityJoins441()
     {

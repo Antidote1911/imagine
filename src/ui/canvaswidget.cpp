@@ -5763,6 +5763,12 @@ PaintPlan CanvasWidget::strokePlan(const img::Layer& layer, const img::Plane& de
         brush.hardness = 1;
         brush.aliased = true;
     }
+    // En Bitmap, de même quel que soit le flux : la gomme ne laisse que du noir et du blanc (PhotoCraft #17702, #17703)
+    if (erases && keepAlpha && !history && (byKey || tools_->eraserMode != EraserMode::Block) && dc.format.mode == img::ColorMode::Bitmap) {
+        brush.selectionSwitch = std::exchange(brush.opacity, 1.0f);
+        brush.hardness = brush.flow = 1;
+        brush.aliased = brush.opacitySwitch = true;
+    }
     // Crayon en Couleurs indexées et en Bitmap : l'opacité est un interrupteur à 50 % ; Fondu, et Obscurcir et Éclaircir en
     // Bitmap, non mesurés, gardent le mélange (PhotoCraft #25530)
     if (tools_->tool == Tool::Pencil && !erases && !mask) {

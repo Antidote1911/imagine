@@ -625,6 +625,16 @@ std::optional<float> pencilComponentLevel(const DocumentColor& c, const ToolColo
     return std::min(*luma * (65535.f / 65280.f), 1.f);
 }
 
+// Un document Bitmap ne contient que du noir et du blanc : noir à partir de 50 % d'encre dans l'espace de gris par défaut ;
+// en « Dot Gain 20 % », une clarté linéaire de 30 % au plus. 148 est noir, 149 est blanc (PhotoCraft #17601, #17679, #17702)
+static bool bitmapWhite(Rgba8 color)
+{
+    const float r = color.r / 255.f, g = color.g / 255.f, b = color.b / 255.f;
+    if (colorSettings().gray == "dot-gain-20-compat")
+        return .2225f * srgbToLinear(r) + .7169f * srgbToLinear(g) + .0606f * srgbToLinear(b) > .3f;
+    return grayIn(workingProfile(ColorMode::Grayscale), color).value_or(rgbToGray({r, g, b})) > .5f;
+}
+
 Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)
 {
     if (c.format.plainRgb8() || inkKept(c, color)) return color; // déjà passée dans le document : elle ne bouge plus
@@ -641,8 +651,7 @@ Rgba8 swatchInDocument(const DocumentColor& c, Rgba8 color)
         }
     float px[5] = {};
     nativePixel(c, color, px);
-    // Un document Bitmap ne contient que du noir et du blanc : le gris de la couleur, au seuil de 50 % (PhotoCraft #17601, #17679)
-    if (c.format.mode == ColorMode::Bitmap) px[0] = px[0] >= 0.5f ? 1.f : 0.f;
+    if (c.format.mode == ColorMode::Bitmap) px[0] = bitmapWhite(color) ? 1.f : 0.f;
     Rgba8 o = proxyPixel(c, px);
     keepInk(c, o, px);
     o.a = a;
