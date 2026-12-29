@@ -1,4 +1,5 @@
 #include "psdplanes.h"
+#include "../parallel.h"
 
 #include <algorithm>
 #include <zlib.h>
@@ -374,6 +375,9 @@ void writeLayers(Output& out, const File& f)
         w.end(extra);
     }
     out.put(w.out);
+    double all = 0, done = 0;
+    const auto area = [](const LayerRecord& l) { return 1.0 + static_cast<double>(l.rect.w) * l.rect.h; };
+    for (const LayerRecord& l : f.layers) all += area(l) * static_cast<double>(l.channels.size());
     size_t k = 0;
     for (const LayerRecord& l : f.layers)
         for (const Channel& c : l.channels) {
@@ -388,6 +392,7 @@ void writeLayers(Output& out, const File& f)
             Writer length;
             length.length(out.pos() - at, big);
             out.patch(lengths[k++], length.out);
+            progress((done += area(l)) / all);
         }
     // la spécification veut une longueur paire ; Photoshop l'aligne à 4, y compris dans Lr16 et Lr32
     out.put(Bytes(static_cast<size_t>((4 - (out.pos() - start) % 4) % 4)));
@@ -742,6 +747,8 @@ void writeFile(Output& out, const File& f)
     w.end(res);
     flush();
 
+    const double split = f.hasLayers ? 0.7 : 0; // les calques, puis l'image fusionnée
+    std::optional<ProgressPart> part(std::in_place, 0, split);
     const uint64_t section = out.begin(h.big);
     if (f.hasLayers || !f.blocks.empty() || !f.globalMask.empty()) {
         const uint64_t info = out.begin(h.big);
@@ -765,6 +772,8 @@ void writeFile(Output& out, const File& f)
         flush();
     }
     out.end(section, h.big);
+    part.reset();
+    part.emplace(split, 1);
     w.u16(f.mergedCompression);
     flush();
     if (f.mergedPlanes.empty()) putExtent(out, f.mergedPacked());

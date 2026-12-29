@@ -1128,6 +1128,12 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         img::FlatImage& head = bands.head;
         if (head.width <= 0) return fail(tr("Image trop grande."));
         if (!options.embed) head.icc.clear();
+        const double split = tiff && options.tiffLayers && tiffCanKeepLayers(doc) ? 0.5 : 1; // un TIFF pose ses calques après l'image
+        bands.rows = [rows = std::move(bands.rows), split, h = head.height](int y, int n, img::FlatImage& out) {
+            const bool done = rows(y, n, out);
+            img::progress(split * (y + n) / std::max(1, h));
+            return done;
+        };
         if (tiff) {
             if (options.tiff == img::TiffCompression::Jpeg &&
                 (!img::supportsTiffJpeg(doc.color.format, doc.width()) || options.tiffLayout.planar || head.alpha || !head.extras.empty()))
@@ -1143,6 +1149,11 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
                 // L'ordre Intel se fait sur la pile entière
                 const bool mac = options.tiffLayout.bigEndian(true);
                 if (!img::tiffLayerData(doc, options.tiffLayerZip, head.alpha, options.embed, layers, why, messages, head.xmp, mac, false, !mac)) return fail(QString::fromStdString(why));
+                if (layers.write)
+                    layers.write = [write = std::move(layers.write)](const img::FileSink& s) {
+                        const img::ProgressPart part(0.5, 1);
+                        return write(s);
+                    };
                 if (notes) for (const auto& m : messages) *notes << QString::fromStdString(m);
             }
             if (img::encodeTiff(bands, sink, options.tiff, options.tiffPyramid, keep ? &layers : nullptr, options.tiffLayout, &why)) return true;

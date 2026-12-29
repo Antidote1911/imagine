@@ -219,6 +219,7 @@ template <class Head, class Raw> void writeTiles(Writer& w, size_t n, int parts,
             head(from + k);
             for (size_t p = 0; p < static_cast<size_t>(parts); ++p) w.packed(packed[k * static_cast<size_t>(parts) + p]);
         }
+        progress(static_cast<double>(from + count) / static_cast<double>(n));
     }
 }
 
@@ -1929,9 +1930,15 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
         }
         if (l.psd) writePsdLayer(w, l);
     };
+    const auto weight = [](const Layer& l) { return 1.0 + static_cast<double>(l.pixels.tiles().size()); };
+    double all = 0, before = 0;
+    for (const Layer& l : doc.layers()) all += weight(l);
     for (const Layer& l : doc.layers()) {
         if (!w.history) {
+            const ProgressPart part(before / all, (before + weight(l)) / all);
             writeLayer(w, l);
+            before += weight(l);
+            progress(1);
             continue;
         }
         const uint32_t rank = w.history->layer([&](Writer& apart) { writeLayer(apart, l); });
@@ -3939,8 +3946,10 @@ void writeHistory(Writer& w, const Document& doc, const StoredHistory& h, uint64
     for (const StoredSnapshot& s : h.snapshots)
         if (shown == s.id) take(s.state, false);
     for (const StoredSnapshot& s : h.snapshots) take(s.state, false);
-    for (const HistoryRow& r : rows)
-        if (!take(*r.state, false)) break; // tous les suivants sont plus loin
+    for (size_t i = 0; i < rows.size(); ++i) {
+        if (!take(*rows[i].state, false)) break; // tous les suivants sont plus loin
+        progress(static_cast<double>(i + 1) / static_cast<double>(rows.size()));
+    }
 
     std::unordered_map<uint64_t, std::optional<uint64_t>> parent; // d'un état laissé : celui d'avant lui
     const auto standing = [&](std::optional<uint64_t> id) {
@@ -4459,7 +4468,11 @@ bool encodeDocument(const Document& doc, const StoredHistory& history, uint64_t 
     // Le document écrit : celui dont l'historique désigne les tuiles
     Document stored = doc;
     if (std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.video != nullptr; })) storeVideo(stored);
-    writeDocument(w, stored, thumbnailPng, std::max(kVersionWithHistory, versionOf(stored)));
+    {
+        const ProgressPart part(0, 0.5);
+        writeDocument(w, stored, thumbnailPng, std::max(kVersionWithHistory, versionOf(stored)));
+    }
+    const ProgressPart part(0.5, 1);
     HistorySaved told;
     writeHistory(w, stored, history, limit, told);
     w.flush();
