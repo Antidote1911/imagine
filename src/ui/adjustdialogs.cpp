@@ -59,6 +59,8 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
 #include <QSlider>
@@ -1086,8 +1088,72 @@ void AdjustDialog::keepPlace(QString name)
     });
 }
 
+namespace {
+// Les réglages d'une boîte plus haute que l'écran
+class FormScroll final : public QScrollArea {
+public:
+    FormScroll(QGridLayout* form, int most) : most_(most)
+    {
+        setWidgetResizable(true);
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto* body = new QWidget;
+        body->setLayout(form);
+        form->setContentsMargins(0, 0, 0, 0);
+        setWidget(body);
+    }
+    QSize sizeHint() const override { return QSize(wide(widget()->sizeHint()), std::min(widget()->sizeHint().height(), most_)); }
+    QSize minimumSizeHint() const override { return QSize(wide(widget()->minimumSizeHint()), std::min(sizeHint().height(), 120)); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (e->type() == QEvent::LayoutRequest) updateGeometry(); // une ligne montrée ou cachée
+        return QScrollArea::eventFilter(o, e);
+    }
+
+private:
+    int wide(QSize s) const { return s.width() + verticalScrollBar()->sizeHint().width(); }
+    int most_;
+};
+} // namespace
+
+// Une boîte trop haute pour l'écran fait défiler ses réglages : l'aperçu, OK et Annuler restent en vue (PhotoCraft #1822)
+void AdjustDialog::fitScreen()
+{
+    const QScreen* screen = isVisible() || !parentWidget() ? this->screen() : parentWidget()->screen();
+    if (embedded_ || !screen || !layout()) return;
+    const int bar = isVisible() ? frameGeometry().height() - height() : 40;
+    const int room = screen->availableGeometry().height() - bar;
+    auto* place = qobject_cast<QBoxLayout*>(form_->parent());
+    if (place && layout()->totalMinimumSize().height() > room) {
+        // Les actions relisent les champs dans l'ordre de leur création, que le changement de parent bouleverse
+        QVariantList order;
+        for (QWidget* w : findChildren<QWidget*>()) order << QVariant::fromValue<QObject*>(w);
+        setProperty("fieldOrder", order);
+        const int rest = sizeHint().height() - form_->sizeHint().height(), at = place->indexOf(form_), stretch = place->stretch(at);
+        place->removeItem(form_);
+        form_->setParent(nullptr);
+        auto* scroll = new FormScroll(form_, std::max(120, room - rest));
+        scroll->setObjectName(QStringLiteral("formScroll"));
+        place->insertWidget(at, scroll, stretch);
+        layout()->activate();
+    }
+    if (isVisible() ? height() > room : sizeHint().height() > room) resize(std::max(width(), sizeHint().width()), room);
+}
+
+bool AdjustDialog::event(QEvent* e)
+{
+    const bool done = QDialog::event(e);
+    if (e->type() == QEvent::LayoutRequest && isVisible() && !embedded_ && qobject_cast<QBoxLayout*>(form_->parent()) &&
+        layout()->totalMinimumSize().height() > screen()->availableGeometry().height()) // des lignes montrées en cours de route
+        QTimer::singleShot(0, this, &AdjustDialog::fitScreen);
+    return done;
+}
+
 bool AdjustDialog::run(const QString& label, bool layerCopy)
 {
+    fitScreen();
     if (pane_ && !findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly) &&
         !findChild<QWidget*>(QStringLiteral("canvasPick"), Qt::FindDirectChildrenOnly))
         imagepick::attachDrag(this, {[this] { return pane_ != nullptr; }, [this](QPointF p, Qt::KeyboardModifiers) { centerPane(p); }, [](QPointF) {}, {}, {},
