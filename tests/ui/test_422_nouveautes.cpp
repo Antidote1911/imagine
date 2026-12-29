@@ -226,7 +226,8 @@ private slots:
         const QString key = QStringLiteral("dialogs/paragraphStyleDeleteSkip");
         QSettings().remove(key);
         const auto back = qScopeGuard([key] { QSettings().setValue(key, true); });
-        Session s(img::Document(60, 40));
+        MainWindow w;
+        Session& s = *w.newDocument(60, 40, true)->session();
         s.editTextStyleList([](img::Document& d) {
             for (const char* name : {"Titre", "Corps", "Note"}) {
                 img::TextStyle style;
@@ -261,6 +262,7 @@ private slots:
         panel.list()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
         QCOMPARE(remove(true), QString()); // plus de question
         QVERIFY(s.doc().textStyles.paragraph.empty());
+        s.setUnsaved(false);
     }
 };
 static const UiTestsIn<UiTest422Nouveautes> registered;
