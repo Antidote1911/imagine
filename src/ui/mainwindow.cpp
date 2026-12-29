@@ -589,6 +589,7 @@ void MainWindow::createBars()
     ContextTaskBar::sharedPlace() = {QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool(), {}, {}, {}};
     if (const QVariant at = QSettings().value(QStringLiteral("taskBar/at")); at.isValid()) ContextTaskBar::sharedPlace().at = at.toPoint();
     // Outils Texte
+    connect(optionsBar_, &OptionsBar::textPanelsToggled, this, [this] { togglePanel(QStringLiteral("character")); });
     connect(optionsBar_, &OptionsBar::warpTextRequested, this, [this] { commands_[QStringLiteral("type.warpText")]->trigger(); });
     connect(optionsBar_, &OptionsBar::familyHovered, this, &MainWindow::previewTextFamily);
     connect(optionsBar_, &OptionsBar::textColorTried, this, &MainWindow::previewTextColor);

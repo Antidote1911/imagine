@@ -2395,7 +2395,10 @@ QWidget* OptionsBar::typePage(Tool tool)
     QToolButton* dynamic = iconButton("type-dynamic", QString(), true);
     dynamic->setObjectName(QStringLiteral("textDynamic")); // reçoit la bascule de la fenêtre
     l->addWidget(dynamic);
-    l->addWidget(iconButton("panel-right", tr("Afficher/masquer les panneaux Caractère et Paragraphe"), false));
+    QToolButton* panels = iconButton("panel-right", tr("Afficher/masquer les panneaux Caractère et Paragraphe"), true); // (PhotoCraft #12054)
+    panels->setObjectName(QStringLiteral("textPanels"));
+    connect(panels, &QToolButton::clicked, this, &OptionsBar::textPanelsToggled);
+    l->addWidget(panels);
     l->addWidget(new QLabel(QStringLiteral("3D")));
     l->itemAt(l->count() - 1)->widget()->setEnabled(false);
     page.cancel = iconButton("ban", tr("Annuler toutes les modifications en cours"), true);

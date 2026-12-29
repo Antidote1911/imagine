@@ -239,6 +239,94 @@ private slots:
         QVERIFY(rows().contains(QStringLiteral("Transformation libre du tracé")));
     }
 
+    // Vérifier l'orthographe : sans suggestion, Remplacer par contient le mot ; taper le remplace aussitôt (PhotoCraft #14181)
+    void spellingChangeTo424()
+    {
+        const QStringList savedWords = SpellingDialog::userWords();
+        const auto restore = qScopeGuard([&] { SpellingDialog::setUserWords(savedWords); });
+        SpellingDialog::setUserWords({});
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("xjqvzkwp recieve");
+        t.language = "en-US";
+        addText(s, t);
+        SpellingDialog dlg(&w, s, c);
+        QVERIFY(dlg.start());
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        QCOMPARE(dlg.current()->word, QStringLiteral("xjqvzkwp"));
+        QVERIFY(dlg.current()->suggestions.isEmpty());
+        QCOMPARE(dlg.changeToField()->text(), QStringLiteral("xjqvzkwp"));
+        QCOMPARE(dlg.focusWidget(), dlg.changeToField());
+        QCOMPARE(dlg.changeToField()->selectedText(), QStringLiteral("xjqvzkwp"));
+        auto* ignore = dlg.findChild<QPushButton*>(QStringLiteral("spellingIgnore"));
+        ignore->setFocus();
+        ignore->click();
+        QCOMPARE(dlg.current()->word, QStringLiteral("recieve"));
+        QVERIFY(!dlg.current()->suggestions.isEmpty());
+        QCOMPARE(dlg.changeToField()->text(), dlg.current()->suggestions.first());
+        QCOMPARE(dlg.focusWidget(), dlg.changeToField());
+        QTest::keyClicks(dlg.changeToField(), QStringLiteral("x"));
+        QCOMPARE(dlg.changeToField()->text(), QStringLiteral("x"));
+    }
+
+    // Le dernier bouton de l'outil Texte ouvre et ferme Caractère et Paragraphe (PhotoCraft #12054)
+    void textPanelsButton424()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        w.setTool(Tool::Type);
+        auto* button = w.findChild<OptionsBar*>()->findChild<QToolButton*>(QStringLiteral("textPanels"));
+        QVERIFY(button && button->isEnabled());
+        QAction* shown = cmd(w, "window.panel.character");
+        QVERIFY(!shown->isChecked());
+        button->click();
+        QTRY_VERIFY(shown->isChecked());
+        QTRY_VERIFY(std::ranges::any_of(QApplication::allWidgets(), [](QWidget* p) { return qobject_cast<CharacterPanel*>(p) && p->isVisible(); }));
+        button->click();
+        QTRY_VERIFY(!shown->isChecked());
+    }
+
+    // Une autre famille part de son premier style, pour tout le texte visé (PhotoCraft #17344)
+    void familyTakesFirstStyle424()
+    {
+        QStringList both;
+        for (const QString& f : QFontDatabase::families())
+            if (const QStringList k = QFontDatabase::styles(f); k.contains(QStringLiteral("Regular")) && k.contains(QStringLiteral("Bold"))) both << f;
+        if (both.size() < 2) QSKIP("deux familles à Regular et Bold sont nécessaires");
+        ToolState tools;
+        tools.setTextFamily(both[0]);
+        tools.setTextStyle(QStringLiteral("Bold"));
+        tools.setTextFamily(both[0]); // la même garde son style
+        QCOMPARE(tools.text.style, std::string("Bold"));
+        tools.setTextFamily(both[1]);
+        QCOMPARE(tools.text.style, std::string("Regular"));
+        // Un texte aux styles mélangés : chaque caractère le prend, en un état
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("Bonjour");
+        t.family = both[0].toStdString();
+        t.style = "Regular";
+        t.restyle(0, 3, [](img::CharStyle& k) { k.style = "Bold"; });
+        const int layer = addText(s, t);
+        w.setTool(Tool::Type);
+        auto* family = w.findChild<OptionsBar*>()->findChild<QFontComboBox*>(QStringLiteral("textFamily"));
+        const int before = s->history().index(), at = family->findText(both[1]);
+        QVERIFY(at >= 0);
+        family->setCurrentIndex(at);
+        emit family->activated(at);
+        QCOMPARE(s->history().index(), before + 1);
+        for (const auto& r : s->doc().layer(layer).text->charRuns()) {
+            QCOMPARE(r.style.family, both[1].toStdString());
+            QCOMPARE(r.style.style, std::string("Regular"));
+        }
+    }
+
     // Un document s'ouvre au palier de zoom qui tient dans la vue ; Taille écran remplit ensuite exactement (PhotoCraft #17927)
     void opensOnZoomStop424()
     {

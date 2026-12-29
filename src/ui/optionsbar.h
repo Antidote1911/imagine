@@ -175,6 +175,7 @@ signals:
     void shapeSizeRequested(double width, double height); // L et H tapés : la taille du calque de forme actif
     // Outils Texte : réglages changés (au texte en cours ou au calque de texte actif), orientation, ✓ et annuler
     void textOptionsChanged();
+    void textPanelsToggled(); // Caractère et Paragraphe
     void warpTextRequested(); // bouton « Créer un texte déformé »
     void objectRefreshRequested();
     void subjectRequested(); // « Sélectionner le sujet » (Sélection d'objet, Sélection rapide, Baguette magique)

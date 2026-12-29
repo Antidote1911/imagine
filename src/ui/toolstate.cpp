@@ -1486,10 +1486,14 @@ void ToolState::dropShapeAxes()
 
 void ToolState::setTextFamily(const QString& family)
 {
-    if (mixedText(img::CharPatch::Family) || family.toStdString() != text.family) dropShapeAxes();
+    const bool other = mixedText(img::CharPatch::Family) || family.toStdString() != text.family;
+    if (other) dropShapeAxes();
     text.family = family.toStdString();
-    text.style = styleIn(QFontDatabase::styles(family), text.style);
+    // Une autre famille part de son premier style, sans garder celui d'avant (PhotoCraft #17344). La liste de Qt n'a pas
+    // d'ordre sûr : Regular d'abord, s'il y est
+    text.style = styleIn(QFontDatabase::styles(family), other ? "Regular" : text.style);
     chooseText(img::CharPatch::Family);
+    if (other) chooseText(img::CharPatch::FontStyle);
 }
 
 void ToolState::setTextStyle(const QString& style)
@@ -1584,9 +1588,11 @@ void ToolState::previewTextFamily(img::TextContent& t, size_t from, size_t to, c
 {
     img::CharStyle chosen = textShown;
     chosen.family = family.toStdString();
-    chosen.style = styleIn(QFontDatabase::styles(family), chosen.style);
+    const bool other = mixedText(img::CharPatch::Family) || chosen.family != textShown.family;
+    if (other) chosen.style = styleIn(QFontDatabase::styles(family), "Regular");
     img::CharPatch patch = img::CharPatch::between(textShown, chosen);
     patch.fields |= img::CharPatch::Family;
+    if (other) patch.fields |= img::CharPatch::FontStyle; // comme setTextFamily
     patch.value = chosen;
     applyCharChange(t, from, to, patch);
 }

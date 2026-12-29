@@ -226,8 +226,13 @@ void SpellingDialog::refresh()
 {
     const Item* it = current();
     word_->setText(it ? it->word : QString());
-    changeTo_->setText(it && !it->suggestions.isEmpty() ? it->suggestions.first() : QString());
+    // Sans suggestion, le mot lui-même ; taper le remplace aussitôt, à chaque mot (PhotoCraft #14181)
+    changeTo_->setText(!it ? QString() : it->suggestions.isEmpty() ? it->word : it->suggestions.first());
     changeTo_->setEnabled(it);
+    if (it) {
+        changeTo_->setFocus();
+        changeTo_->selectAll();
+    }
     suggestions_->blockSignals(true);
     suggestions_->clear();
     if (it) suggestions_->addItems(it->suggestions);
