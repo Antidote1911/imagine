@@ -466,11 +466,12 @@ std::optional<Warp> warpOf(const Descriptor& d, bool& readable)
     return w;
 }
 
-// Le rectangle du contenu dont Trnf donne les coins : la boîte de la grille d'une déformation personnalisée
-Box frameOf(const Warp* w, double width, double height, bool perspective)
+// Le rectangle du contenu dont Trnf donne les coins : la boîte de la grille d'une déformation personnalisée ou d'un
+// cylindre, en perspective aussi (PhotoCraft #16445)
+Box frameOf(const Warp* w, double width, double height)
 {
     const Box whole{0, 0, width, height};
-    if (perspective || !w || (w->style != WarpStyle::Custom && w->style != WarpStyle::Cylinder) || !w->mesh || !w->mesh->valid()) return whole;
+    if (!w || (w->style != WarpStyle::Custom && w->style != WarpStyle::Cylinder) || !w->mesh || !w->mesh->valid()) return whole;
     const Box b = w->mesh->controlBounds();
     return b[2] - b[0] > 1e-9 && b[3] - b[1] > 1e-9 ? b : whole;
 }
@@ -488,9 +489,9 @@ std::optional<Homography> homographyFrom(const Corners& c, const Warp* w, double
     const bool flat = std::abs(c[0] + c[4] - c[2] - c[6]) <= 1e-6 * size && std::abs(c[1] + c[5] - c[3] - c[7]) <= 1e-6 * size;
     if (!flat) {
         const Quad q{{{c[0], c[1]}, {c[2], c[3]}, {c[4], c[5]}, {c[6], c[7]}}};
-        return Homography::rectToQuad(frameOf(w, width, height, true), q);
+        return Homography::rectToQuad(frameOf(w, width, height), q);
     }
-    const Box f = frameOf(w, width, height, false);
+    const Box f = frameOf(w, width, height);
     const double bw = f[2] - f[0], bh = f[3] - f[1];
     const double a = (c[2] - c[0]) / bw, b = (c[3] - c[1]) / bw, d = (c[6] - c[0]) / bh, e = (c[7] - c[1]) / bh;
     if (std::abs(a * e - b * d) < 1e-12) return std::nullopt;
@@ -561,7 +562,7 @@ std::optional<Placed> parsePlaced(const Block& b)
 
 Value cornersValue(const Pose& p, double width, double height)
 {
-    const Box f = frameOf(p.warp ? &*p.warp : nullptr, width, height, !affine(p.h));
+    const Box f = frameOf(p.warp ? &*p.warp : nullptr, width, height);
     std::vector<Value> out;
     for (const auto& [x, y] : {std::pair(f[0], f[1]), std::pair(f[2], f[1]), std::pair(f[2], f[3]), std::pair(f[0], f[3])}) {
         const auto [u, v] = p.h.apply(x, y);
