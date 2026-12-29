@@ -26,6 +26,7 @@ struct FontGlyph {
     std::optional<img::GlyphAlternate> alternate() const;
 };
 
+class QFont;
 class QRawFont;
 class QString;
 // Bornes des axes d'une face variable et coordonnées du style nommé, si la face le propose.
@@ -44,6 +45,9 @@ std::vector<FontGlyph> fontGlyphs(const QRawFont& font, const std::function<bool
 void sortByGlyphId(std::vector<FontGlyph>& glyphs);
 // Les variantes d'un seul caractère
 std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch);
+
+// La police a ses propres petites capitales (fonction smcp)
+bool hasSmallCaps(const QFont& font);
 
 // Sans langue, police manquante ou caractère dessiné par une police de repli : garder les commandes habituelles.
 std::optional<OpenTypeFeatures> offeredOpenType(const std::vector<OpenTypeTarget>& targets);

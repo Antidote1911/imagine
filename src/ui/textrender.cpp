@@ -404,7 +404,10 @@ QFont textFont(const img::CharStyle& t, img::TextContent::AntiAlias antialias, b
                        ((t.tracking + t.kern) / 1000.0 + (vertical ? 0 : fauxBoldSpacing(t))) * t.size * (scripted(t) ? kScriptSize : 1.0) * t.hscale / 100.0);
     f.setKerning(t.kerning != img::TextContent::Kerning::Zero);
     if (t.has(img::TextContent::AllCaps)) f.setCapitalization(QFont::AllUppercase);
-    else if (t.has(img::TextContent::SmallCaps)) f.setCapitalization(QFont::SmallCaps);
+    else if (t.has(img::TextContent::SmallCaps)) { // celles de la police, sinon des capitales réduites (PhotoCraft #1644)
+        if (hasSmallCaps(f)) f.setFeature("smcp", 1);
+        else f.setCapitalization(QFont::SmallCaps);
+    }
     f.setUnderline(t.has(img::TextContent::Underline));
     f.setStrikeOut(t.has(img::TextContent::Strikethrough));
     // OpenType : les fonctions choisies ; les ligatures standard et les variantes contextuelles éteintes sont coupées

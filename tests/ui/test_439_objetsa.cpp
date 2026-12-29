@@ -338,6 +338,36 @@ private slots:
         QCOMPARE(read("AbcGmarketSansBold"), std::string("Abc Gmarket Sans/Bold"));
         s->setUnsaved(false);
     }
+
+    // Petites capitales : celles de la police si elle en a, sinon des capitales réduites (PhotoCraft #1644)
+    void nativeSmallCaps439()
+    {
+        std::string with, without;
+        for (const QString& f : QFontDatabase::families()) {
+            if (!with.empty() && !without.empty()) break;
+            if (!QFontDatabase::isSmoothlyScalable(f) || !QFontDatabase::writingSystems(f).contains(QFontDatabase::Latin)) continue;
+            const QRawFont raw = QRawFont::fromFont(QFont(f));
+            if (raw.familyName() != f || !raw.supportsCharacter(QLatin1Char('a'))) continue;
+            (raw.fontTable("GSUB").contains("smcp") ? with : without) = f.toStdString();
+        }
+        const auto glyphs = [](const std::string& family, const std::string& text, uint8_t styles) {
+            img::TextContent t = content(text, 100, 0, 0);
+            t.family = family, t.styles = styles;
+            std::vector<QPainterPath> out;
+            for (const TextGlyph& g : textGlyphs(*layoutText(t))) out.push_back(g.path);
+            return out;
+        };
+        using S = img::CharStyle;
+        QVERIFY(without.empty() || glyphs(without, "a", S::SmallCaps) != glyphs(without, "a", 0));
+        if (with.empty()) QSKIP("aucune police avec ses petites capitales");
+        img::CharStyle own;
+        own.family = with, own.size = 100, own.styles = S::SmallCaps;
+        QVERIFY(textFont(own, img::TextContent::AntiAlias::Sharp, false).capitalization() == QFont::MixedCase);
+        own.family = without;
+        QVERIFY(without.empty() || textFont(own, img::TextContent::AntiAlias::Sharp, false).capitalization() == QFont::SmallCaps);
+        QVERIFY(glyphs(with, "a", S::SmallCaps) != glyphs(with, "a", 0));
+        QVERIFY(glyphs(with, "A", S::SmallCaps) == glyphs(with, "A", 0)); // une majuscule reste entière
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;
