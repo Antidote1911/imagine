@@ -30063,6 +30063,10 @@ static void testGuides()
     l.percent = {false, false, false, false, true, true, true, true};
     const auto margins = layoutGuides(l, {0, 0, 200, 50}, {}, why);
     CHECK(margins && *margins == (std::vector<Guide>{{true, 20}, {true, 180}, {false, 5}, {false, 45}}));
+    // La couleur choisie va aux repères ajoutés seulement
+    l.color = Rgba8{255, 0, 0, 255};
+    const auto red = layoutGuides(l, {0, 0, 200, 50}, {{true, 20}}, why);
+    CHECK(red && red->size() == 4 && !red->front().color && red->back().color == l.color);
 }
 
 static void testSelectionOnlySteps()
