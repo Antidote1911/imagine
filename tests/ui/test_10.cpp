@@ -1656,7 +1656,7 @@ private slots:
     void canvasBorderPerScreen()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([saved] { saved.save(); });
+        const auto restore = qScopeGuard([saved] { restorePreferences(saved); });
         Preferences p = saved;
         p.canvasBorder = {1, 2, 0, 1};
         p.save();
@@ -3395,7 +3395,7 @@ private slots:
     {
         Preferences p = Preferences::load();
         const Preferences saved = p;
-        const auto restore = qScopeGuard([saved] { saved.save(); });
+        const auto restore = qScopeGuard([saved] { restorePreferences(saved); });
         p.generatorEnabled = false;
         p.save();
         {

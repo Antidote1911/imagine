@@ -1081,7 +1081,7 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto initial = Preferences::load();
-        const auto restore = qScopeGuard([&] { initial.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(initial); });
         auto prefs = initial;
         prefs.imagePreviews = 2;
         prefs.maximizePsd = 0;
@@ -1408,7 +1408,7 @@ private slots:
                 }
             });
             const bool saved = w.writeSessionFile(s, path, true);
-            before.save();
+            restorePreferences(before);
             QVERIFY(asked && !saved && !QFileInfo::exists(path));
         }
         // Préférences : ni vignette, ni image fusionnée véritable
@@ -1420,7 +1420,7 @@ private slots:
             QString error;
             const QString path = dir.filePath(QStringLiteral("sobre.psd"));
             const bool ok = psdfiles::write(path, s->doc(), error);
-            saved.save();
+            restorePreferences(saved);
             QVERIFY(ok && !has(parse(path), 1036));
             img::Document d(1, 1);
             QVERIFY(psdfiles::read(path, d, error) && d.layerCount() == 4);
@@ -2314,7 +2314,7 @@ private slots:
     void historyLogFile()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("journal.txt"));
         const auto lines = [&] {

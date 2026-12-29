@@ -135,7 +135,7 @@ private slots:
     void otherTypeUnits434()
     {
         const auto initial = Preferences::load();
-        const auto restore = qScopeGuard([&] { initial.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(initial); });
         for (const int unit : {1, 2}) {
             Preferences p = initial;
             p.typeUnit = unit;
@@ -421,7 +421,7 @@ private slots:
     void paragraphFieldAlerts434()
     {
         const auto initial = Preferences::load();
-        const auto restore = qScopeGuard([&] { initial.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(initial); });
         for (const int unit : {0, 1}) {
             Preferences p = initial;
             p.typeUnit = unit;

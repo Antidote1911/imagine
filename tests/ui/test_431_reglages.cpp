@@ -49,7 +49,7 @@ private slots:
     {
         const Preferences saved = Preferences::load();
         const auto restore = qScopeGuard([saved] {
-            saved.save();
+            restorePreferences(saved);
             ColorPanel::dynamicSliders = saved.dynamicColorSliders;
         });
         QVERIFY(Preferences().dynamicColorSliders);
@@ -74,7 +74,7 @@ private slots:
     void fileNameInTitle()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([saved] { saved.save(); });
+        const auto restore = qScopeGuard([saved] { restorePreferences(saved); });
         QVERIFY(Preferences().showFileNameInTitle);
         MainWindow w;
         Session* s = w.newDocument(20, 20, true)->session();
@@ -92,7 +92,7 @@ private slots:
     void systemTitleBar()
     {
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([saved] { saved.save(); });
+        const auto restore = qScopeGuard([saved] { restorePreferences(saved); });
         {
             MainWindow w;
             w.show();

@@ -942,6 +942,14 @@ protected:
         });
     }
 
+    // Remet des préférences relevées avant un essai. save() n'écrit que ce que sa copie croit changé (rien, pour une copie intacte) :
+    // celle-ci ne croit rien enregistré, et écrit tout
+    static void restorePreferences(Preferences was)
+    {
+        was.stored.clear();
+        was.save();
+    }
+
     static img::Rgba8 mergedAt(const img::Document& d, int x, int y)
     {
         uint8_t p[4];

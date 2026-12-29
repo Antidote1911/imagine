@@ -3138,7 +3138,7 @@ private slots:
     void typeUnitPreferences()
     {
         const auto initial = Preferences::load();
-        const auto restore = qScopeGuard([&] { initial.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(initial); });
         MainWindow w;
         w.resize(1600, 900);
         w.show();

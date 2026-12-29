@@ -142,7 +142,7 @@ private slots:
     void exportClipboard447()
     {
         const Preferences kept = Preferences::load();
-        const auto restore = qScopeGuard([&] { kept.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(kept); });
         Preferences prefs = kept;
         QVERIFY(prefs.exportClipboard); // coché au départ
         prefs.exportClipboard = false;

@@ -6973,7 +6973,7 @@ private slots:
             QCOMPARE(marked(), 0);
         }
         const Preferences saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         Preferences prefs;
         QVERIFY(prefs.toolGroupsOnHover);
         QTimer::singleShot(0, this, [] {

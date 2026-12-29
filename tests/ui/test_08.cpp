@@ -3218,7 +3218,7 @@ private slots:
     void reloadsChangedFiles()
     {
         const Preferences before = Preferences::load();
-        const auto restore = qScopeGuard([&] { before.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(before); });
         Preferences prefs = before;
         QTemporaryDir dir;
         const auto put = [&](const QString& path, QColor color) { // un fichier d'un coup : jamais vu à moitié écrit
@@ -4242,7 +4242,7 @@ private slots:
     {
         if (!img::pdfImportAvailable()) QSKIP("sans PDFium");
         const auto saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         auto prefs = saved;
         prefs.pdfDpi = 72;
         prefs.pdfFirstPage = prefs.pdfLastPage = 2; // ne concerne que les PDF
@@ -4397,7 +4397,7 @@ private slots:
     {
         if (!img::pdfImportAvailable()) QSKIP("sans PDFium");
         const auto saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         auto prefs = saved;
         prefs.pdfDpi = 72;
         prefs.pdfFirstPage = prefs.pdfLastPage = 0;
@@ -6519,7 +6519,7 @@ private slots:
         const auto chromeKey = QStringLiteral("filter/galleryPreset/chrome");
         const auto previous = settings.value(galleryKey), preset = settings.value(chromeKey);
         const auto restore = qScopeGuard([&] {
-            initial.save();
+            restorePreferences(initial);
             if (previous.isValid()) settings.setValue(galleryKey, previous);
             else settings.remove(galleryKey);
             if (preset.isValid()) settings.setValue(chromeKey, preset);
@@ -9286,7 +9286,7 @@ private slots:
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         const auto restore = qScopeGuard([&] {
-            prefs.save();
+            restorePreferences(prefs);
             QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
         });
         QTemporaryDir dir;
@@ -9413,7 +9413,7 @@ private slots:
     void placePreferences()
     {
         const auto saved = Preferences::load();
-        const auto restore = qScopeGuard([&] { saved.save(); });
+        const auto restore = qScopeGuard([&] { restorePreferences(saved); });
         auto prefs = saved;
         prefs.resizeImageDuringPlace = prefs.alwaysCreateSmartObjectsWhenPlacing = true;
         prefs.createNewLayerWhenBrushing = false;
