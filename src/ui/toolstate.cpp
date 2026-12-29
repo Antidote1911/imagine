@@ -1431,6 +1431,16 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
         text.justify = low.justify;
         paraMixed &= ~img::ParaPatch::Alignment;
     }
+    // La liste : celle du calque du bas parmi plusieurs
+    const img::TextContent& listed = !others.empty() && bottom ? *bottom : t;
+    const auto [first, last] = others.empty() ? t.paragraphsIn(pFrom, pTo) : listed.paragraphsIn(0, listed.text.size());
+    using List = img::TextContent::List;
+    const List list = listed.listAt(first);
+    bool same = list != List::None;
+    for (size_t i = first; i <= last && same; ++i)
+        same = listed.listAt(i) != List::None && img::TextContent::bulleted(listed.listAt(i)) == img::TextContent::bulleted(list);
+    text.lists = same ? std::vector{list} : std::vector<List>();
+    listChosen = false;
     textShown = text;
     textChosen = 0;
     textChosenAxes.clear();
@@ -1456,6 +1466,7 @@ void ToolState::showTextDefaults(float size)
     text.inks.reset();
     textMixed = {};
     paraMixed = paraChosen = 0;
+    listChosen = false;
     keepAllCaps_ = false;
     textShown = text;
     textChosen = 0;
@@ -1614,7 +1625,15 @@ void ToolState::applyTextChange(img::TextContent& t, size_t from, size_t to, std
     p.fields &= ~img::ParaPatch::Sheet;
     const auto [pFrom, pTo] = paragraphs.value_or(Range{from, to});
     if (p.fields) t.restyleParagraphs(pFrom, pTo, [&p](img::ParaStyle& s) { p.apply(s); });
+    if (listChosen)
+        for (auto [i, last] = t.paragraphsIn(pFrom, pTo); i <= last; ++i) t.setList(i, textList());
     if (text.antialias != textShown.antialias) t.antialias = text.antialias;
+}
+
+void ToolState::setTextList(img::TextContent::List list)
+{
+    text.lists = list == img::TextContent::List::None ? std::vector<img::TextContent::List>() : std::vector{list};
+    listChosen = true;
 }
 
 void ToolState::keepTextChange(uint32_t fields)
@@ -1624,7 +1643,10 @@ void ToolState::keepTextChange(uint32_t fields)
     p.apply(textDefault);
     img::ParaPatch para = paraChange();
     if (fields != ~0u) para.fields &= img::ParaPatch::Alignment | img::ParaPatch::Direction;
-    else if (text.antialias != textShown.antialias) textDefault.antialias = text.antialias;
+    else {
+        if (text.antialias != textShown.antialias) textDefault.antialias = text.antialias;
+        if (listChosen) textDefault.lists = text.lists;
+    }
     para.apply(textDefault);
 }
 

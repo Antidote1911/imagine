@@ -236,6 +236,7 @@ std::vector<std::string> TextContent::listMarkers() const
         case List::None: break;
         case List::Star: markers[i] = "*"; break;
         case List::Dash: markers[i] = "-"; break;
+        case List::Bullet: markers[i] = "\xe2\x80\xa2"; break;
         case List::Decimal: markers[i] = std::to_string(number) + "."; break;
         case List::LowerAlpha:
             for (size_t n = number; n; n = (n - 1) / 26) markers[i].push_back(static_cast<char>('a' + (n - 1) % 26));
@@ -882,7 +883,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
         t.lists.reserve(count);
         for (size_t i = 0; i < count; ++i) {
             const uint8_t list = u8();
-            if (list > static_cast<uint8_t>(TextContent::List::LowerAlpha)) return std::nullopt;
+            if (list > static_cast<uint8_t>(TextContent::List::Bullet)) return std::nullopt;
             t.lists.push_back(static_cast<TextContent::List>(list));
         }
     }

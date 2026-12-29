@@ -246,7 +246,8 @@ struct TextContent : CharStyle, ParaStyle {
     std::string text; // UTF-8 ; « \n » sépare les paragraphes
     std::vector<CharRun> runs; // par débuts croissants, chacun dans le texte ; vide : un seul style
     // La puce ou le numéro appartient au paragraphe, jamais à la chaîne ni aux plages de caractères.
-    enum class List : uint8_t { None, Star, Dash, Decimal, LowerAlpha };
+    enum class List : uint8_t { None, Star, Dash, Decimal, LowerAlpha, Bullet }; // Bullet : le bouton « Liste à puces »
+    static bool bulleted(List l) { return l == List::Star || l == List::Dash || l == List::Bullet; }
     std::vector<List> lists; // par paragraphe, sans les None finaux
     size_t paragraphAt(size_t byte) const;
     List listAt(size_t paragraph) const { return paragraph < lists.size() ? lists[paragraph] : List::None; }

@@ -21059,6 +21059,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>ParagraphPanel</name>
     <message>
+        <source>Listes :</source>
+        <translation>Lists:</translation>
+    </message>
+    <message>
+        <source>Liste à puces</source>
+        <translation>Bulleted list</translation>
+    </message>
+    <message>
+        <source>Liste numérotée</source>
+        <translation>Numbered list</translation>
+    </message>
+    <message>
         <source>Ponctuation marginale romaine</source>
         <translation>Roman Hanging Punctuation</translation>
     </message>

@@ -386,6 +386,89 @@ private slots:
         QCOMPARE(alpha(low, 40, 20), 255);
         panel->setSets(ActionsPanel::defaultSets());
     }
+
+    // Boutons Liste à puces et Liste numérotée du panneau Paragraphe (PhotoCraft #26175)
+    void paragraphListButtons426()
+    {
+        using List = img::TextContent::List;
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::Move);
+        const int low = addText(s, content("Un\nDeux\nTrois", 40, 60, 20));
+        QCoreApplication::processEvents();
+        ParagraphPanel* panel = w.paragraphPanel();
+        QToolButton *bullets = panel->listButton(0), *numbers = panel->listButton(1);
+        QVERIFY(bullets && numbers);
+        const auto lists = [&](int i) { return s->doc().layer(i).text->lists; };
+        const auto pressed = [&] { return std::pair{bullets->isChecked(), numbers->isChecked()}; };
+        QCOMPARE(pressed(), std::pair(false, false));
+        const int before = s->history().index();
+        bullets->click();
+        QCOMPARE(lists(low), std::vector<List>(3, List::Bullet));
+        QCOMPARE(s->doc().layer(low).text->listMarkers().front(), std::string("\xe2\x80\xa2"));
+        QCOMPARE(label(s), QStringLiteral("Définir le style de paragraphe"));
+        QCOMPARE(pressed(), std::pair(true, false));
+        numbers->click();
+        QCOMPARE(lists(low), std::vector<List>(3, List::Decimal));
+        QCOMPARE(pressed(), std::pair(false, true));
+        numbers->click(); // le bouton enfoncé retire la liste
+        QVERIFY(lists(low).empty());
+        QCOMPARE(pressed(), std::pair(false, false));
+        QCOMPARE(s->history().index(), before + 3);
+        // Un seul paragraphe en liste : rien d'enfoncé, un clic les met tous
+        img::TextContent t = *s->doc().layer(low).text;
+        t.setList(0, List::Star);
+        s->setLayerText(low, t);
+        s->commitText(QStringLiteral("Texte"));
+        QTRY_COMPARE(pressed(), std::pair(false, false));
+        bullets->click();
+        QCOMPARE(lists(low), std::vector<List>(3, List::Bullet));
+        // Plusieurs calques : celui du bas se montre, tous changent
+        const int top = addText(s, content("Haut", 40, 200, 20));
+        s->setLayerSelection({low, top}, top);
+        QTRY_COMPARE(pressed(), std::pair(true, false));
+        bullets->click();
+        QVERIFY(lists(low).empty() && lists(top).empty());
+        numbers->click();
+        QCOMPARE(lists(top), std::vector<List>{List::Decimal});
+        QCOMPARE(lists(low).size(), size_t(3));
+        // Pendant la saisie : les paragraphes du point d'insertion ou de la sélection
+        s->setLayerSelection({low}, low);
+        numbers->click();
+        QVERIFY(lists(low).empty());
+        w.setTool(Tool::Type);
+        c->editTextLayer(low);
+        QVERIFY(c->isEditingText());
+        QTest::keyClick(c, Qt::Key_Home, Qt::ControlModifier);
+        bullets->click();
+        QCOMPARE(c->editedContent()->lists, std::vector<List>{List::Bullet});
+        QCOMPARE(pressed(), std::pair(true, false));
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_Down, Qt::ShiftModifier);
+        QTRY_COMPARE(pressed(), std::pair(false, false));
+        bullets->click();
+        QCOMPARE(c->editedContent()->lists, std::vector<List>(2, List::Bullet));
+        c->commitText();
+        // Sans texte visé : pour le prochain
+        block(s, QStringLiteral("Bloc"), {300, 200, 50, 40});
+        QTRY_COMPARE(pressed(), std::pair(false, false));
+        const int steps = s->history().index();
+        bullets->click();
+        QCOMPARE(s->history().index(), steps);
+        QCOMPARE(pressed(), std::pair(true, false));
+        drag(c, {200, 40}, {380, 140});
+        QVERIFY(c->isEditingText());
+        QCOMPARE(c->editedContent()->listAt(0), List::Bullet);
+        c->commitText();
+        // Le fichier garde la puce
+        const std::vector<uint8_t> file = img::encodeDocument(s->doc());
+        img::Document read(1, 1);
+        std::string error;
+        QVERIFY(img::decodeDocument(file.data(), file.size(), read, error));
+        QCOMPARE(read.layer(low).text->lists, lists(low));
+    }
 };
 
 static const UiTestsIn<UiTest426ObjetsA> registered;

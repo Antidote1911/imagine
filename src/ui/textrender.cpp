@@ -1531,7 +1531,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
             if (marker.layout && t.box && !area && !rtl && ps.align == img::TextContent::Align::Left && ps.justify == img::TextContent::Justify::None &&
                 !startsRightToLeft(typedParagraphs[pi]) && !(ps.indentFirst < 0 && para.contains(u'\t'))) {
                 const auto list = t.listAt(static_cast<size_t>(pi));
-                const double em = info->spanAt(offset).style.size, share = list == img::TextContent::List::Star || list == img::TextContent::List::Dash ? 24.0 / 18 : 34.0 / 18;
+                const double em = info->spanAt(offset).style.size, share = img::TextContent::bulleted(list) ? 24.0 / 18 : 34.0 / 18;
                 const double wide = std::max({share * em, marker.advance, -static_cast<double>(ps.indentFirst)});
                 if (t.boxW - ps.indentLeft - ps.indentFirst - wide - ps.indentRight >= em) {
                     marker.advance = wide;

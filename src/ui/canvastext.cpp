@@ -1533,7 +1533,7 @@ bool applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
     for (const auto& [i, t] : changed) {
         const img::TextContent& was = *doc.layer(i).text;
         characters |= t.charRuns() != was.charRuns();
-        paragraphs |= t.paraStyles() != was.paraStyles();
+        paragraphs |= t.paraStyles() != was.paraStyles() || t.lists != was.lists;
     }
     for (const auto& [i, t] : changed) session.setLayerText(i, t);
     session.commitText(!label.isEmpty()            ? label

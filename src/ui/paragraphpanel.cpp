@@ -24,6 +24,7 @@
 #include <array>
 #include <iterator>
 #include <span>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -141,7 +142,30 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool propertie
         emit changed();
     });
     root->addWidget(hyphenate_);
-    if (!properties) root->addStretch();
+    if (!properties) {
+        // Listes : le bouton enfoncé retire la sienne (PhotoCraft #26175)
+        using List = img::TextContent::List;
+        auto* lists = new QHBoxLayout;
+        lists->setSpacing(2);
+        lists->addWidget(new QLabel(tr("Listes :")));
+        for (const auto& [k, name, tip, list] : {std::tuple{0, "list", tr("Liste à puces"), List::Bullet}, std::tuple{1, "list-ordered", tr("Liste numérotée"), List::Decimal}}) {
+            auto* b = list_[k] = new QToolButton;
+            b->setIcon(icons::get(QLatin1String(name)));
+            b->setIconSize({16, 16});
+            b->setToolTip(tip);
+            b->setAccessibleName(tip);
+            b->setCheckable(true);
+            b->setAutoRaise(true);
+            lists->addWidget(b);
+            connect(b, &QToolButton::clicked, this, [this, list](bool on) {
+                tools_->setTextList(on ? list : List::None);
+                emit changed();
+            });
+        }
+        lists->addStretch();
+        root->addLayout(lists);
+        root->addStretch();
+    }
     refresh();
 }
 
@@ -171,6 +195,10 @@ void ParagraphPanel::refresh()
     };
     press(align_, tools_->textAlign());
     press(direction_, tools_->mixedParagraph(P::Direction) ? -1 : int(t.direction));
+    if (const auto list = tools_->textList(); list_[0]) {
+        list_[0]->setChecked(img::TextContent::bulleted(list));
+        list_[1]->setChecked(list != img::TextContent::List::None && !img::TextContent::bulleted(list));
+    }
     const bool mixedHyphens = tools_->mixedParagraph(P::Hyphenate);
     hyphenate_->setTristate(mixedHyphens);
     hyphenate_->setCheckState(mixedHyphens ? Qt::PartiallyChecked : t.hyphenate ? Qt::Checked : Qt::Unchecked);

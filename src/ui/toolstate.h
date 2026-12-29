@@ -896,6 +896,11 @@ struct ToolState {
     bool resetText = false;    // Réinitialiser les caractères : tous les réglages, même ceux que text montrait déjà
     uint32_t textChosen = 0;   // champs de textMixed choisis depuis, même à la valeur du premier caractère
     uint32_t paraMixed = 0, paraChosen = 0; // de même pour les paragraphes (ParaPatch::Field)
+    // La liste du texte montré, dans text.lists : vide si ses paragraphes n'ont pas tous des puces ou tous des numéros. Celle de
+    // textDefault est pour le prochain texte (PhotoCraft #26175)
+    img::TextContent::List textList() const { return text.listAt(0); }
+    void setTextList(img::TextContent::List list);
+    bool listChosen = false;
     bool mixedParagraph(uint32_t fields) const { return paraMixed & ~paraChosen & fields; }
     // Bouton k du panneau Paragraphe : gauche, centre, droite, puis les quatre justifications ; -1 : aucun enfoncé
     void setTextAlign(int k);

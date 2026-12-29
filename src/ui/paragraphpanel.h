@@ -27,6 +27,7 @@ public:
     void editHyphenation();     // boîte Césure : ce que la césure a le droit de couper
     QToolButton* alignButton(int k) const { return align_[k]; } // ordre de Photoshop
     QToolButton* directionButton(int k) const { return direction_[k]; } // automatique, de gauche à droite, de droite à gauche
+    QToolButton* listButton(int k) const { return list_[k]; } // à puces, numérotée ; seul le panneau Paragraphe les a
     QDoubleSpinBox* field(int k) const { return fields_[k]; }   // retraits gauche, droite, première ligne ; espace avant, après
 
     std::function<bool()> editingText; // une saisie de texte est ouverte : la boîte Césure a son aperçu
@@ -42,6 +43,7 @@ private:
     ToolState* tools_;
     QToolButton* align_[7] = {};
     QToolButton* direction_[3] = {};
+    QToolButton* list_[2] = {};
     QDoubleSpinBox* fields_[5] = {};
     QCheckBox* hyphenate_ = nullptr;
     bool syncing_ = false;
