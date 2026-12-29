@@ -164,6 +164,8 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | P (recadrage en cours) | basculer entre le déplacement de la photo et celui du cadre en mode classique |
 | Flèches, Maj + flèches (recadrage) | déplacer la photo ou le cadre de 1 ou 10 pixels dans la direction indiquée à l’écran |
 | Page suivante / précédente, flèches (recadrage en perspective) | choisir le cadre, un coin ou un côté, puis le déplacer de 1 pixel ou de 10 avec Maj |
+| Lettres d'outil, Ctrl + Z (recadrage en perspective) | sans effet une fois le cadre fini ; Entrée valide, Échap abandonne |
+| Échap (outil Image) | pendant le tracé, créer le cadre tel qu'il est |
 | O, Maj+O, X, H (cadre de recadrage) | changer de superposition ou d’orientation, permuter largeur et hauteur, afficher ou masquer la zone recadrée (H en mode par défaut) |
 
 ## Texte et tracés

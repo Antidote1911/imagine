@@ -2023,6 +2023,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Apply Image** and **Calculations** list the open documents of the same size and depth, in the order they were opened.
 - **Save for Web** reports an oversized slice before writing the first file.
 - A file whose name is not valid Unicode is refused with a message, both when opening and saving.
+- The **Glyphs** panel menu sorts the grid by glyph ID (GID/CID) or by Unicode, and clears the recent glyphs.
+- An emptied text gets its content back with Escape or a click elsewhere. Ctrl + Enter keeps the empty layer, named “Layer N”.
+- **Word spacing** applies to every space, even several in a row.
+- Clicking inside the active shape with the **Rectangle** or **Ellipse** tool does not open the size dialog.
+- A **Bitmap** image is cropped upright: Straighten and Image Rotation › Arbitrary are grayed out.
+- The **Magnetic Lasso** follows the merged image when the active layer has no pixels of its own.
+- **Flame**: multiple flames along a path follow its bends.
+- **Compare with Original** also works on the states of a saved history, from this version on.
+- The title of a copyrighted document starts with ©.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

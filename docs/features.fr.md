@@ -2187,6 +2187,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   d'ouverture.
 - **Enregistrer pour le Web** signale une tranche trop grande avant d'écrire le premier fichier.
 - Un fichier dont le nom n'est pas de l'Unicode valable est refusé avec un message, à l'ouverture comme à l'enregistrement.
+- Le menu du panneau **Glyphes** trie la grille par identifiant de glyphe (GID/CID) ou par Unicode, et efface les glyphes récents.
+- Un texte vidé retrouve son contenu avec Échap ou un clic ailleurs. Ctrl + Entrée garde le calque vide, nommé « Calque N ».
+- L'**espacement des mots** s'applique à chaque espace, même quand il y en a plusieurs de suite.
+- Un clic du **Rectangle** ou de l'**Ellipse** dans la forme active n'ouvre pas la boîte de taille.
+- Une image en mode **Bitmap** se recadre droite : Redresser et Rotation › Paramétrée sont grisés.
+- Le **Lasso magnétique** suit l'image fusionnée quand le calque actif n'a pas de pixels à lui.
+- **Flamme** : des flammes multiples le long d'un tracé en suivent les virages.
+- **Comparer avec l'original** fonctionne aussi sur les états d'un historique enregistré, à partir de cette version.
+- Le titre d'un document protégé par copyright commence par ©.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -40,6 +40,20 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Nouveautés de PhotoCraft du 29 décembre 2026 (`test_422_nouveautes.cpp`, `core_test`) : courbes de Densité − sans Protéger
+      les tons en RVB 8 bits, à deux niveaux des mesures (#12679) ; flammes multiples qui suivent les virages (#30290) ; Maj +
+      clic du Pinceau sur un calque neuf (#32202) ; calque de texte vidé (#33088) ; taille nulle ignorée par l'Échelle basée sur
+      le contenu (#30923) ; Soustraire du Pinceau de réglage (#31618) ; menu du panneau Glyphes (#30300).
+- [ ] Nouveautés à comparer : couleurs du Pinceau de réglage après un préréglage d'outil ou Réinitialiser (#31172).
+- [x] Texte et transformation (`test_420_objetsa.cpp`) : clic dans la forme active (#13340, #13231) ; clics droits des sélections
+      (#11689, #19567, #12358) ; Bitmap recadré droit (#14509, #17678), sans cadre d'image, ni en Couleurs indexées (#13886) ;
+      touches pendant le Recadrage de perspective (#11807) ; Échap pendant un cadre (#13866) ; centre d'une très petite boîte
+      (#11247) ; quarts de tour (#19623) ; noms d'étape (#12736, #12492).
+- [ ] « Modifier le point d'ancrage » et « Faire glisser l'angle » : libellés à vérifier dans Photoshop en français.
+- [x] Affichage (`test_420_objetsb.cpp`) : Comparer avec l'original sur les états d'un historique rouvert ; © devant le titre d'un
+      document protégé (#13821), calque avant la couche (#6660, #19009), Aperçu pendant Convertir en profil ; Lasso magnétique sur
+      un calque sans pixels à lui (#11686) ; étape Dupliquer le calque (#14611) ; bulles de l'outil Zoom (#12068) ; Faire
+      correspondre l'emplacement avec un onglet caché (#20532).
 - [x] Fichiers et boîtes (`test_420_fichiers.cpp`) : désaturation du moniteur (#14244) et menu des réglages de Couleurs (#14229) ;
       sources d'Appliquer une image et d'Opérations (#14484) ; chemins hors Unicode (#6601) ; couleur dans Disposition de repères
       ; tranches Web vérifiées avant l'écriture (#12213).
@@ -63,21 +77,22 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       texte masqué (#20036) ; symétries d'une boîte déformée (#20787) ; Colonnes dans le Recadrage (#16812) ; style de paragraphe
       de base gardé dans un PSD (#31482), pas relu dans Photoshop ; césure et espacements de départ gardés dans le `.imagine` ; un
       texte agrandi donne les mêmes pixels à chaque dessin.
-- [ ] Texte vertical agrandi : contours pris d'une police neuve, comme en horizontal. Espaces de fin d'un texte vertical (#12326)
-      et #27048 : à comparer.
+- [x] Texte vertical agrandi : contours pris d'une police neuve, espaces et liants invisibles de fin de colonne (#12326), série
+      422, essais `verticalTypeDrawsTheSame420`, `verticalJoinersHang420`.
+- [ ] Texte : règle #27048 de PhotoCraft à comparer ; elle vient d'une version de craft-libs absente ici.
 - [x] Nouveautés de PhotoCraft (7af3df0aa5) : Fragmentation moyenne les quatre copies en diagonale ; flèches de l'outil Tranche
       (#26605), essai `sliceToolArrows` ; Tous les calques proposé pour un objet dynamique, essai `rasterizeAllNeedsSomething` ;
       teinte gardée près du noir dans le vecteurscope ; image de remplacement refusée sur un remplissage ou une forme (#34895).
-- [ ] Nouveautés de PhotoCraft à comparer : courbes d'un profil gardées en copiant vers un gris 32 bits (#34810), taille d'aperçu
-      d'après les filtres dynamiques visibles (#34674), Tous les calques et les styles de calque.
+- [x] Nouveautés de PhotoCraft lues : taille d'aperçu d'après les filtres dynamiques visibles (#34674) déjà conforme ; #34810 sans
+      objet, Imagine ne passe pas par ces courbes. Tous les calques reste grisé quand seuls des styles sont à pixelliser : la
+      commande n'y fait rien dans PhotoCraft.
 - [x] Affichage (`test_419_objetsb.cpp`) : barre des tâches hors des règles et des barres de défilement (#16231), place épinglée
       gardée (#19762) ; pointeur de la Tranche (#26608), division refusée au-delà de 10 000 morceaux (#1020) ; zoom tapé, avec
       rapports et alerte ; Règle (#12033, #11989) ; noms d'historique du comptage (#11763) ; menu des onglets flottants (#20773) ;
       préférence Défilement au-delà des bords.
 - [ ] Défilement au-delà des bords : désactivé par défaut, activé dans PhotoCraft ; mesurer l'effet avant de changer. Libellé
       français à vérifier dans Photoshop.
-- [ ] Centre d'une très petite boîte de transformation (#11247). Titres de PhotoCraft repérés, pas encore comparés : #12768,
-      #20532, #20771, #10934, #6172, #1787, #11686 à #11690, #13595, #8653, #18533, #9731, #11252, #12590.
+- [ ] Titres de PhotoCraft repérés, pas encore comparés : #20771, #18533, #9731, #11252, #12590.
 - [x] Fichiers (`test_419_fichiers.cpp`) : Ouvrir sous › Photoshop Raw (#14051) ; Alignement automatique dans un `.atn` (#14201),
       pas essayé sur un fichier de Photoshop ; Calques vers fichiers (#13966, #13967, #13968, #15201) ; droplet qui passe les
       fichiers non-images (#13717) ; Exportation rapide en JPEG progressif (#13825) ; sélection retirée quand la zone de travail
@@ -279,7 +294,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Options de style de caractère : la page OpenType est vide, comme dans PhotoCraft. À voir aussi sur un écran.
 - [ ] Ponctuation marginale : un `.imagine` d'avant la série 336, tiré d'un PSD qui l'utilisait, ne la retrouve pas. PhotoCraft sait
       que le réglage manque ; ici rien ne le distingue d'un réglage ôté par l'utilisateur.
-- [ ] Espacements : plusieurs espaces de suite ne reçoivent l'espacement des mots qu'une fois (Qt).
+- [x] Espacement des mots sur chaque espace d'une suite, série 422, essai `wordSpacingEachSpace420`.
 - [x] Un PNG incorporé reste un PNG après modification de son contenu, tant qu'un PNG en garde tout ; sinon le contenu prend
       l'extension d'Imagine (#27006), série 326. Essai `turnsWaitAndContentsKeepTheirFile`.
 - [x] Variantes contextuelles allumées par défaut, leur arrêt étant enregistré dans `.imagine`, PSD et ATN (#32338), série 333. Essais
@@ -2437,8 +2452,7 @@ est terminée. Les écarts qui restent sont en section 7.
       #11743, #17406, #17407)
 - [ ] Un nouveau repère sur un plan de travail suit la couleur des repères de plan de travail ; PhotoCraft lui donne celle des
       repères ordinaires (#18988) : choix gardé, Imagine a les deux préférences.
-- [ ] Objets, à vérifier : #13595, #13063, #11729, #8653, #9396, #18533, #10888, #11011, #11247, #11252, #11392, #9731, #9798,
-      #16776, #12590.
+- [ ] Objets, à vérifier : #13063, #11729, #9396, #18533, #10888, #11011, #11252, #9731, #9798, #12590.
 - [x] Un recadrage de perspective non rectangulaire pixellise formes, remplissages et textes (#11800), essais de `core_test`. Un
       cadre rectangulaire, même tourné, les garde ; un objet dynamique reste modifiable dans tous les cas.
 - [x] Vérification mémoire de la série 410 : 2267 essais sur 2270 réussis, aucune erreur d'AddressSanitizer. Deux des trois échecs

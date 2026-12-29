@@ -163,6 +163,8 @@ and the state you reached.
 | P (crop in progress) | switch between moving the photo and moving the box in Classic Mode |
 | Arrows, Shift+arrows (crop) | move the photo or box by 1 or 10 pixels in the direction shown on screen |
 | Page Down / Page Up, arrows (Perspective Crop) | select the box, a corner or an edge, then move it by 1 pixel or 10 with Shift |
+| Tool letters, Ctrl + Z (Perspective Crop) | no effect once the quad is complete; Enter applies, Escape cancels |
+| Escape (Frame tool) | while drawing, create the frame as it stands |
 | O, Shift+O, X, H (crop box) | cycle overlays or orientations, swap width and height, show or hide the cropped area (H in default mode) |
 
 ## Type and paths
