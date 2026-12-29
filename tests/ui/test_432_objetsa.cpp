@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include "psdfiles.h"
 
 class UiTest432ObjetsA : public UiTests {
     Q_OBJECT
@@ -118,6 +119,123 @@ private slots:
             QCOMPARE(s->paths().size(), size_t(1));
             QVERIFY(s->activePath() < 0);
         }
+        s->setUnsaved(false);
+    }
+
+    // Vue agrandie, un clic au milieu du pixel d'un échantillon le prend, de tous les côtés à la même distance (PhotoCraft #33272)
+    void samplerTakenZoomedIn432()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::ColorSampler);
+        for (const double zoom : {1.0, 16.0, 32.0}) {
+            s->setSamplers({});
+            c->zoomTo(zoom, QPointF(c->width() / 2., c->height() / 2.));
+            c->centerOn({25.5, 30.5});
+            click(c, {25.5, 30.5});
+            QCOMPARE(s->samplers(), std::vector<QPoint>{QPoint(25, 30)});
+            click(c, {25.5, 30.5});
+            QCOMPARE(s->samplers().size(), size_t(1));
+        }
+        s->setUnsaved(false);
+    }
+
+    // Enregistrer par-dessus son propre PSD, sans image fusionnée cette fois, ne touche ni au tracé en cours d'une plume ni au
+    // tracé et aux points choisis ; de même par une action (PhotoCraft 3839d9a236, 4cc3f69c44)
+    void savingKeepsDraftAndChosenPath432()
+    {
+        const auto keep = qScopeGuard([was = QSettings().value(QStringLiteral("prefs/maximizePsd"))] {
+            if (was.isValid()) QSettings().setValue(QStringLiteral("prefs/maximizePsd"), was);
+            else QSettings().remove(QStringLiteral("prefs/maximizePsd"));
+        });
+        QTemporaryDir dir;
+        const QString own = dir.filePath(QStringLiteral("a.psd"));
+        MainWindow w;
+        QVERIFY(open(w));
+        QString error;
+        QVERIFY(psdfiles::write(own, w.currentCanvas()->session()->doc(), error));
+        QVERIFY(w.openFile(own));
+        CanvasWidget* c = w.currentCanvas();
+        QTRY_VERIFY(c->width() > 100);
+        c->setFocus();
+        Session* s = c->session();
+        QCOMPARE(QFileInfo(s->path()).fileName(), QStringLiteral("a.psd"));
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto save = [&](bool action, int maximize) {
+            QSettings().setValue(QStringLiteral("prefs/maximizePsd"), maximize);
+            s->setUnsaved(true);
+            if (!action) return w.command(QStringLiteral("file.save"))->trigger(), !s->isModified();
+            panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Copie", .steps = {{.command = "file.save", .label = "Enregistrer"}}}}}});
+            return panel->playAction(0, 0) && !s->isModified();
+        };
+        for (const Tool tool : {Tool::Pen, Tool::CurvaturePen})
+            for (const bool action : {false, true}) {
+                w.setTool(tool);
+                for (const QPointF p : {QPointF(60, 60), QPointF(160, 60), QPointF(160, 160)}) click(c, p);
+                QVERIFY(c->hasUnfinishedEdit());
+                QVERIFY(save(action, action));
+                QVERIFY(c->hasUnfinishedEdit());
+                click(c, {80, 180});
+                const int at = s->editedPath();
+                QVERIFY(s->pathAt(at));
+                QCOMPARE(s->pathAt(at)->subpaths.back().knots.size(), size_t(4));
+                QTest::keyClick(c, Qt::Key_Escape);
+                QVERIFY(!c->hasUnfinishedEdit());
+                s->setActivePath(at);
+                // Sélection directe : un point choisi
+                w.setTool(Tool::DirectSelection);
+                click(c, {160, 60});
+                const auto points = c->pathSelection();
+                QVERIFY(!points.empty());
+                QVERIFY(save(action, !action));
+                QCOMPARE(s->activePath(), at);
+                QCOMPARE(c->pathSelection(), points);
+                s->deletePath(at, QStringLiteral("Supprimer"));
+            }
+        s->setUnsaved(false);
+    }
+
+    // Le Trait d'un pixel, posé entre deux pixels, remplit une seule rangée ; à 45°, il garde son angle (PhotoCraft #9506)
+    void onePixelLineFillsOneRow432()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 100, 100);
+        QVERIFY(c);
+        Session* s = c->session();
+        if (w.command(QStringLiteral("view.snap"))->isChecked()) w.command(QStringLiteral("view.snap"))->trigger();
+        w.setTool(Tool::Line);
+        w.tools().shape.weight = 1;
+        w.tools().shape.alignEdges = true;
+        w.tools().foreground = Qt::black;
+        const auto drag = [&](QPointF from, QPointF to) {
+            mouse(c, QEvent::MouseMove, from);
+            mouse(c, QEvent::MouseButtonPress, from);
+            mouse(c, QEvent::MouseMove, to);
+            mouse(c, QEvent::MouseButtonRelease, to);
+        };
+        drag({10.2, 20.3}, {60.2, 20.3});
+        QVERIFY(s->doc().activeLayer()->shape);
+        // Les pixels touchés d'une image, et ceux qui sont noirs
+        const auto drawn = [&] {
+            QImage im(100, 100, QImage::Format_RGBA8888);
+            s->doc().composite(s->doc().bounds(), im.bits(), im.bytesPerLine());
+            QRect touched;
+            int black = 0;
+            for (int y = 0; y < 100; ++y)
+                for (int x = 0; x < 100; ++x)
+                    if (const int g = qGray(im.pixel(x, y)); g < 250) touched |= QRect(x, y, 1, 1), black += g == 0;
+            return std::pair{touched, black};
+        };
+        const auto [row, black] = drawn();
+        QCOMPARE(row.height(), 1);
+        QVERIFY(row.width() == 50 && black == 50);
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        QVERIFY(drawn().first.isNull());
+        drag({20.4, 40.7}, {60.4, 80.7});
+        const QRect slanted = drawn().first;
+        QCOMPARE(slanted.width(), slanted.height());
         s->setUnsaved(false);
     }
 };
