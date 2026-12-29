@@ -17216,11 +17216,11 @@ static void testFilters()
     img::fragment(fa, 8, 8);
     CHECK(std::abs(fa[(3 * 8 + 3) * 4 + 1] - 0.5f) < 1e-5f);
     // Fragmentation : un point donne quatre copies en diagonale, à 4 pixels (PhotoCraft 6d1e6e360b)
-    FloatImage dot = flat(16, 16, 0, 0, 0);
-    dot[(8 * 16 + 8) * 4] = 1;
-    img::fragment(dot, 16, 16);
+    FloatImage lone = flat(16, 16, 0, 0, 0);
+    lone[(8 * 16 + 8) * 4] = 1;
+    img::fragment(lone, 16, 16);
     for (int y = 0; y < 16; ++y)
-        for (int x = 0; x < 16; ++x) CHECK(std::abs(dot[static_cast<size_t>(y * 16 + x) * 4] - (std::abs(x - 8) == 4 && std::abs(y - 8) == 4 ? 0.25f : 0.0f)) < 1e-6f);
+        for (int x = 0; x < 16; ++x) CHECK(std::abs(lone[static_cast<size_t>(y * 16 + x) * 4] - (std::abs(x - 8) == 4 && std::abs(y - 8) == 4 ? 0.25f : 0.0f)) < 1e-6f);
     // Diffusion : les pixels viennent du voisinage (un aplat reste un aplat) ; Courbes de niveau
     FloatImage df = flat(8, 8, 0.3f, 0.3f, 0.3f);
     img::diffuse(df, 8, 8, 0, 0, img::DiffuseMode::Normal, 5);

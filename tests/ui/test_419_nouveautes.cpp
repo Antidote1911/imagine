@@ -45,16 +45,13 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         Session* s = w.newDocument(60, 60, true)->session();
         QAction* all = w.command(QStringLiteral("layer.rasterize.allLayers"));
-        w.updateActions();
-        QVERIFY(!all->isEnabled());
+        QTRY_VERIFY(!all->isEnabled());
         w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
         QVERIFY(s->doc().activeLayer()->smart);
-        w.updateActions();
-        QVERIFY(all->isEnabled());
+        QTRY_VERIFY(all->isEnabled());
         all->trigger();
         QVERIFY(!s->doc().activeLayer()->smart);
-        w.updateActions();
-        QVERIFY(!all->isEnabled());
+        QTRY_VERIFY(!all->isEnabled());
         s->setUnsaved(false);
     }
 };
