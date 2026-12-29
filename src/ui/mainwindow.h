@@ -1243,7 +1243,7 @@ private:
     // Derniers réglages de la boîte Remplir
     int fillScript_ = 0;        // script du motif, le dernier choisi
     bool fillScripted_ = false; // « Script » coché
-    int fillContents_ = 0, fillOpacity_ = 100;
+    int fillContents_ = 3, fillOpacity_ = 100; // Contenu pris en compte (fillwith::ContentAware)
     img::BlendMode fillMode_ = img::BlendMode::Normal;
     bool fillPreserve_ = false;
     bool fillAdapt_ = true; // « Adaptation de la couleur »

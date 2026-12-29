@@ -320,6 +320,45 @@ private slots:
         gamma->setValue(9.99);
         QCOMPARE(gamma->value(), 9.0);
     }
+
+    // Remplir s'ouvre sur Contenu pris en compte ; sans sélection, sur Couleur de premier plan, sans perdre ce choix ; Alt +
+    // Annuler rend les réglages de la première ouverture (PhotoCraft #14642, #17461)
+    void fillOpensOnContentAware()
+    {
+        MainWindow w;
+        QVERIFY(shown(w));
+        w.newDocument(100, 80, true);
+        Session* s = w.currentSession();
+        const auto look = [&](const std::function<void(QDialog*, QComboBox*)>& act) {
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                seen = true;
+                act(dlg, dlg->findChild<QComboBox*>());
+                if (dlg->isVisible()) dlg->reject();
+            });
+            w.command(QStringLiteral("edit.fill"))->trigger();
+            return seen;
+        };
+        QVERIFY(look([](QDialog*, QComboBox* c) { QCOMPARE(c->currentText(), QStringLiteral("Couleur de premier plan")); }));
+        s->combineSelection(img::Mask::rect(100, 80, {20, 20, 30, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QVERIFY(look([](QDialog* dlg, QComboBox* c) {
+            QCOMPARE(c->currentText(), QStringLiteral("Contenu pris en compte"));
+            c->setCurrentText(QStringLiteral("Noir"));
+            auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("fillMode"));
+            const int normal = mode->currentIndex();
+            mode->setCurrentIndex(mode->findText(QStringLiteral("Produit")));
+            auto* cancel = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel);
+            QTest::keyPress(dlg, Qt::Key_Alt, Qt::AltModifier);
+            QTest::mouseClick(cancel, Qt::LeftButton, Qt::AltModifier);
+            QTest::keyRelease(dlg, Qt::Key_Alt);
+            QVERIFY(dlg->isVisible());
+            QCOMPARE(c->currentText(), QStringLiteral("Contenu pris en compte"));
+            QCOMPARE(mode->currentIndex(), normal);
+        }));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest433Peinture> registered;

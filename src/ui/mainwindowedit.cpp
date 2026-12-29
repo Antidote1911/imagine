@@ -1437,15 +1437,12 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     // Historique : grisé sans source de la taille, du mode et de la profondeur du document (PhotoCraft #17464)
     auto* model = qobject_cast<QStandardItemModel*>(contents->model());
     if (model) model->item(contents->findData(History))->setEnabled(s->fillHistoryUsable());
-    if (fillContents_ == History && !s->fillHistoryUsable()) fillContents_ = Foreground;
     // Sans sélection, « Contenu pris en compte » n'a rien à remplir
     if (model && !s->doc().hasSelection()) model->item(contents->findData(ContentAware))->setEnabled(false);
-    if (fillContents_ == ContentAware && !s->doc().hasSelection()) fillContents_ = Foreground;
     // Toutes les encres d'un document Multicouche : ni l'un ni l'autre, qui lisent un calque (PhotoCraft #17479)
     if (s->allInks()) {
         if (model)
             for (const int k : {ContentAware, History}) model->item(contents->findData(k))->setEnabled(false);
-        if (fillContents_ == ContentAware || fillContents_ == History) fillContents_ = Foreground;
     }
     // Couleurs indexées et Bitmap : contenu pris en compte grisé, 50 % gris aussi en Bitmap, et la première ligne des modes se lit
     // « Seuil » (PhotoCraft #17476)
@@ -1454,9 +1451,13 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     for (const int k : {ContentAware, Gray}) {
         if (!threshold || (k == Gray && kind != img::ColorMode::Bitmap)) continue;
         if (model) model->item(contents->findData(k))->setEnabled(false);
-        if (fillContents_ == k) fillContents_ = Foreground;
     }
-    contents->setCurrentIndex(contents->findData(fillContents_));
+    // Un choix grisé laisse la place à Couleur de premier plan pour cette fois ; il revient quand il peut servir (PhotoCraft #17461)
+    const auto usable = [contents, model](int k) {
+        const int at = contents->findData(k);
+        return model && !model->item(at)->isEnabled() ? contents->findData(Foreground) : at;
+    };
+    contents->setCurrentIndex(usable(fillContents_));
     QColor custom = fillCustom_;
     std::optional<ToolState::PickedValues> customPick = fillCustomPick_; // ses valeurs Lab ou CMJN exactes
     // Les réglages d'une étape d'action dont la boîte s'ouvre
@@ -1574,7 +1575,14 @@ void MainWindow::fillDialog(int wanted, FillStart start)
     form->addRow(QString(), preserve);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // Alt + Annuler rend les réglages de la première ouverture (PhotoCraft #14642)
+    bindResetButton(&dlg, buttons->button(QDialogButtonBox::Cancel), [=] {
+        contents->setCurrentIndex(usable(ContentAware));
+        showSources(img::atn::Op::FillColor);
+        selectBlendMode(mode, img::BlendMode::Normal);
+        opacity->setValue(100);
+        if (preserve->isEnabled()) preserve->setChecked(false);
+    });
     imagepick::attachPick(&dlg, [this, s](QPoint p, Qt::KeyboardModifiers) {
         auto color = s->pickMask(p, imagepick::sampleSize()); // le masque visé, comme la Pipette (PhotoCraft #32942)
         if (!color) color = s->pickColor(p, imagepick::sampleSize());
