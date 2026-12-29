@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques et couches, série 429 (`test_428_calques.cpp`) : l'effet d'un filtre dynamique non pris en charge reste quand la
+      déformation enregistrée change ou disparaît, et ce filtre se copie quand il est masqué (#15448) ; aperçu de transformation
+      d'un groupe d'écrêtage avec ses modes et ses réglages (#27073) ; annuler la suppression ou le déplacement d'une couche rend
+      la cible et les yeux (#19853) ; Sélection automatique : Groupe, puis Calque (#11380). Mesure de #26781 : l'aperçu d'un
+      déplacement, image entière visible (6000 × 4000), passe d'environ 160 à 23 ms.
+- [ ] Effet d'un filtre dynamique non pris en charge gardé dans l'aperçu de la transformation manuelle (#15448) : sans essai.
 - [x] Fichiers et actions, série 429 (`test_427_fichiers.cpp`, `core_test`) : Plans de travail vers fichiers prend aussi les
       calques hors des plans qui changent le plan (#22400), et les ressources d'image d'un plan le plan seul ; une nouvelle table
       des couleurs rend les pixels que cachait l'entrée transparente (#3080) ; étapes `.atn` de plus : Rogner, Supprimer la

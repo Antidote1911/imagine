@@ -2171,6 +2171,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Indexed Color**: when you change the table and its transparent entry, the pixels it was hiding come back.
 - `.atn` actions: Trim, Defringe, Scale Effects, layer locks and links, layer comps, stack modes, video layers from a
   file, Split Channels and Merge Spot Channel are read, played and written.
+- **Smart Filters**: changing or removing an object's warp also keeps the effect of a filter that Imagine cannot render.
+  While hidden, that filter can be copied or moved to another layer.
+- **Free Transform**: in a clipping group, the preview takes blend modes and adjustment layers into account.
+- **Channels**: undoing a channel's deletion or move also brings back the targeted channel and the visible channels.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

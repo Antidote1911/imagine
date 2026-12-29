@@ -2350,6 +2350,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Actions `.atn` : Rogner, Supprimer la frange, Mettre les effets à l'échelle, les verrous et les liens de calques, les
   compositions de calques, les modes d'empilement, les calques vidéo d'après un fichier, Diviser les couches et
   Fusionner la couche de ton direct se lisent, se jouent et s'écrivent.
+- **Filtres dynamiques** : modifier ou retirer la déformation d'un objet garde aussi l'effet d'un filtre qu'Imagine ne
+  sait pas calculer. Masqué, ce filtre peut être copié ou déplacé sur un autre calque.
+- **Transformation manuelle** : dans un groupe d'écrêtage, l'aperçu tient compte des modes de fusion et des calques de
+  réglage.
+- **Couches** : annuler la suppression ou le déplacement d'une couche rend aussi la couche ciblée et les couches
+  affichées.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
