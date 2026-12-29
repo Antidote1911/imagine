@@ -1357,6 +1357,18 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         if (!QFileInfo(path).isFile()) return false;
         return op.v[0] != 0 ? replaceFootage(path) : newVideoLayerFromFile(path);
     }
+    case Kind::TextList: {
+        using List = img::TextContent::List;
+        if (op.v[0] < 0 || op.v[0] > double(List::Bullet)) return false;
+        const std::vector<int> texts = s->selectedTextLayers();
+        if (texts.empty() || !std::ranges::all_of(texts, unlocked)) return false;
+        s->changeTexts(texts, [list = static_cast<List>(static_cast<int>(op.v[0]))](const img::TextContent& was) {
+            img::TextContent t = was;
+            for (auto [i, last] = t.paragraphsIn(0, t.text.size()); i <= last; ++i) t.setList(i, list);
+            return t;
+        }, CanvasWidget::tr("Définir le style de paragraphe"));
+        return true;
+    }
     case Kind::LinkState: return s->linkLayers(op.v[0] != 0);
     case Kind::IndexedExact: {
         img::Document doc = d;

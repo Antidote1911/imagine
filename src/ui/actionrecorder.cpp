@@ -286,6 +286,8 @@ QString label(const Op& op)
     case Kind::SplitChannels: return ActionsPanel::tr("Diviser les couches");
     case Kind::AlteredVideo: return op.v[0] != 0 ? ActionsPanel::tr("Afficher la vidéo modifiée") : ActionsPanel::tr("Masquer la vidéo modifiée");
     case Kind::VideoFile: return op.v[0] != 0 ? ActionsPanel::tr("Remplacer le métrage") : ActionsPanel::tr("Nouveau calque vidéo d'après un fichier");
+    case Kind::TextList:
+        return op.v[0] == 0 ? ActionsPanel::tr("Retirer la liste") : img::TextContent::bulleted(static_cast<img::TextContent::List>(static_cast<int>(op.v[0]))) ? ActionsPanel::tr("Liste à puces") : ActionsPanel::tr("Liste numérotée");
     case Kind::LinkState: return op.v[0] != 0 ? ActionsPanel::tr("Lier les calques") : ActionsPanel::tr("Délier les calques");
     case Kind::MergeSpot: return ActionsPanel::tr("Fusionner la couche de ton direct");
     case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");

@@ -126,6 +126,77 @@ private slots:
         }
         for (auto* c : w.findChildren<CanvasWidget*>()) c->session()->setUnsaved(false);
     }
+
+    // Une liste posée sur les calques de texte choisis est une étape, rejouée sur ceux d'un autre document (PhotoCraft #26175)
+    void actionRecordsLists429()
+    {
+        using List = img::TextContent::List;
+        using Kind = img::atn::Op::Kind;
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int one = addText(s, content("un\ndeux", 40, 80)), two = addText(s, content("trois", 40, 220));
+        w.setTool(Tool::Type);
+        auto* panel = w.findChild<ActionsPanel*>();
+        const auto record = [&](const std::function<void()>& run) {
+            panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Liste"}}}});
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            run();
+            panel->stop();
+            return panel->sets()[0].actions[0].steps;
+        };
+        const auto kind = [](const img::ActionStep& step) { return img::atn::op(step.values); };
+        for (const auto& [button, list, name] : {std::tuple{0, List::Bullet, "Liste à puces"}, std::tuple{1, List::Decimal, "Liste numérotée"}}) {
+            s->setLayerSelection({one, two}, two);
+            const auto steps = record([&] { QTest::mouseClick(w.paragraphPanel()->listButton(button), Qt::LeftButton); });
+            QCOMPARE(s->doc().layer(one).text->lists, (std::vector<List>{list, list}));
+            QCOMPARE(steps.size(), size_t(1));
+            const auto op = kind(steps[0]);
+            QVERIFY(op && op->kind == Kind::TextList && op->v[0] == double(list));
+            QCOMPARE(QString::fromStdString(steps[0].label), QString::fromUtf8(name));
+            const auto kept = panel->sets();
+            // L'étape traverse un fichier .atn
+            img::atn::Report out, in;
+            const auto back = img::atn::read(img::atn::write(kept, out), in);
+            QVERIFY(back.size() == 1 && back[0].actions[0].steps[0].values == steps[0].values);
+            // Le même bouton retire la liste
+            const auto off = record([&] { QTest::mouseClick(w.paragraphPanel()->listButton(button), Qt::LeftButton); });
+            QVERIFY(s->doc().layer(one).text->lists.empty() && s->doc().layer(two).text->lists.empty());
+            QVERIFY(off.size() == 1 && kind(off[0]) && kind(off[0])->v[0] == 0);
+            QCOMPARE(QString::fromStdString(off[0].label), QStringLiteral("Retirer la liste"));
+            // Rejouée : les textes choisis d'un autre document, en un pas d'historique
+            panel->setSets(kept);
+            CanvasWidget* d = w.newDocument(300, 200, true);
+            const int there = addText(d->session(), content("a\nb\nc", 20, 60, 20));
+            const int count = d->session()->history().count();
+            QVERIFY(panel->playAction(0, 0));
+            QCOMPARE(d->session()->doc().layer(there).text->lists, (std::vector<List>{list, list, list}));
+            QCOMPARE(d->session()->history().count(), count + 1);
+            // Sans calque de texte choisi, ou s'il est verrouillé, l'étape s'arrête ; de même pour une valeur inconnue
+            const auto stops = [&](double value) {
+                img::ActionStep step = steps[0];
+                step.values = {img::atn::value({.kind = Kind::TextList, .v = {value}})};
+                panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Liste", .steps = {step}}}}});
+                bool asked = false;
+                QTimer::singleShot(0, &w, [&] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) asked = true, box->reject();
+                });
+                const bool played = panel->playAction(0, 0);
+                return !played && asked;
+            };
+            d->session()->doc().layer(there).locks = img::LockAll;
+            QVERIFY(stops(0));
+            d->session()->doc().layer(there).locks = 0;
+            QVERIFY(stops(99));
+            d->session()->setActiveLayer(0);
+            QVERIFY(stops(1));
+            d->session()->setUnsaved(false);
+            w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(c));
+        }
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest429ObjetsA> registered;

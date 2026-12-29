@@ -247,6 +247,18 @@
         <translation>Hide Altered Video</translation>
     </message>
     <message>
+        <source>Retirer la liste</source>
+        <translation>Remove List</translation>
+    </message>
+    <message>
+        <source>Liste à puces</source>
+        <translation>Bulleted List</translation>
+    </message>
+    <message>
+        <source>Liste numérotée</source>
+        <translation>Numbered List</translation>
+    </message>
+    <message>
         <source>Remplacer le métrage</source>
         <translation>Replace Footage</translation>
     </message>

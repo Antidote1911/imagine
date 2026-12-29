@@ -1535,7 +1535,9 @@ bool applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
         characters |= t.charRuns() != was.charRuns();
         paragraphs |= t.paraStyles() != was.paraStyles() || t.lists != was.lists;
     }
+    const bool lists = tools.listChosen && std::ranges::any_of(changed, [&](const auto& c) { return c.second.lists != doc.layer(c.first).text->lists; });
     for (const auto& [i, t] : changed) session.setLayerText(i, t);
+    if (lists) recorder::add({.kind = recorder::Kind::TextList, .v = {double(tools.textList())}}); // (PhotoCraft #26175)
     session.commitText(!label.isEmpty()            ? label
                        : characters == paragraphs ? CanvasWidget::tr("Modifier le calque de texte")
                        : characters               ? CanvasWidget::tr("Définir le style de caractère")
