@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Boîtes de réglage et de filtre, série 423 (`test_423_fichiers.cpp`) : valeurs d'usine par Alt + Réinitialiser ; alerte de
+      plage dans toutes les boîtes de filtre ; Isohélie, Seuil et Utiliser l'ancienne version ouverts aux valeurs neutres ; signe
+      de Couleur et Ton moyen (#26567) ; ordre des méthodes de Tons HDR (#14725) ; pas de 0,01 de la rotation arbitraire (#14462)
+      ; retour à la liste de Fusion HDR Pro (#22453).
+- [x] Texte, tracés, cadres et sélections, série 423 (`test_422_objetsa.cpp`) : clic dans la sélection qui la supprime (#11782,
+      #12853, #18116) ; repères en tirets (#18989) ; cadre vide aimanté par ses bords (#15155) ; portée de l'outil Ajout de point
+      d'ancrage (#12732) ; ordre des tracés vers Illustrator (#13776) ; commandes de texte sur tous les textes choisis (#32349),
+      conversion grisée pendant la saisie (#18339), Maj + clic du texte (#17916) ; conseil de la Pipette (#17729).
 - [x] Peinture, série 423 (`test_420_peinture.cpp`) : couleur montrée en direct sur le texte, la forme et l'arrêt de dégradé
       (#9886) ; noir qui garde sa teinte dans le sélecteur (#19690) ; « ? » des couleurs de texte différentes et du masque de
       texte (#19548, #12081) ; curseurs d'Onde ; alertes de plage de six filtres (#31639) ; Déplacement basé sur le contenu refusé
@@ -50,8 +58,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       calques dans une action (#7181), propre à Imagine dans un `.atn` ; Tracés vers Illustrator (#13776).
 - [ ] Les `.mnu` de Photoshop ne se lisent pas : celui d'Imagine est son propre XML (#9643, #15918, #15978). Un vrai WebP animé et
       un JPEG coupé venus d'un autre logiciel : à essayer.
-- [ ] OpenEXR : les primaires déclarées par le fichier ne sont pas lues ; l'ouverture en ACEScg vaut donc aussi pour un fichier
-      qui déclare Rec. 709 (#4908).
+- [x] OpenEXR : un fichier qui déclare d'autres primaires que celles d'ACEScg s'ouvre en sRVB linéaire (#4908), série 423,
+      `test_423_fichiers.cpp`.
+- [ ] OpenEXR : d'autres primaires déclarées (Rec. 2020, P3…) sont prises pour du sRVB linéaire, sans conversion.
 - [x] Nouveautés de PhotoCraft du 29 décembre 2026 (`test_422_nouveautes.cpp`, `core_test`) : courbes de Densité − sans Protéger
       les tons en RVB 8 bits, à deux niveaux des mesures (#12679) ; flammes multiples qui suivent les virages (#30290) ; Maj +
       clic du Pinceau sur un calque neuf (#32202) ; calque de texte vidé (#33088) ; taille nulle ignorée par l'Échelle basée sur
