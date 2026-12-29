@@ -99,6 +99,7 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QShortcut>
 #include <QString>
 #include <QStringList>
 #include <QTabBar>
@@ -1299,6 +1300,8 @@ bool MainWindow::closeTab(int index, bool several, CloseAnswers* answers)
                 QMessageBox box(QMessageBox::Question, tr("Fermer le document"), tr("Enregistrer les modifications de « %1 » ?").arg(s->title()),
                                 QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
                 box.setDefaultButton(QMessageBox::Save);
+                // Ctrl+D répond « Ne pas enregistrer » (PhotoCraft #533) ; Alt et la lettre soulignée d'un bouton aussi
+                connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_D), &box), &QShortcut::activated, box.button(QMessageBox::Discard), &QAbstractButton::click);
                 QCheckBox* all = nullptr;
                 if (answers && std::ranges::count_if(answers->asked, [this](const QPointer<Session>& o) { return o && o->isModified() && !viewsOf(o).empty(); }) > 1) {
                     all = new QCheckBox(tr("Appliquer à tous"));
