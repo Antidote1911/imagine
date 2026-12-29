@@ -40277,6 +40277,10 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>disabled layer masks are not saved in OpenRaster</translation>
     </message>
     <message>
+        <source>les masques vectoriels désactivés ne sont pas enregistrés en OpenRaster</source>
+        <translation>disabled vector masks are not saved in OpenRaster</translation>
+    </message>
+    <message>
         <source>les masques vectoriels sont appliqués aux pixels du calque</source>
         <translation>vector masks are applied to the layer pixels</translation>
     </message>
@@ -43552,6 +43556,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>les masques de fusion désactivés ne sont pas enregistrés en OpenRaster</source>
         <translation>disabled layer masks are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>les masques vectoriels désactivés ne sont pas enregistrés en OpenRaster</source>
+        <translation>disabled vector masks are not saved in OpenRaster</translation>
     </message>
     <message>
         <source>les masques vectoriels sont appliqués aux pixels du calque</source>

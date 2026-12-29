@@ -427,7 +427,8 @@ struct Writer {
             if (l.fill || l.text || l.smart || l.shape)
                 warnings.layer(name, tr("les calques de texte, de forme, de remplissage et les objets dynamiques sont enregistrés comme leurs pixels"));
             if (l.mask) warnings.layer(name, l.mask->shown() ? tr("les masques de fusion sont appliqués aux pixels du calque") : tr("les masques de fusion désactivés ne sont pas enregistrés en OpenRaster"));
-            if (l.vmask && !l.shape) warnings.layer(name, tr("les masques vectoriels sont appliqués aux pixels du calque"));
+            if (l.vmask && !l.shape)
+                warnings.layer(name, l.vmask->enabled ? tr("les masques vectoriels sont appliqués aux pixels du calque") : tr("les masques vectoriels désactivés ne sont pas enregistrés en OpenRaster"));
             if (dry) {
                 x.writeEndElement();
                 continue;
