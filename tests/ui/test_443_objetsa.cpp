@@ -68,6 +68,36 @@ private slots:
         QCOMPARE(s->doc().depth(s->doc().active()), 1);
         QVERIFY(s->doc().activeLayer()->groupLocks & img::LockAll);
     }
+
+    // Un PSD en Couleurs indexées ou Bitmap dit ce qu'aplatir fait perdre, même avec un seul calque (PhotoCraft #4816)
+    void flatPsdWarns443()
+    {
+        img::Document d(8, 8);
+        d.layer(d.addLayer("Fond")).pixels.fillRect({0, 0, 8, 8}, {255, 255, 255, 255});
+        d.color.format.mode = img::ColorMode::Bitmap;
+        const auto warned = [](const img::Document& doc) {
+            std::string error;
+            std::vector<std::string> notes;
+            if (img::writePsd(doc, error, &notes).empty()) return -1;
+            return int(std::ranges::count_if(notes, [](const std::string& n) { return n.find("image est aplatie") != std::string::npos; }));
+        };
+        QCOMPARE(warned(d), 0);
+        const std::pair<const char*, std::function<void(img::Layer&)>> cases[] = {
+            {"masqué", [](img::Layer& l) { l.visible = false; }},
+            {"opacité", [](img::Layer& l) { l.opacity = 128; }},
+            {"fond", [](img::Layer& l) { l.fillOpacity = 128; }},
+            {"mode", [](img::Layer& l) { l.blend = img::BlendMode::Multiply; }},
+            {"masque", [](img::Layer& l) { l.mask = img::LayerMask(255); }},
+            {"texte", [](img::Layer& l) { l.text = std::make_shared<const img::TextContent>(); }},
+        };
+        for (const auto& [name, change] : cases) {
+            img::Document one = d;
+            change(one.layer(0));
+            QVERIFY2(warned(one) == 1, name);
+        }
+        d.addLayer("Deux");
+        QCOMPARE(warned(d), 1);
+    }
 };
 
 static const UiTestsIn<UiTest443ObjetsA> registered;
