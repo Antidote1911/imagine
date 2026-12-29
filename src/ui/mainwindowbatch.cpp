@@ -716,9 +716,10 @@ int MainWindow::runDroplet(const QString& path, const QStringList& files)
     return runBatch(*st, &errors, true);
 }
 
-void MainWindow::logHistory(const QString& label, bool opening)
+void MainWindow::logHistory(const QString& label, bool opening, Session* session)
 {
-    if (!prefs_.historyLog || prefs_.historyLogFile.isEmpty() || (prefs_.historyLogDetail == 0 && !opening)) return;
+    const bool toFile = prefs_.historyLogTo != 0 && !prefs_.historyLogFile.isEmpty(), toMetadata = prefs_.historyLogTo != 1 && session;
+    if (!prefs_.historyLog || (!toFile && !toMetadata) || (prefs_.historyLogDetail == 0 && !opening)) return;
     QString line = label;
     if (prefs_.historyLogDetail == 2 && !runningCommand_.isEmpty()) {
         line += QStringLiteral("  ") + runningCommand_;
@@ -729,6 +730,8 @@ void MainWindow::logHistory(const QString& label, bool opening)
             if (!values.isEmpty()) line += QStringLiteral("  ") + values.join(QStringLiteral(" ; "));
         }
     }
+    if (toMetadata) session->logToMetadata(line);
+    if (!toFile) return;
     // Un échec ne reprend ni le travail ni la ligne : il se dit une fois, avec le fichier et la raison (PhotoCraft)
     QFile file(prefs_.historyLogFile);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text) || file.write(line.toUtf8() + '\n') < 0 || !file.flush())

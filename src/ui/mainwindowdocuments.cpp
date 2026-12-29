@@ -316,8 +316,8 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (recovery_) recovery_->watch(session);
         if (scratch_) scratch_->watch(session);
         if (!property("linksNotWatched").toBool()) watchLinks(session); // le pilotage sans écran ne lit que ses dossiers (src/remote)
-        logHistory(QString::fromStdString(session->history().label(0)), true);
-        connect(session, &Session::committed, this, [this](const QString& label) { logHistory(label); });
+        logHistory(QString::fromStdString(session->history().label(0)), true, session);
+        connect(session, &Session::committed, this, [this, session](const QString& label) { logHistory(label, false, session); });
     }
     connect(session, &Session::titleChanged, canvas, [this, canvas] {
         updateTabTitle(canvas);

@@ -136,6 +136,10 @@ public:
     // Fichier › Automatisation › Modules externes Generator › Fichiers d'image : activé pour ce document (hors historique, comme dans Photoshop)
     bool imageAssets() const { return imageAssets_; }
     void setImageAssets(bool on) { imageAssets_ = on; }
+    // Journal de l'historique dans les métadonnées : les lignes s'ajoutent à l'historique que garde le fichier, et entrent dans
+    // le paquet à l'enregistrement. Annuler ne les retire pas
+    void logToMetadata(const QString& line);
+    void writeLogToMetadata();
     // Fichier › Informations : une étape de l'historique
     // xmp : le paquet où les données audio et vidéo ont changé ; sans lui, celui du document
     void setFileInfo(const img::Document::FileInfo& info, const std::optional<std::string>& xmp = {})
@@ -2023,6 +2027,7 @@ private:
     bool vectorDensityEdit_ = false, vectorFeatherEdit_ = false; // lequel des deux, pour nommer l'étape
     int selectedNote_ = -1;
     std::vector<std::pair<uint64_t, int>> deletedNotes_; // états nés d'une suppression d'annotation, et son rang
+    std::optional<std::string> historyLog_; // le journal entier, celui du fichier compris
     bool imageAssets_ = false;
     bool upright_ = false;
     std::vector<uint32_t> selectedSlices_;

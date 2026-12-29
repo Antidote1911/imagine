@@ -456,6 +456,15 @@ std::string xmpWithDescription(std::string xmp, const std::string& description)
     return xmp;
 }
 
+std::string xmpWithHistory(const std::string& xmp, std::string_view history)
+{
+    std::string clean = xmpWithout(xmp, [](std::string_view name) { return name == "photoshop:History"; });
+    if (clean.empty() && !blank(xmp)) return xmp;
+    return xmpWithDescription(std::move(clean), "<rdf:Description rdf:about=\"\" xmlns:rdf=\"" + std::string(kRdf) +
+                                                    "\" xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\"><photoshop:History>" + escaped(history) +
+                                                    "</photoshop:History></rdf:Description>");
+}
+
 std::string xmpEscaped(std::string_view text) { return escaped(text); }
 
 std::string startingXmp(const Document& doc, const std::string& creator, const std::string& now)

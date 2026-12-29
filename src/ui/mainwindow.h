@@ -660,8 +660,9 @@ public:
     // Gestionnaire d'événements de script : lance les scripts et actions liés à l'événement (identifiant de PhotoCraft) ;
     // rend leur nombre. Un événement venu d'un script lancé par un événement ne relance rien.
     int fireScriptEvent(const QString& event);
-    // Préférences › Journal de l'historique ; opening : un document créé, ouvert ou fermé
-    void logHistory(const QString& label, bool opening = false);
+    // Préférences › Journal de l'historique ; opening : un document créé, ouvert ou fermé ; session : celui dont les métadonnées
+    // reçoivent la ligne
+    void logHistory(const QString& label, bool opening = false, Session* session = nullptr);
     QString runningCommand_; // l'identifiant de la commande de menu en cours
     // Fichier › Automatisation › Créer un droplet… (PhotoCraft) : la boîte, le fichier et son lanceur
     bool createDroplet();

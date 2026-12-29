@@ -47,6 +47,8 @@ std::string documentXmp(const Document& doc);
 std::string startingXmp(const Document& doc, const std::string& creator, const std::string& now);
 // Le paquet (un neuf s'il est vide) avec cet élément rdf:Description de plus ; un paquet sans élément RDF reste tel quel
 std::string xmpWithDescription(std::string xmp, const std::string& description);
+// Le paquet avec cet historique de Photoshop (photoshop:History) à la place du sien ; un paquet mal formé reste tel quel
+std::string xmpWithHistory(const std::string& xmp, std::string_view history);
 std::string xmpEscaped(std::string_view text);
 // Le paquet présenté : de <x:xmpmeta> à </x:xmpmeta>, un élément par ligne, en retrait selon sa profondeur. Un paquet mal
 // formé, ou dont un saut de ligne changerait une valeur, est rendu tel quel

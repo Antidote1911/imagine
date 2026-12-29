@@ -74,9 +74,11 @@ struct Preferences {
     bool galleryMenus = false; // Modules externes › Afficher tous les groupes et noms de la Galerie de filtres
     bool generatorEnabled = false; // Modules externes › Activer le générateur (Fichier › Automatisation › Modules externes Generator › Fichiers d'image)
     QString extraPluginsFolder;
-    // Journal de l'historique (PhotoCraft, historyLog) : un fichier texte où s'ajoute une ligne par état ; détail : 0 les
+    // Journal de l'historique (PhotoCraft, historyLog) : une ligne par état, dans les métadonnées du document (0), dans un
+    // fichier texte (1) ou dans les deux (2) ; détail : 0 les
     // sessions seulement (documents créés, ouverts, fermés), 1 concis, 2 détaillé (avec la commande)
     bool historyLog = false;
+    int historyLogTo = 1;
     QString historyLogFile;
     int historyLogDetail = 0; // Sessions seulement au départ (PhotoCraft #25939)
     // Gestion des fichiers

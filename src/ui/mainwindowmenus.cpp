@@ -809,14 +809,14 @@ void MainWindow::createMenus()
             if (Session* s = currentSession()) s->finishLate();
             // Une action jouée attend chaque étape
             const Session::Later later(actionsPanel_ && actionsPanel_->playing() ? nullptr : currentSession());
-            if (undo && currentSession() && currentSession()->history().canUndo()) logHistory(tr("Annuler"));
-            if (redo && currentSession() && currentSession()->history().canRedo()) logHistory(tr("Rétablir"));
+            if (undo && currentSession() && currentSession()->history().canUndo()) logHistory(tr("Annuler"), false, currentSession());
+            if (redo && currentSession() && currentSession()->history().canRedo()) logHistory(tr("Rétablir"), false, currentSession());
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             // Alt + clic reprend la commande d'origine. Une action enregistre alors ce filtre et ses nouveaux réglages.
             const bool editLast = id == QLatin1String("filter.lastFilter") && QApplication::keyboardModifiers() == Qt::AltModifier && canEditLastFilter();
             const QString commandId = editLast ? lastFilterCommand_ : id;
             const bool announced = recordable && actionsPanel_;
-            if (announced) actionsPanel_->noteValues(prefs_.historyLog && prefs_.historyLogDetail == 2 && !prefs_.historyLogFile.isEmpty());
+            if (announced) actionsPanel_->noteValues(prefs_.historyLog && prefs_.historyLogDetail == 2 && (prefs_.historyLogTo != 1 || !prefs_.historyLogFile.isEmpty()));
             if (announced && !actionsPanel_->beginCommand(commandId, actionLabel(editLast ? commands_.value(commandId) : a))) return;
             const struct End {
                 ActionsPanel* panel;

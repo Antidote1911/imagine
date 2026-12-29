@@ -179,6 +179,60 @@ private slots:
         QVERIFY(close(inksAt(s, 5, 60), fore) && close(inksAt(s, 195, 60), back));
         s->setUnsaved(false);
     }
+
+    // Journal de l'historique dans les métadonnées : il suit celui que garde le fichier, et Annuler ne l'efface pas
+    void historyLogInMetadata()
+    {
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        QTemporaryDir dir;
+        MainWindow w;
+        CanvasWidget* canvas = open(w, 40, 30);
+        QVERIFY(canvas);
+        const auto choose = [&](int to, const QString& file) {
+            QTimer::singleShot(0, &w, [=] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto closeAnyway = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* on = dlg->findChild<QCheckBox*>(QStringLiteral("prefHistoryLog"));
+                auto* target = dlg->findChild<QComboBox*>(QStringLiteral("prefHistoryLogTo"));
+                auto* field = dlg->findChild<QLineEdit*>(QStringLiteral("prefHistoryLogFile"));
+                QVERIFY(on && target && field);
+                field->setText(file);
+                on->setChecked(true);
+                target->setCurrentIndex(to);
+                QCOMPARE(field->isEnabled(), to != 0);
+                dlg->findChild<QComboBox*>(QStringLiteral("prefHistoryLogDetail"))->setCurrentIndex(1);
+                dlg->accept();
+            });
+            w.command(QStringLiteral("edit.preferences.historyLog"))->trigger();
+        };
+        Session* s = canvas->session();
+        s->doc().xmp = img::xmpWithHistory(s->doc().xmp, "Avant");
+        choose(0, {});
+        s->fill(img::Rgba8{255, 0, 0, 255}, {}, QStringLiteral("Remplir"));
+        w.command(QStringLiteral("edit.undo"))->trigger();
+        const QString path = dir.filePath(QStringLiteral("journal.psd"));
+        QVERIFY(w.writeSessionFile(s, path, false));
+        const auto kept = [](const std::string& xmp) { return xmpHistory(QString::fromStdString(xmp)).split(QLatin1Char('\n'), Qt::SkipEmptyParts); };
+        QCOMPARE(kept(s->doc().xmp), (QStringList{QStringLiteral("Avant"), QStringLiteral("Remplir"), QStringLiteral("Annuler")}));
+        // Les deux : la ligne va aussi dans le fichier texte, et l'enregistrement suivant ne répète pas les premières
+        const QString text = dir.filePath(QStringLiteral("journal.txt"));
+        choose(2, text);
+        s->fill(img::Rgba8{0, 0, 255, 255}, {}, QStringLiteral("Remplir en <bleu>"));
+        const QString second = dir.filePath(QStringLiteral("suite.psd"));
+        QVERIFY(w.writeSessionFile(s, second, true));
+        QVERIFY(w.openFile(second));
+        CanvasWidget* again = w.currentCanvas();
+        QVERIFY(again && again != canvas);
+        QCOMPARE(kept(again->session()->doc().xmp).mid(0, 4),
+                 (QStringList{QStringLiteral("Avant"), QStringLiteral("Remplir"), QStringLiteral("Annuler"), QStringLiteral("Remplir en <bleu>")}));
+        QFile f(text);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(f.readAll()).startsWith(QStringLiteral("Remplir en <bleu>\n")));
+        s->setUnsaved(false);
+        again->session()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest428Peinture> registered;

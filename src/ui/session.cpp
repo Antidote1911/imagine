@@ -22,6 +22,7 @@
 #include "core/smartobject.h"
 #include "core/smartwarp.h"
 #include "core/projection.h"
+#include "core/xmp.h"
 
 #include "filebands.h"
 #include "imageio.h"
@@ -1285,6 +1286,18 @@ std::function<img::ToolColor(const img::ToolColor&)> Session::pencilComponentCol
         const std::optional<float> gray = img::pencilMaskGray(color, c);
         return gray ? grayLevel(color, *gray) : c;
     };
+}
+
+void Session::logToMetadata(const QString& line)
+{
+    if (!historyLog_) historyLog_ = img::xmpValue(doc_.xmp, "photoshop:History").value_or(std::string());
+    if (!historyLog_->empty() && historyLog_->back() != '\n') *historyLog_ += '\n';
+    *historyLog_ += line.toStdString() + '\n';
+}
+
+void Session::writeLogToMetadata()
+{
+    if (historyLog_) doc_.xmp = img::xmpWithHistory(doc_.xmp, *historyLog_);
 }
 
 img::ToolColor Session::eraserColor(const img::ToolColor& c) const
