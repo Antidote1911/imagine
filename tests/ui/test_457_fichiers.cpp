@@ -514,6 +514,31 @@ private slots:
         QVERIFY(profile(img::ColorPolicy::Convert, true, false).contains(QStringLiteral("sRGB")));
         QCOMPARE(asked, 1);
     }
+
+    // Un texte de PSD sans pixels se dessine aussi en ligne de commande (PhotoCraft #1406)
+    void commandLineDrawsBarePsdText()
+    {
+        QTemporaryDir dir;
+        img::Document d(300, 200);
+        img::TextContent t;
+        t.text = "Mot";
+        t.size = 40;
+        t.m = {1, 0, 0, 1, 60, 100};
+        img::Layer l;
+        l.name = "Mot";
+        l.text = std::make_shared<const img::TextContent>(t);
+        d.restore({l}, 0);
+        std::string error;
+        const auto bytes = img::writePsd(d, error);
+        const QString path = dir.filePath(QStringLiteral("texte.psd")), out = dir.filePath(QStringLiteral("texte.png"));
+        QVERIFY(writeFile(path, QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()))));
+        QCOMPARE(QProcess::execute(QStringLiteral(IMAGINE_CLI), {QStringLiteral("convert"), path, out}), 0);
+        const QImage image = QImage(out).convertToFormat(QImage::Format_ARGB32);
+        int drawn = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) drawn += qAlpha(image.pixel(x, y)) > 128;
+        QVERIFY2(drawn > 200, qPrintable(QString::number(drawn)));
+    }
 };
 
 static const UiTestsIn<UiTest457Fichiers> registered;
