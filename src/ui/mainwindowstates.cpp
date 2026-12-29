@@ -822,6 +822,9 @@ void MainWindow::updateActions()
         const img::ColorMode mode = s->doc().color.format.mode;
         refuse("filter.video.deInterlace", !s->grayTarget() && (mode == img::ColorMode::Cmyk || mode == img::ColorMode::Indexed));
         refuse("filter.other.hsbHsl", one || (s->editingMask() && !s->editingFilterMask()));
+        // Les deux filtres d'objectif et Point de fuite : jamais sur un masque ou une couche ciblés (PhotoCraft #10457)
+        const bool plane = s->alphaTarget() >= 0 || (s->editingMask() && !s->editingFilterMask());
+        for (const char* id : {"filter.lensCorrection", "filter.adaptiveWideAngle", "filter.vanishingPoint"}) refuse(id, plane);
         // Six filtres que l'application de référence n'offre pas dans ces modes et ces profondeurs ; un masque ou une couche alpha
         // les prend encore (PhotoCraft #29593, #29824, #30240, #30255, #30719, #30822, #31313)
         const img::SampleType depth = s->doc().color.format.sample;

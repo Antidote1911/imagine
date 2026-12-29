@@ -517,6 +517,30 @@ private slots:
         QCOMPARE(autoMix([&] { w.editSmartFilter(s->doc().active(), 0); }, false), plain);
         s->setUnsaved(false);
     }
+
+    // Correction de l'objectif, Grand-angle adaptatif et Point de fuite : grisés quand un masque ou une couche est ciblé
+    void lensFiltersNeedTheLayerPixels()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 30, false)->session();
+        const auto check = [&](bool on) {
+            for (const char* id : {"filter.lensCorrection", "filter.adaptiveWideAngle", "filter.vanishingPoint"})
+                QCOMPARE(w.command(QLatin1String(id))->isEnabled(), on);
+            QVERIFY(w.command(QStringLiteral("filter.liquify"))->isEnabled()); // Fluidité suit la cible
+        };
+        check(true);
+        w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
+        QVERIFY(s->editingMask());
+        check(false);
+        s->setEditingMask(false);
+        check(true);
+        w.command(QStringLiteral("select.editInQuickMaskMode"))->trigger();
+        check(false);
+        w.command(QStringLiteral("select.editInQuickMaskMode"))->trigger();
+        check(true);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
