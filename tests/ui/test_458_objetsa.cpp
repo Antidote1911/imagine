@@ -2,8 +2,10 @@
 
 #include "actionspanel.h"
 #include "core/base64.h"
+#include "core/pathsymmetry.h"
 #include "core/psd/atn.h"
 #include "core/psd/descriptor.h"
+#include "core/shapes.h"
 
 class UiTest458ObjetsA : public UiTests {
     Q_OBJECT
@@ -18,6 +20,17 @@ class UiTest458ObjetsA : public UiTests {
         const auto sets = img::atn::read(bytes, back);
         if (sets.size() != 1 || sets[0].actions.size() != 1 || sets[0].actions[0].steps.size() != 1) return {};
         return sets[0].actions[0].steps[0];
+    }
+    // La ligne cochée du menu de symétrie de l'outil courant ; vide s'il n'y en a pas exactement une
+    static QString ticked(MainWindow& w)
+    {
+        QStringList on;
+        w.findChild<OptionsBar*>()->refresh();
+        for (QToolButton* b : w.findChild<OptionsBar*>()->findChildren<QToolButton*>(QStringLiteral("symmetry")))
+            if (b->isVisible())
+                for (QAction* a : b->menu()->actions())
+                    if (a->isChecked()) on << a->text();
+        return on.size() == 1 ? on[0] : QString();
     }
 
 private slots:
@@ -100,6 +113,49 @@ private slots:
             QCOMPARE(sizes[1].height(), sizes[0].height() - 40); // la largeur, elle, est bornée par le petit écran des essais
             QSettings().remove(QLatin1String(key));
         }
+        s->setUnsaved(false);
+    }
+
+    // Symétrie : le menu coche aussi le type courbe en vigueur, et le .imagine le garde ; celle d'un calque s'y garde de même
+    void symmetryTypeIsKept458()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(200, 200, true)->session();
+        w.setTool(Tool::Brush);
+        QCOMPARE(ticked(w), QString());
+        QTemporaryDir dir;
+        const auto reopened = [&](const QString& name) {
+            const QString path = dir.filePath(name);
+            return w.writeSessionFile(s, path, true) && w.openFile(path) ? w.currentSession() : nullptr;
+        };
+        const QStringList names{QStringLiteral("Ondulation"), QStringLiteral("Cercle"), QStringLiteral("Spirale"), QStringLiteral("Lignes parallèles")};
+        for (int i = 0; i < names.size(); ++i) {
+            w.chooseSymmetry(recorder::Op::SymmetryCurves + i, -1, false);
+            QCOMPARE(ticked(w), names[i]);
+        }
+        Session* back = reopened(QStringLiteral("courbe.imagine"));
+        QVERIFY(back && back != s);
+        QVERIFY(back->doc().paths == s->doc().paths);
+        QCOMPARE(ticked(w), names.last());
+        back->setUnsaved(false);
+        w.documentArea()->tabs()->setCurrentIndex(0);
+        QCOMPARE(w.currentSession(), s);
+        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Vertical), 1, false);
+        QCOMPARE(ticked(w), QStringLiteral("Vertical"));
+
+        // D'après le tracé d'un calque de forme ; aucune ligne du menu n'est la sienne
+        s->newShapeLayer(img::rectShape(40, 40, 60, 60), {90, 90, 90, 255}, QStringLiteral("Rectangle"), std::nullopt);
+        QVERIFY(s->makeSymmetryPath(Session::kLayerPath));
+        QCOMPARE(ticked(w), QString());
+        back = reopened(QStringLiteral("calque.imagine"));
+        QVERIFY(back && back != s && back->symmetry());
+        QCOMPARE(back->symmetry()->layer, back->doc().activeLayer()->uid);
+        QVERIFY(back->symmetry()->axis == s->symmetry()->axis);
+        QVERIFY(back->disableSymmetry());
+        back->setUnsaved(false);
         s->setUnsaved(false);
     }
 

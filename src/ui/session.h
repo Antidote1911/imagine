@@ -2370,7 +2370,7 @@ private:
     // le reste (PhotoCraft #28367)
     bool quickHiddenByAlpha_ = false;
     int quickRow() const; // le rang de la couche du mode Masque, -1 sans elle
-    void addSymmetryPath(const QString& type, img::Path path, std::optional<img::SymmetryMode> mode);
+    void addSymmetryPath(const QString& type, img::Path path, std::optional<img::SymmetryMode> mode, std::optional<img::SymmetryCurve> curve = {});
     void leaveAlphaTarget();
     img::Document opened_;
     bool activeLayerOnly_ = false;

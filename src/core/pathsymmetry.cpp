@@ -61,7 +61,9 @@ std::optional<Symmetry> presetOfPath(const NamedPath& named)
 std::optional<Symmetry> symmetryOfPath(const NamedPath& path, std::string* why)
 {
     if (auto preset = presetOfPath(path)) return preset;
-    return Symmetry::fromPath(path.path, path.name, why);
+    auto s = Symmetry::fromPath(path.path, path.name, why);
+    if (s && path.symmetry) s->curve = path.symmetry->curve;
+    return s;
 }
 
 int activeSymmetryPath(const Document& doc)

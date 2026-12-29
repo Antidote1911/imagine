@@ -63,11 +63,13 @@ struct Path {
 // Un tracé de symétrie de peinture, créé par le menu papillon ou par « Créer un tracé de symétrie » (PhotoCraft
 // PathSymmetry) : preset est la symétrie droite que ses axes dessinent (absente : les traits se reflètent par rapport au
 // tracé lui-même), count le nombre de segments lu dans le fichier (absent : le nombre de sous-tracés), active la symétrie
-// en vigueur (au plus un tracé). Désactivé, il reste dans le panneau comme un tracé ordinaire.
+// en vigueur (au plus un tracé). Désactivé, il reste dans le panneau comme un tracé ordinaire. curve : le type courbe choisi
+// dans le menu, propre à Imagine ; les traits se reflètent par rapport au tracé.
 struct PathSymmetry {
     std::optional<SymmetryMode> preset;
     std::optional<int> count;
     bool active = false;
+    std::optional<SymmetryCurve> curve = {};
     bool operator==(const PathSymmetry&) const = default;
 };
 

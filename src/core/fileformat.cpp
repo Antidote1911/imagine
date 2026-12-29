@@ -5,6 +5,7 @@
 #include "depthlink.h"
 #include "displacelink.h"
 #include "dynamicmask.h"
+#include "pathsymmetry.h"
 #include "propertylink.h"
 #include "parallel.h"
 #include "smartobject.h"
@@ -43,6 +44,7 @@ constexpr uint32_t kVersionWithHistory = 9; // au moins, pour un document qui ga
 
 // Un masque dont un lecteur qui ne connaît pas les masques composés perdrait quelque chose
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
+constexpr uint8_t kSymmetryCurve = 200; // premier type courbe dans « PSYM »
 constexpr int64_t kMaxCoord = 1 << 28; // position d'un calque ou d'une tuile, en pixels
 
 // Clés des modes de fusion du PSD, complétées par celles des six modes propres à Paint.NET.
@@ -2025,13 +2027,21 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
                 const auto& s = doc.paths[i].symmetry;
                 if (!s) continue;
                 w.u32(static_cast<uint32_t>(i));
-                w.u8(s->preset ? static_cast<uint8_t>(*s->preset) : 255);
+                // Un type courbe après 200 : une ancienne version y lit le tracé lui-même
+                w.u8(s->preset ? static_cast<uint8_t>(*s->preset) : s->curve ? static_cast<uint8_t>(kSymmetryCurve + static_cast<uint8_t>(*s->curve)) : 255);
                 w.i32(s->count.value_or(-1));
                 w.u8(s->active ? 1 : 0);
             }
             w.endChunk(c);
         }
     }
+    // La symétrie d'après le tracé d'un calque : le rang de ce calque (une ancienne version ignore le bloc)
+    for (int i = 0; i < doc.layerCount() && doc.symmetryLayer; ++i)
+        if (doc.layer(i).uid == doc.symmetryLayer) {
+            c = w.beginChunk("LSYM");
+            w.u32(static_cast<uint32_t>(i));
+            w.endChunk(c);
+        }
 
     // Éclairage global des styles de calque
     if (doc.light.angle != GlobalLight{}.angle || doc.light.altitude != GlobalLight{}.altitude) {
@@ -2381,6 +2391,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     int activePathRead = -1;
     int64_t clipRead = -1; // tracé de détourage
     std::vector<std::pair<uint32_t, PathSymmetry>> symmetries; // tracés de symétrie, par rang
+    std::optional<uint32_t> symmetryLayer;                     // calque de symétrie, par rang
     double clipFlatness = 0;
     PlainTiles plainTiles;
     std::vector<Reader> outer;                               // un état de l'historique : d'où l'on est entré dans un de ses calques
@@ -3137,10 +3148,13 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 const int32_t count = c.i32();
                 PathSymmetry s;
                 if (preset < static_cast<uint8_t>(SymmetryMode::Path)) s.preset = static_cast<SymmetryMode>(preset);
+                else if (preset >= kSymmetryCurve && preset <= kSymmetryCurve + static_cast<uint8_t>(SymmetryCurve::Parallel)) s.curve = static_cast<SymmetryCurve>(preset - kSymmetryCurve);
                 if (count >= 0) s.count = count;
                 s.active = c.u8() != 0;
                 if (c.ok()) symmetries.emplace_back(at, s);
             }
+        } else if (is("LSYM")) {
+            if (const uint32_t at = c.u32(); c.ok()) symmetryLayer = at;
         } else if (is("ACHN")) {
             AlphaChannel ch;
             const uint32_t n = c.u32();
@@ -3543,6 +3557,10 @@ bool readDocument(Reader r, Document& doc, std::string& error)
         doc.paths[i].symmetry = symmetry;
         if (one) doc.paths[i].symmetry->active = false; // une seule symétrie en vigueur
         one = one || symmetry.active;
+    }
+    if (symmetryLayer && *symmetryLayer < static_cast<uint32_t>(doc.layerCount())) {
+        doc.symmetryLayer = doc.layer(static_cast<int>(*symmetryLayer)).uid;
+        if (activeSymmetryPath(doc) >= 0 || !activeSymmetry(doc)) doc.symmetryLayer = 0; // une seule symétrie en vigueur
     }
     if (clipRead >= 0 && clipRead < static_cast<int64_t>(doc.paths.size()) && !doc.paths[static_cast<size_t>(clipRead)].work) {
         doc.paths[static_cast<size_t>(clipRead)].clipping = true;
