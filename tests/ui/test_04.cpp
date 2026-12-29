@@ -3330,7 +3330,7 @@ private slots:
         QVERIFY(!w.command(QStringLiteral("type.fontPreviewSize.large"))->isChecked());
         const int huge = view->itemDelegate()->sizeHint(QStyleOptionViewItem(), family->model()->index(0, 0)).height();
         QVERIFY(huge > large);
-        QVERIFY(huge >= OptionsBar::fontPreviewPixels(4));
+        QVERIFY(std::abs(huge - large * 49 / 25) <= 2); // à peine plus que l’exemple (PhotoCraft #32325)
         {
             MainWindow other;
             QVERIFY(other.command(QStringLiteral("type.fontPreviewSize.huge"))->isChecked());

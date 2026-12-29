@@ -281,17 +281,25 @@ public:
         p->setPen(o.state & QStyle::State_Selected ? o.palette.highlightedText().color() : o.palette.text().color());
         const QRect r = o.rect.adjusted(6, 0, -6, 0);
         p->drawText(r, Qt::AlignLeft | Qt::AlignVCenter, family);
+        const QString words = QCoreApplication::translate("OptionsBar", "Exemple");
         QFont sample(family);
         sample.setPixelSize(OptionsBar::fontPreviewPixels(*size_));
+        QRect ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
+        if (const int room = r.height() - 2; ink.height() > room && room > 0) { // hautes montantes, longues descendantes : jamais rogné
+            sample.setPixelSize(std::max(1, sample.pixelSize() * room / ink.height()));
+            ink = QFontMetrics(sample, p->device()).tightBoundingRect(words);
+        }
         p->setFont(sample);
-        p->drawText(r, Qt::AlignRight | Qt::AlignVCenter, QCoreApplication::translate("OptionsBar", "Exemple"));
+        p->drawText(QPointF(r.right() - ink.right(), r.top() + (r.height() - ink.height()) / 2. - ink.top()), words);
         p->restore();
     }
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
-        s.setHeight(std::max(s.height(), OptionsBar::fontPreviewPixels(*size_) * 3 / 2));
-        s.setWidth(std::max(s.width(), 320));
+        // Hauteurs mesurées : une ligne ordinaire jusqu'à Moyenne, puis à peine plus que l'exemple (PhotoCraft #32325)
+        static constexpr int rows[] = {19, 19, 25, 33, 49};
+        s.setHeight(s.height() * rows[std::clamp(*size_, 0, 4)] / rows[0]);
+        s.setWidth(std::max(s.width() + 4 * OptionsBar::fontPreviewPixels(*size_), 320));
         return s;
     }
 
@@ -7561,7 +7569,7 @@ void OptionsBar::refresh()
 
 int OptionsBar::fontPreviewPixels(int size)
 {
-    static constexpr int px[] = {11, 14, 18, 24, 32};
+    static constexpr int px[] = {11, 14, 21, 31, 46}; // des capitales de 8, 10, 15, 22 et 33 px (PhotoCraft #32325)
     return px[std::clamp(size, 0, 4)];
 }
 
