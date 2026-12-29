@@ -385,6 +385,18 @@ private:
 
 } // namespace
 
+// La teinte et la saturation validées pour une couleur : un noir ou un gris les perd en RVB, et le sélecteur rouvert dessus
+// les remontre. Une couleur validée autrement les oublie (PhotoCraft #19690)
+struct KeptHsb {
+    std::array<int, 3> rgb;
+    double h, s, v;
+};
+static std::vector<KeptHsb>& keptHsb()
+{
+    static std::vector<KeptHsb> kept;
+    return kept;
+}
+
 ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, const QString& title) : QDialog(parent), initial_(initial.isValid() ? initial : Qt::black)
 {
     setWindowTitle(title.isEmpty() ? tr("Sélecteur de couleurs") : title);
@@ -468,6 +480,13 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     top->addLayout(buttons);
     connect(ok, &QPushButton::clicked, this, &QDialog::accept);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(this, &QDialog::accepted, this, [this] {
+        auto& kept = keptHsb();
+        std::erase_if(kept, [this](const KeptHsb& k) { return k.rgb == rgb_; });
+        if (!hsbPicked_) return;
+        if (kept.size() >= 8) kept.erase(kept.begin());
+        kept.push_back({rgb_, h_, s_, v_});
+    });
 
     // Champs, dans la disposition de Photoshop : TSL et RVB à gauche, Lab et CMJN à droite
     auto* grid = grid_ = new QGridLayout;
@@ -560,6 +579,13 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     setTabOrder(spins_[3], spins_[4]); // L, a, b à la suite
     setTabOrder(spins_[4], spins_[5]);
     setColor(initial_);
+    for (const KeptHsb& k : keptHsb())
+        if (k.rgb == rgb_) {
+            h_ = k.h, s_ = k.s, v_ = k.v;
+            hsbPicked_ = true;
+            refresh();
+            break;
+        }
     // La couleur montrée est ramenée au Web, mais OK sans rien changer rend celle d'avant
     if (web_->isChecked()) opened_ = shown();
 }
@@ -718,10 +744,12 @@ void ColorPickerDialog::setChannel(Channel c)
 void ColorPickerDialog::fromHsb()
 {
     rgb_ = hsbToRgb(h_, s_, v_);
+    hsbPicked_ = true;
 }
 
 void ColorPickerDialog::fromRgb()
 {
+    hsbPicked_ = false;
     if (web_ && web_->isChecked()) { // « Couleurs Web uniquement » : multiples de 51
         for (int& v : rgb_) v = static_cast<int>(std::lround(v / 51.0)) * 51;
     }

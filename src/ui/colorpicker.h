@@ -83,6 +83,7 @@ private:
 
     Channel channel_ = Channel::Hue;
     double h_ = 0, s_ = 0, v_ = 0; // 0..360, 0..1, 0..1
+    bool hsbPicked_ = false;       // elles ont été choisies, et non calculées de la couleur
     std::array<int, 3> rgb_{0, 0, 0};
     QColor initial_, exact_;
     std::optional<QColor> opened_; // la couleur Web montrée à l'ouverture, à la place d'initial_

@@ -356,6 +356,37 @@ private slots:
             QTRY_COMPARE(panel->text(), QString());
         }
     }
+
+    // Un noir choisi en TSL garde sa teinte et sa saturation au sélecteur suivant ; validé en hexadécimal, il les oublie
+    // (PhotoCraft #19690)
+    void blackKeepsItsHue()
+    {
+        const auto hsb = [](const ColorPickerDialog& d) {
+            std::array<int, 3> v{};
+            const char* names[] = {"pickerH", "pickerS", "pickerB"};
+            for (size_t i = 0; i < 3; ++i) v[i] = d.findChild<QSpinBox*>(QLatin1String(names[i]))->value();
+            return v;
+        };
+        {
+            ColorPickerDialog d(Qt::red, nullptr, {});
+            d.findChild<QSpinBox*>(QStringLiteral("pickerH"))->setValue(220);
+            d.findChild<QSpinBox*>(QStringLiteral("pickerB"))->setValue(0);
+            QCOMPARE(d.color().rgb(), QColor(Qt::black).rgb());
+            d.accept();
+        }
+        {
+            ColorPickerDialog d(Qt::black, nullptr, {});
+            QCOMPARE(hsb(d), (std::array{220, 100, 0}));
+            d.reject();
+        }
+        {
+            ColorPickerDialog d(Qt::white, nullptr, {});
+            d.setColor(Qt::black);
+            d.accept();
+        }
+        ColorPickerDialog d(Qt::black, nullptr, {});
+        QVERIFY(hsb(d)[0] != 220 && hsb(d)[1] == 0);
+    }
 };
 
 static const UiTestsIn<UiTest420Peinture> registered;
