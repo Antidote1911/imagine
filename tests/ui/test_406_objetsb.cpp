@@ -418,9 +418,12 @@ private slots:
             QTest::keyClick(edit, Qt::Key_Return);
             return style.sizeW;
         };
-        QCOMPARE(type(QStringLiteral("2 in")), 200.0);
+        // L'unité tapée devient celle du champ (PhotoCraft #18146)
         QCOMPARE(type(QStringLiteral("80")), 80.0);
+        QCOMPARE(type(QStringLiteral("2 in")), 200.0);
+        QCOMPARE(type(QStringLiteral("3")), 300.0);
         QCOMPARE(type(QStringLiteral("25.4mm")), 100.0);
+        QCOMPARE(type(QStringLiteral("40 px")), 40.0);
         QCOMPARE(across->suffix(), QStringLiteral(" px"));
     }
 

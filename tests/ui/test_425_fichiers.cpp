@@ -299,6 +299,7 @@ private slots:
         QCOMPARE(int(px.b), 255);
     }
 
+private:
     // Facteurs d'échantillonnage de la luminance dans un JPEG, 0x22 pour une chrominance réduite, et première table
     static int sampling(const QByteArray& b)
     {
@@ -316,6 +317,8 @@ private slots:
         }
         return {};
     }
+
+private slots:
     // Enregistrer pour le Web, Exportation rapide et Exporter sous : la chrominance entière, les tables du cran 6
     void jpegChroma()
     {

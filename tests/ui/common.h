@@ -450,6 +450,7 @@ struct LiveScene : DisplaceScene {
     }, QStringLiteral("Scène"));
     scene.object = s->doc().activeLayer()->uid;
     followLayer(s, scene.object, img::DisplaceLink::Source::Layer, scene.map);
+    scene.canvas->fitToWindow(); // la même place dans la vue, quel que soit le zoom d'ouverture
     scene.canvas->zoomTo(1, QPointF());
     return scene;
 }

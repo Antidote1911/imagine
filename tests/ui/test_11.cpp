@@ -516,6 +516,7 @@ private slots:
         QTRY_VERIFY(canvas->width() > 100);
         Session* s = canvas->session();
         QVERIFY(!canvas->usesGpu()); // hors écran : affichage logiciel
+        canvas->fitToWindow(); // un document s'ouvre au palier de zoom qui tient
 
         // Zoom d'ajustement (moins de 25 %) : niveau réduit, peu de tuiles, interpolation
         QVERIFY(canvas->zoom() < 0.25);
