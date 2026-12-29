@@ -258,6 +258,36 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Les calques d'un TIFF sont suivis de l'incrustation des masques, sans laquelle Photoshop ne lit que l'image fusionnée
+    // (PhotoCraft #9095) ; elle revient à l'ouverture
+    void tiffLayersCarryTheMaskOverlay()
+    {
+        for (const bool blue : {false, true}) {
+            img::Document d = lined();
+            img::transformSmartLayer(d.layer(0), about(0.57, 0.57), R::BicubicSharper);
+            if (blue) d.maskOverlayColor = {0, 0, 255}, d.maskOverlayOpacity = 60;
+            std::string error;
+            std::vector<std::string> notes;
+            img::TiffLayers layers;
+            QVERIFY(img::tiffLayerData(d, false, false, true, layers, error, notes, {}, false, false, true));
+            const std::string all(layers.layers.begin(), layers.layers.end());
+            const size_t at = all.find("8BIMLMsk");
+            QVERIFY(at != std::string::npos);
+            const std::vector<uint8_t> got(layers.layers.begin() + static_cast<std::ptrdiff_t>(at + 8), layers.layers.begin() + static_cast<std::ptrdiff_t>(at + 26));
+            QCOMPARE(got, blue ? std::vector<uint8_t>({0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 60, 128, 0})
+                               : std::vector<uint8_t>({0, 0, 0, 14, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 50, 128, 0}));
+            for (const bool intel : {false, true}) {
+                if (intel) QVERIFY(img::setTiffLayerByteOrder(layers, false));
+                img::Document flat(400, 300);
+                flat.addLayer("Fond");
+                QVERIFY(img::restoreTiffLayers(layers, flat, notes, {}));
+                QCOMPARE(flat.maskOverlayColor, (blue ? std::array<uint8_t, 3>{0, 0, 255} : std::array<uint8_t, 3>{255, 0, 0}));
+                QCOMPARE(int(flat.maskOverlayOpacity), blue ? 60 : 50);
+                QVERIFY(flat.activeLayer()->smart && flat.activeLayer()->smart->drawn == R::BicubicSharper);
+            }
+        }
+    }
+
     // Réinitialiser les transformations ramène aussi les masques de l'objet
     void resetTransformMovesTheMasksBack()
     {
