@@ -1894,6 +1894,7 @@ void MainWindow::keyPressEvent(QKeyEvent* e)
     if (!currentCanvas() && !e->isAutoRepeat() && commands_[QStringLiteral("edit.paste")]->shortcuts().contains(QKeySequence(e->keyCombination())) &&
         pasteAsDocument())
         return;
+    if (!e->isAutoRepeat() && saysGreyed(e->keyCombination())) return;
     QMainWindow::keyPressEvent(e);
 }
 

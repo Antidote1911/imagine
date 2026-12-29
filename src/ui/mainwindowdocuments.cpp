@@ -1104,6 +1104,34 @@ bool MainWindow::againNeedsPixels() const
     return std::ranges::any_of(targets, [s](int i) { return bool(s->doc().layer(i).text); });
 }
 
+QString MainWindow::greyedReason(const QString& id) const
+{
+    const CanvasWidget* c = currentCanvas();
+    if (!c) return tr("aucun document n'est ouvert");
+    QStringList steps;
+    if (c->cropPending() || c->perspectiveQuad()) steps << tr("validez ou annulez d'abord le recadrage en cours");
+    else if (c->isTransforming()) steps << tr("validez ou annulez d'abord la transformation en cours");
+    else if (c->isEditingText()) steps << tr("terminez d'abord la saisie du texte");
+    const img::Document& doc = c->session()->doc();
+    if (const img::Layer* l = doc.activeLayer(); l && l->background && !doc.hasSelection() && id == QLatin1String("edit.contentAwareScale"))
+        steps << tr("convertissez l'arrière-plan par Calque › Nouveau › Calque d'après l'arrière-plan");
+    return steps.isEmpty() ? tr("elle ne s'applique pas à l'état actuel du document") : steps.join(tr(", puis "));
+}
+
+bool MainWindow::saysGreyed(QKeyCombination key)
+{
+    if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;
+    const QKeySequence pressed(key);
+    QString id; // deux commandes grisées de même touche : toujours la même des deux
+    for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+        if (!it.value()->isEnabled() && it.value()->shortcuts().contains(pressed) && (id.isEmpty() || it.key() < id)) id = it.key();
+    if (id.isEmpty()) return false;
+    QString name = commands_[id]->text().remove(QLatin1Char('&'));
+    while (name.endsWith(QChar(0x2026)) || name.endsWith(QLatin1Char('.'))) name.chop(1);
+    statusBar()->showMessage(tr("« %1 » n'est pas disponible : %2.").arg(name, greyedReason(id)), 5000);
+    return true;
+}
+
 bool MainWindow::refusesHiddenTransform()
 {
     const Session* s = idleSession();

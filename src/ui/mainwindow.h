@@ -572,6 +572,8 @@ public:
     void turnLayerOrBox(img::Turn turn); // Edition › Transformation › Rotation et Symétrie
     bool againNeedsPixels() const;       // À nouveau refusé : perspective ou torsion, et du texte modifiable parmi les cibles
     bool refusesHiddenTransform();       // le calque visé est masqué : le dit dans la barre d'état
+    bool saysGreyed(QKeyCombination key); // la touche d'une commande grisée : la barre d'état dit pourquoi (PhotoCraft #7107)
+    QString greyedReason(const QString& id) const;
 private:
     ContextTaskBar* buildTaskBar(const QString& kind, CanvasWidget* c);
     QPointer<ContextTaskBar> taskBar_; // enfant de la vue en cours, refaite pour une autre vue ou une autre barre
