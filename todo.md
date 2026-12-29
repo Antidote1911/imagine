@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques, vue et tracés, série 429 (`test_428_objetsb.cpp`) : Calque › Disposition grisée aux bouts du document et avec
+      l'Arrière-plan (#30465) ; Ctrl + clic sur l'icône d'un groupe (#16785) et d'un plan de travail (#20363) ; Rotation de la vue
+      par pas de 15° et Réinitialiser la vue (#4911) ; Alt + glisser d'un point d'ancrage copie son sous-tracé (#33085, #33470) ;
+      ligne de l'Échelle de mesure en direct (#17414) ; clic de Sélection d'objet muet, l'aide au survol suffit (#6549).
+- [x] Écart voulu avec PhotoCraft #19767 : le Recadrage et le Corps lisent le point et la virgule dans toutes les régions, car le
+      pavé numérique donne souvent un point en français ; PhotoCraft garde le nombre devant l'autre marque et alerte. Les champs
+      montrent la marque de la région.
 - [x] Texte et transformation, série 429 (`test_426_objetsa.cpp`) : flèches et touches de page dans la barre d'options (#16807,
       #16811) ; recherche de police par famille et style (#17345) ; menu du placement vers le haut (#27208) ; paragraphe compté
       par sa boîte dans un cadre commun ; Supprimer le fractionnement au seul croisement choisi (#12942) ; Transformer à nouveau

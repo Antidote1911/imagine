@@ -182,6 +182,7 @@ and the state you reached.
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
 | Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |
 | Shift + Up or Down (options bar field) | move by ten steps |
+| Alt+Shift+, and Alt+Shift+. | rotate the view by 15° to the left, to the right |
 | Shortcut of a command while a menu is open | close the menu and run the command |
 | Enter, Esc (pen) | finish the path, give it up |
 | Click an end of an open path (Pen) | continue that path |

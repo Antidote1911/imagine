@@ -261,7 +261,7 @@ private slots:
                 enter(width, QStringLiteral("1"));
                 enter(width, QString::fromLatin1(typed));
                 QCOMPARE(crop.sideWidth, 3.25);
-                QCOMPARE(width->text(), QStringLiteral("3%125").arg(QLatin1Char(mark)));
+                QCOMPARE(width->text(), QStringLiteral("3") + QLatin1Char(mark) + QStringLiteral("25"));
             }
             emit preset->activated(preset->findText(QStringLiteral("L x H x Résolution")));
             for (const char* typed : {"12.345 in", "12,345 in"}) {
@@ -282,6 +282,9 @@ private slots:
                 QCOMPARE(double(w.tools().text.size), 12.5);
             }
             QVERIFY2(alerts.told.isEmpty(), qPrintable(alerts.told.join(QLatin1Char('|'))));
+            enter(size->lineEdit(), QStringLiteral("1") + QLatin1Char(mark == ',' ? '.' : ',') + QStringLiteral("000")); // mille, ou un ? refusé
+            QCOMPARE(double(w.tools().text.size), 12.5);
+            QCOMPARE(alerts.told.size(), 1);
             c->session()->setUnsaved(false);
         }
     }

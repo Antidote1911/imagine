@@ -2158,6 +2158,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   again to remove the list.
 - **Warp**: to remove a split, first select a point where two lines cross, away from the edge.
 - With several layers, paragraph type counts by its text box in the transform frame.
+- **Layer › Arrange**: commands that would do nothing are greyed, such as Bring Forward when the top layer is selected,
+  or all of them when the Background is.
+- **Layers panel**: Ctrl + click an artboard's icon to add it to the selected layers or remove it. On a group's folder
+  icon, that click does nothing.
+- **View › Rotate View Left** and **Rotate View Right** turn the view by 15°; **Reset View** straightens it. The image
+  is not changed.
+- The Crop fields and the type size read both a dot and a comma as the decimal mark.
+- **Copying a subpath**: with the Add or Delete Anchor Point tool, hold Alt and drag an anchor point.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

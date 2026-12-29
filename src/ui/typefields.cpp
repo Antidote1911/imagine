@@ -88,7 +88,14 @@ std::optional<double> Units::readLength(const QComboBox* box) const
     QLocale locale;
     locale.setNumberOptions(QLocale::RejectGroupSeparator | QLocale::OmitGroupSeparator);
     bool ok = false;
-    const double length = locale.toDouble(text.trimmed(), &ok) * factor;
+    text = text.trimmed();
+    double length = locale.toDouble(text, &ok);
+    // L'autre marque décimale aussi : en français, le pavé numérique donne souvent un point. Trois chiffres après elle feraient
+    // un séparateur de milliers : refusé
+    const QChar other = locale.decimalPoint() == QLatin1String(",") ? QLatin1Char('.') : QLatin1Char(',');
+    if (const qsizetype at = text.indexOf(other); !ok && at >= 0 && text.size() - at - 1 != 3)
+        length = QLocale::c().toDouble(QString(text).replace(at, 1, QLatin1Char('.')), &ok);
+    length *= factor;
     if (!ok || !std::isfinite(length)) return std::nullopt;
     return length;
 }

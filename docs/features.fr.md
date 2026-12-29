@@ -2335,6 +2335,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Déformation** : pour supprimer un fractionnement, choisissez d'abord un point où deux lignes se croisent, hors du
   bord.
 - Avec plusieurs calques, un texte de paragraphe compte par sa boîte de texte dans le cadre de transformation.
+- **Calque › Disposition** : les commandes sans effet sont grisées, par exemple En avant quand le calque du haut est
+  choisi, ou toutes quand l'Arrière-plan l'est.
+- **Panneau Calques** : Ctrl + clic sur l'icône d'un plan de travail l'ajoute aux calques choisis ou l'en retire. Sur le
+  dossier d'un groupe, ce clic ne fait rien.
+- **Affichage › Rotation de la vue vers la gauche** et **vers la droite** tournent la vue de 15° ; **Réinitialiser la
+  vue** la redresse. L'image n'est pas modifiée.
+- Le Recadrage et le Corps du texte lisent le point et la virgule comme marque décimale.
+- **Copier un sous-tracé** : avec l'outil Ajout ou Suppression de point d'ancrage, faites glisser un point en maintenant
+  Alt.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

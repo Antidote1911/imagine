@@ -183,6 +183,7 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | À attribuer dans Raccourcis clavier › Texte | basculer entre texte de point et texte de paragraphe |
 | Flèches, Maj + flèches (Sélection de tracé) | déplacer les composants choisis de 1 ou 10 px |
 | Maj + Haut ou Bas (champ de la barre d'options) | avancer de dix pas |
+| Alt+Maj+, et Alt+Maj+. | tourner la vue de 15° vers la gauche, vers la droite |
 | Raccourci d'une commande, menu ouvert | fermer le menu et lancer la commande |
 | Entrée, Échap (plume) | terminer le tracé, abandonner |
 | Clic sur un bout d’un tracé ouvert (Plume) | reprendre ce tracé |
