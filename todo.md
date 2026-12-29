@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Peinture, série 434 (`test_431_peinture.cpp`) : Tampon des calques visibles, Estampiller vers le bas et Estampiller les
+      calques (#217, #6999) ; « Afficher les couches en couleur » (#2385) ; tuiles 32 bits deux fois plus rapides.
+- [ ] Ctrl + Alt + E sur un groupe seul : à vérifier dans Photoshop. Il va dans le calque du dessous, comme dans PhotoCraft.
+- [ ] Anciens numéros PhotoCraft du domaine peinture, filtres, réglages et couleur : environ 536 pas encore comparés un par un. «
+      Comparé jusqu'à `e843793ed8` » (séries 189 et 190) avait laissé passer #217 et #2385.
 - [x] Objets et sélections, série 435 : Pixelliser agit sur tous les calques choisis (#2244) ; tracés animés dans Sélectionner et
       masquer (#10506) ; bord lissé des ellipses (#11391) ; contour des formes au Recadrage en perspective (#11855) ; zone vide
       avec Déplacement basé sur le contenu (#12387).
@@ -812,7 +817,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Restes, série 290 : commandes Image lentes en tâche de fond (#30071) ; colonne Calques à 208 pixels, en-tête empilé, 30 pixels de documents au moins (#28299) ;
       défonce, « Transparence crée la forme » désactivée et filtres masqués limités à leur zone, au bit près. Essais `wholeDocumentApart`, `applyImageApart`,
       `testKnockoutsAndFiltersCostTheirArea`, `docksLeaveAStrip`.
-- [ ] Encore calculés en entier : masques vectoriels progressifs et filtres à somme glissante (le dernier bit dépend du rectangle), filtres avec « Fusionner si », Lumière.
+- [ ] Encore calculés en entier : Lumière (elle analyse toute l'image), filtres à somme glissante, « Fusionner si » avec courbes.
+      Masques vectoriels progressifs et « Fusionner si » limités à leur zone (`testSoftVectorMasksCostTheirArea`), série 434.
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
@@ -2263,8 +2269,8 @@ est terminée. Les écarts qui restent sont en section 7.
       calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
       600 millions de pixels (PhotoCraft compte aussi la mémoire)
 - [ ] Planche contact II : le Profil suit le mode et reste grisé (profils de travail) ; mise en page et taille des légendes reprises de PhotoCraft
-- [ ] Colonne d'icônes : quatre colonnes au plus. Un panneau fermé la quitte et Fenêtre l'y ramène
-      (`closedPanelLeavesTheIconColumn`). Dépôt par glisser fait, série 188, à essayer sous Wayland
+- [x] Colonnes d'icônes sans limite de nombre ; un panneau fermé en flottant se rouvre à sa place. Essais
+      `moreThanFourIconColumns`, `closedPanelReopensWhereItFloated`. Dépôt par glisser (série 188) à essayer sous Wayland.
 - [x] Réduire en icônes et barre d'état au bas de la zone du document, série 188
 - [x] Raccourcis du menu et lettres des outils depuis un panneau flottant (dont Ctrl+Q), série 190 ; à essayer sous Wayland
 - [x] Stockage des masques de fusion et des couches alpha : une valeur par pixel au repos, série 186
@@ -2634,8 +2640,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Couleur en transparence (#1576, #1683, #13433), Rééclairage (#735, #895), Nouveau à partir du Presse-papiers, calque Lumière (#6543),
       Ajouter un masque filtrant (#30607), unités et échelle d'impression (#14136, #14135), JPG progressif d'Exporter sous (#13724), Rogner en
       16 et 32 bits (#9299), étape Remplir en Fondu (#17480). Série 405, essais de `test_404_fichiers.cpp`, `testColorToAlpha`, `testRelight`.
-- [ ] Ton et Contraste automatiques sur le rendu d'un objet dynamique (#30443) : le rendu refait efface la correction, à
-      concevoir.
+- [x] Ton, Contraste et Couleur automatiques sur un objet dynamique (#30443) : gardés en filtre dynamique, alors que PhotoCraft
+      les perd au rendu suivant. Essai `autoAdjustStaysOnSmartObject`.
 - [x] Règle : clic sans effet, déplacement entier, flèches, Suppr, Échap, visible sous tous les outils (#11980, #11981, #11985, #11986, #11987) ;
       menu de la Main (#12022), échelle de mesure cochée (#18888), sens du Zoom gardé (#12066, #18191), prise des rectangles à 100 % (#18123),
       limites de la Pièce (#12453), proportions jusqu'à 999,999 (#18148), Maj sur une poignée (#12739), nom des symétries (#17898), point
@@ -2914,7 +2920,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. La
       première ouverture montre Crayon de couleur.
-- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion reste à faire. Courbure
+- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Distorsion reste grisée : absente de PhotoCraft, formule de Photoshop non publiée. Courbure
       des flèches de Modifier les formes de flou : formule d'Imagine, à mesurer dans Photoshop (`blurShapesBend`). Bokeh et grain
       (série 248), Flou centré, formes de flou, point de rotation, effets de mouvement, bruits Gaussien et Uniforme
       (série 251) : formules d'Imagine, à comparer à Photoshop. Rotation à 100 flashs : 2,9 s à 24 Mpx au lieu de 8,4, série 255.

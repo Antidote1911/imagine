@@ -2120,6 +2120,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and opacity, except for what you change in the dialog.
 - **Stamp Visible**: the image goes into the active layer if it is empty, visible, unlocked, unmasked and not clipped;
   otherwise into a new layer.
+- **Stamp Visible** (Ctrl+Alt+Shift+E) merges a copy of all visible layers. **Ctrl+Alt+E** merges a copy of the active
+  layer into the pixel layer below or, with several layers selected, into a new layer. The original layers do not
+  change. Alt with a Merge command in the Layer menu does the same.
 - A panel icon you close stays closed at the next launch and in the saved workspace.
 - Changing tools during a drag drops that drag. A crop already pending goes back to its frame from before it.
 - **Pixel Aspect Ratio Correction**: the stretch is only a preview. A note says so when you turn the correction back on.
@@ -2216,7 +2219,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Edit › Fill › Content-Aware, **Rotation Adaptation**, **Scale** and **Mirror** let the copied parts turn, change
   size or flip.
 - **Minimize**, in a panel tab's menu, keeps only the tabs of the group. Click a tab to open it again.
-- A panel dragged out of an icon column and then closed leaves the column. The **Window** menu brings it back.
+- A panel closed in its floating window reopens at the same place from the **Window** menu, even after restarting
+  Imagine. Resetting the workspace puts it back in its icon column.
 - Alt-click **Filter › Last Filter** to reopen a plug-in's dialog too, with its last settings.
 - Photoshop actions play the steps that place, replace, relink or export a local file.
 - An action never replaces a RAW photo or the file of an open document with smart object contents.
@@ -2278,6 +2282,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Shortcuts**: if the command is greyed out, the status bar says why.
 - **Type › Language Options**: Arabic, Hindi or Farsi digits, and standard vertical Roman alignment.
 - **Perspective Crop**: the stroke of shapes follows the scaling.
+- Collapse as many panel columns as you like: each one keeps its own icon column.
+- **Auto Tone**, **Auto Contrast** and **Auto Color** work on smart objects, as an editable smart filter. They are
+  grayed out if the object already has other smart filters.
+- **Preferences › Interface › Show Channels in Color**: a channel shown alone takes its color instead of gray, on the
+  image and in the Channels panel.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

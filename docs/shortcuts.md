@@ -226,6 +226,8 @@ and the state you reached.
 | `Alt+Shift+]` and `Alt+Shift+[` | add the layer above or below to the selection |
 | `Alt+.` and `Alt+,` | select the top or bottom layer |
 | Ctrl+G, Ctrl+Shift+G, Ctrl+E | group layers, ungroup, merge (layer down, group, or selected layers) |
+| Ctrl+Alt+Shift+E, Ctrl+Alt+E | merge a copy of the visible layers; of the active layer into the one below, or of the selected layers into a new one |
+| Alt + Merge (Layer menu) | the same, keeping the original layers |
 | Ctrl+/ | lock layers |
 | Ctrl+Shift+/ | open the Lock Layers dialog |
 | Tab, arrows or wheel in Blend If | focus a half, move the pair one level (Shift for ten, Alt for that half alone) |

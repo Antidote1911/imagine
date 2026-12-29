@@ -227,6 +227,8 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | `Alt+Maj+]` et `Alt+Maj+[` | ajouter le calque au-dessus ou au-dessous à la sélection |
 | `Alt+.` et `Alt+,` | sélectionner le calque tout en haut ou tout en bas de la pile |
 | Ctrl+G, Ctrl+Maj+G, Ctrl+E | associer les calques, dissocier, fusionner (avec le calque inférieur, le groupe ou les calques sélectionnés) |
+| Ctrl+Alt+Maj+E, Ctrl+Alt+E | fusionner une copie des calques visibles ; du calque actif dans celui du dessous, ou des calques sélectionnés dans un nouveau |
+| Alt + Fusionner (menu Calque) | la même chose, en gardant les calques d'origine |
 | Ctrl+/ | verrouiller les calques |
 | Ctrl+Maj+/ | ouvrir la boîte Verrouiller les calques |
 | Tab, flèches ou molette dans Fusion si | choisir une moitié, déplacer la paire d’un niveau (Maj pour dix, Alt pour la moitié seule) |

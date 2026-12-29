@@ -2289,6 +2289,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   nom, son mode et son opacité, sauf ce que vous changez dans la boîte.
 - **Tampon des calques visibles** : l'image va dans le calque actif s'il est vide, affiché, sans verrou, masque ni
   écrêtage ; sinon dans un nouveau calque.
+- **Tampon des calques visibles** (Ctrl+Alt+Maj+E) fusionne une copie de tous les calques visibles. **Ctrl+Alt+E**
+  fusionne une copie du calque actif dans le calque de pixels du dessous ou, si plusieurs calques sont sélectionnés,
+  dans un nouveau calque. Les calques d'origine ne changent pas. Alt avec une commande Fusionner du menu Calque fait la
+  même chose.
 - Une icône de panneau fermée le reste au lancement suivant et dans l'espace de travail enregistré.
 - Changer d'outil pendant un glisser abandonne ce geste. Un recadrage déjà en attente reprend son cadre d'avant le
   geste.
@@ -2404,7 +2408,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   permettent de tourner, redimensionner ou retourner les parties copiées.
 - **Réduire**, dans le menu d'un onglet de panneau, ne garde que les onglets du groupe. Cliquez sur un onglet pour le
   rouvrir.
-- Un panneau sorti d'une colonne d'icônes puis fermé quitte la colonne. Le menu **Fenêtre** l'y ramène.
+- Un panneau fermé dans sa fenêtre flottante se rouvre à la même place avec le menu **Fenêtre**, même après avoir
+  relancé Imagine. Réinitialiser l'espace de travail le remet dans sa colonne d'icônes.
 - Alt + clic sur **Filtre › Dernier filtre** rouvre aussi la boîte d'un module externe, sur ses derniers réglages.
 - Les actions Photoshop jouent les étapes qui importent, remplacent, relient ou exportent un fichier local.
 - Une action ne remplace jamais une photo RAW ni le fichier d'un document ouvert par le contenu d'un objet dynamique.
@@ -2470,6 +2475,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Raccourcis** : si la commande est grisée, la barre d'état dit pourquoi.
 - **Texte › Options de langue** : chiffres arabes, hindi ou farsi, et alignement vertical des caractères romains.
 - **Recadrage en perspective** : le contour des formes suit la mise à l'échelle.
+- Réduisez autant de colonnes de panneaux que vous voulez : chacune garde sa propre colonne d'icônes.
+- **Ton**, **Contraste** et **Couleur automatiques** s'appliquent aux objets dynamiques, en filtre dynamique modifiable.
+  Ils sont grisés si l'objet a déjà d'autres filtres dynamiques.
+- **Préférences › Interface › Afficher les couches en couleur** : une couche montrée seule prend sa couleur au lieu
+  d'être en gris, sur l'image et dans le panneau Couches.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
