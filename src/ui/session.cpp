@@ -7991,7 +7991,24 @@ bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserve
     img::Plane* target = paintTarget();
     if (!target) return false;
     const bool keepAlpha = !grayTarget() && (preserveTransparency || layer->transparencyLocked());
-    return painted(img::contentAwareFill(*target, doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha, adapt, {}, nullptr, false, turned), label);
+    const auto fill = [=](img::Plane& plane, const img::Document& doc) {
+        return img::contentAwareFill(plane, doc.selection(), doc.bounds(), mode, opacity, keepAlpha, adapt, {}, nullptr, false, turned);
+    };
+    if (editingFilterMask()) return painted(fill(*target, doc_), label); // sa copie peinte n'est pas dans le document
+    // Le calcul prend des secondes sur une grande sélection : il finit à part (PhotoCraft #22244)
+    const int alpha = alphaTarget();
+    const bool mask = alpha < 0 && editingMask();
+    const auto changed = std::make_shared<img::Rect>();
+    const uint64_t state = history_.stateId(history_.index());
+    changeWhole(label, [=](img::Document& doc) {
+        img::Plane* plane = alpha >= 0 ? static_cast<img::Plane*>(&doc.channels[static_cast<size_t>(alpha)].plane) : mask ? static_cast<img::Plane*>(doc.chosenMask()) : doc.activeLayer();
+        *changed = plane ? fill(*plane, doc) : img::Rect{};
+        return !changed->empty();
+    }, [this, changed, label](img::Document made) {
+        doc_ = std::move(made);
+        painted(*changed, label);
+    });
+    return isLate() || history_.stateId(history_.index()) != state;
 }
 
 QString Session::contentAwareFillUnavailable() const
@@ -8026,34 +8043,57 @@ bool Session::deleteAndFillSelection(QString* error)
         return false;
     };
     if (const QString why = contentAwareFillUnavailable(); !why.isEmpty()) return fail(why);
-    img::Layer& layer = *doc_.activeLayer();
-    if (layer.pixelsLocked())
+    if (doc_.activeLayer()->pixelsLocked())
         return fail(tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir."));
-    CafInput in = contentAwareInput(doc_.active(), false);
-    img::CafRequest request;
-    request.sampling = img::CafSampling::Rectangular;
-    std::string why;
-    std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
-    // Un calque sans aucun pixel dans la fenêtre lit l'image visible (PhotoCraft #4133)
-    const auto blank = [](const img::CafPlan& p) {
-        for (size_t i = static_cast<size_t>(p.ch) - 1; i < p.img.size(); i += static_cast<size_t>(p.ch))
-            if (p.img[i] > 0) return false;
-        return true;
+    struct Ready {
+        img::CafPlan plan;
+        std::optional<float> alpha;
     };
-    if (plan && blank(*plan)) {
-        in = contentAwareInput(doc_.active(), true);
-        plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
-    }
-    if (!plan) return fail(QString::fromStdString(why));
-    std::optional<float> alpha;
-    if (!img::prepareDeleteAndFill(*plan, alpha)) return fail(QString::fromStdString(img::kCafNothingToSample));
-    std::vector<float> filled = img::contentAwareFilled(*plan);
-    if (alpha) img::setFilledAlpha(*plan, filled, *alpha);
-    img::Rect changed = img::writeContentAwareFill(layer, *plan, filled, layer.transparencyLocked());
-    if (changed.empty()) changed = plan->window;
-    doc_.clearSelection();
-    emit selectionChanged();
-    return painted(changed, tr("Supprimer et remplir la sélection"));
+    const auto prepare = [](const img::Document& doc, std::string& why) -> std::optional<Ready> {
+        const img::Plane& own = *doc.activeLayer();
+        img::CafRequest request;
+        request.sampling = img::CafSampling::Rectangular;
+        std::optional<img::CafPlan> plan = img::contentAwarePlan(own, {}, doc.selection(), doc.bounds(), request, &why);
+        // Un calque sans aucun pixel dans la fenêtre lit l'image visible (PhotoCraft #4133)
+        const auto blank = [](const img::CafPlan& p) {
+            for (size_t i = static_cast<size_t>(p.ch) - 1; i < p.img.size(); i += static_cast<size_t>(p.ch))
+                if (p.img[i] > 0) return false;
+            return true;
+        };
+        if (plan && blank(*plan)) plan = img::contentAwarePlan(own, img::PixelSource::of(img::mergedPlane(doc)), doc.selection(), doc.bounds(), request, &why);
+        if (!plan) return std::nullopt;
+        Ready r{std::move(*plan), {}};
+        if (img::prepareDeleteAndFill(r.plan, r.alpha)) return r;
+        why = img::kCafNothingToSample;
+        return std::nullopt;
+    };
+    std::string why;
+    std::optional<Ready> ready = prepare(doc_, why);
+    if (!ready) return fail(QString::fromStdString(why));
+    // Comme pour Remplir (PhotoCraft #22244). La préparation sert une fois : refait après un autre changement, le calcul part de
+    // l'image de ce moment
+    const auto first = std::make_shared<std::optional<Ready>>(std::move(ready));
+    const auto changed = std::make_shared<img::Rect>();
+    const QString label = tr("Supprimer et remplir la sélection");
+    changeWhole(label, [=](img::Document& doc) {
+        std::string none;
+        std::optional<Ready> r = std::exchange(*first, std::nullopt);
+        if (!r) r = prepare(doc, none);
+        if (!r) return false;
+        std::vector<float> filled = img::contentAwareFilled(r->plan, img::detail::cancelFlag);
+        img::cancellationPoint();
+        if (r->alpha) img::setFilledAlpha(r->plan, filled, *r->alpha);
+        img::Layer& target = *doc.activeLayer();
+        *changed = img::writeContentAwareFill(target, r->plan, filled, target.transparencyLocked());
+        if (changed->empty()) *changed = r->plan.window;
+        doc.clearSelection();
+        return true;
+    }, [this, changed, label](img::Document made) {
+        doc_ = std::move(made);
+        emit selectionChanged();
+        painted(*changed, label);
+    });
+    return true;
 }
 
 bool Session::contentAwareFillWorkspace(int index, const img::CafRequest& request, CafOutput output, bool sampleAll, QString* error)
@@ -11745,6 +11785,7 @@ bool Session::autoBlend(const img::AutoBlendOptions& options, bool fill, QString
     const img::Layer& stamped = doc_.layer(at);
     error = stamped.pixelsLocked() ? tr("Impossible de remplir les zones transparentes : le calque « %1 » est verrouillé.").arg(QString::fromStdString(stamped.name))
                                    : tr("Impossible de remplir les zones transparentes des calques fusionnés.");
+    const QScopedValueRollback here(later_, false); // la suite dépend du résultat
     if (contentAwareFill(img::BlendMode::Normal, 1.0f, false, tr("Remplir"))) {
         error.clear();
         return true;
@@ -14688,9 +14729,11 @@ bool Session::eventFilter(QObject* watched, QEvent* event)
     case QEvent::TabletPress:
     case QEvent::TouchBegin:
     case QEvent::Drop:
-    case QEvent::Close:
     case QEvent::ContextMenu:
     case QEvent::Quit: finishLate(); break;
+    case QEvent::Close: // une boîte déjà fermée en envoie encore un quand elle est détruite
+        if (const auto* widget = qobject_cast<QWidget*>(watched); !widget || widget->isVisible()) finishLate();
+        break;
     default: break;
     }
     return QObject::eventFilter(watched, event);

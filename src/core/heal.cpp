@@ -1918,8 +1918,9 @@ Rect contentAwareFill(Plane& layer, const Mask& selection, Rect canvas, BlendMod
         o.scale = turned.scale;
         o.mirror = turned.mirror;
         o.alphaChannel = channels - 1;
-        filled = contentFill(w, h, channels, img, hole, source, o);
-    } else filled = fillFromContent(w, h, channels, img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1);
+        filled = contentFill(w, h, channels, img, hole, source, o, detail::cancelFlag);
+    } else filled = fillFromContent(w, h, channels, img, hole, adapt ? ColorFit::standard() : ColorFit{}, 1, nullptr, detail::cancelFlag);
+    cancellationPoint(); // le calcul arrêté en route ne rend rien d'utilisable
     if (opaque)
         for (size_t i = 0; i < n; ++i)
             if (cov[i] > 0) filled[(i + 1) * px.channels() - 1] = 1;
