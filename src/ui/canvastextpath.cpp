@@ -74,7 +74,7 @@ QCursor CanvasWidget::typeCursor(QPointF pos) const
         return Qt::IBeamCursor;
     };
     // Les poignées du cadre d'un texte de paragraphe : la flèche de leur côté
-    if (const int handle = hover_ && !(QGuiApplication::keyboardModifiers() & Qt::ControlModifier) ? drag_ == Drag::TextFrame ? textFrame_.part - 10 : drag_ == Drag::None ? textBoxHandleAt(pos) : -1 : -1; handle >= 0) {
+    if (const int handle = hover_ && !(QGuiApplication::keyboardModifiers() & Qt::ControlModifier) ? drag_ == Drag::TextFrame ? (textFrame_.part == kTextPivot ? -1 : textFrame_.part - 10) : drag_ == Drag::None ? textBoxHandleAt(pos) : -1 : -1; handle >= 0) {
         static constexpr int xs[8] = {-1, 0, 1, 1, 1, 0, -1, -1}, ys[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
         const auto& a = text_->t.m;
         const double x = xs[handle], y = ys[handle];

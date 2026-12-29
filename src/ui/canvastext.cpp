@@ -142,11 +142,15 @@ constexpr double kTextMoveReach = 38, kTextRotateReach = 28; // points d'écran 
 
 } // namespace
 
+// Le centre de rotation du cadre, dans l'espace du texte : au milieu, ou là où Ctrl + glisser l'a posé
+QPointF CanvasWidget::textPivot() const { return text_ && text_->pivot ? *text_->pivot : textFrameRect().center(); }
+
 int CanvasWidget::textFramePartAt(QPointF pos) const
 {
     const QRectF r = textFrameRect();
     const QTransform m = textToWidget();
     if (r.isEmpty()) return -1;
+    if (QLineF(m.map(textPivot()), pos).length() <= 6) return kTextPivot;
     const std::array<QPointF, 8> handles = frameHandles(r);
     for (int k : {0, 2, 4, 6, 1, 3, 5, 7}) // les coins d'abord
         if (QLineF(m.map(handles[static_cast<size_t>(k)]), pos).length() <= 6) return k;
@@ -250,12 +254,16 @@ void CanvasWidget::textFrameMove(QPointF pos, Qt::KeyboardModifiers mods)
     const QTransform start(a[0], a[1], a[2], a[3], a[4], a[5]);
     const bool shift = mods & Qt::ShiftModifier;
     QTransform now = start;
+    if (textFrame_.part == kTextPivot) { // le texte ne change pas
+        text_->pivot = start.inverted().map(p);
+        return update();
+    }
     if (textFrame_.part == 8) { // en pixels entiers, comme l'outil Déplacement
         QPointF d = p - textFrame_.press;
         if (shift) (std::abs(d.x()) > std::abs(d.y()) ? d.ry() : d.rx()) = 0;
         now = start * QTransform::fromTranslate(std::round(d.x()), std::round(d.y()));
     } else if (textFrame_.part == 9) {
-        const QPointF c = start.map(r.center());
+        const QPointF c = start.map(textPivot());
         double angle = QLineF(c, textFrame_.press).angleTo(QLineF(c, p));
         if (shift) angle = std::round(angle / 15) * 15;
         now = start * QTransform::fromTranslate(-c.x(), -c.y()) * QTransform().rotate(-angle) * QTransform::fromTranslate(c.x(), c.y());
@@ -583,7 +591,7 @@ void CanvasWidget::textMove(QPointF pos, Qt::KeyboardModifiers mods)
         updateCursorShape();
         update();
     } else if (drag_ == Drag::TextFrame && text_) {
-        if (textFrame_.part >= 10) textBoxResize(pos, mods);
+        if (textFrame_.part >= 10 && textFrame_.part != kTextPivot) textBoxResize(pos, mods);
         else textFrameMove(pos, mods);
     } else if (drag_ == Drag::TextSelect && text_) {
         textCaretTo(textIndexAt(pos), true);
@@ -2521,7 +2529,7 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             p.drawPolyline(curve);
         }
     }
-    const bool resized = drag_ == Drag::TextFrame && textFrame_.part >= 10;
+    const bool resized = drag_ == Drag::TextFrame && textFrame_.part >= 10 && textFrame_.part != kTextPivot;
     if (own && edit.t.box && !edit.t.shape && (resized || (drag_ != Drag::TextFrame && !textMoveKeyHeld()))) paintTextBoxHandles(p, m);
     if (own && !resized && (drag_ == Drag::TextFrame || textMoveKeyHeld())) { // le cadre de transformation
         thin.setColor(QColor(0, 120, 215));
@@ -2532,6 +2540,11 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         p.save();
         p.resetTransform();
         for (const QPointF& h : frameHandles(r)) p.fillRect(QRectF(viewRotation().map(m.map(h)) - QPointF(3, 3), QSizeF(6, 6)), QColor(0, 120, 215));
+        const QPointF centre = viewRotation().map(m.map(textPivot()));
+        p.setPen(QPen(QColor(0, 120, 215), 1));
+        p.drawEllipse(centre, 4, 4);
+        p.drawLine(centre - QPointF(6, 0), centre + QPointF(6, 0));
+        p.drawLine(centre - QPointF(0, 6), centre + QPointF(0, 6));
         p.restore();
     }
     if (!own) {

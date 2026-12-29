@@ -253,6 +253,53 @@ private slots:
         c->cancelText();
         s->setUnsaved(false);
     }
+
+    // Saisie, Ctrl tenue : le centre de rotation du cadre se déplace, suit le texte, et la rotation tourne autour de lui
+    void textPivot439()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t = content("", 40, 200, 150);
+        t.text = "Pivot du cadre";
+        t.box = true, t.boxW = 200, t.boxH = 100;
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        QVERIFY(c->editTextLayer(layer));
+        const auto drag = [&](QPointF from, QPointF to) {
+            for (const auto& [type, at] : {std::pair{QEvent::MouseButtonPress, from}, std::pair{QEvent::MouseMove, (from + to) / 2}, std::pair{QEvent::MouseMove, to}, std::pair{QEvent::MouseButtonRelease, to}}) {
+                const QPointF p = c->fromDoc(at);
+                QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::ControlModifier);
+                QApplication::sendEvent(c, &e);
+            }
+        };
+        const auto at = [&](double x, double y) { // un point du texte, dans le document
+            const auto& m = c->editedContent()->m;
+            return QPointF(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+        };
+        const auto same = [](QPointF a, QPointF b) { return QLineF(a, b).length() < 1.; };
+        // Au départ, le milieu reste en place
+        drag({412, 200}, {410, 260});
+        QVERIFY(std::abs(c->editedContent()->m[1]) > .1 && same(at(100, 50), {300, 200}));
+        c->cancelText();
+        QVERIFY(c->editTextLayer(layer));
+        // Le centre posé sur le coin haut gauche : le texte ne bouge pas, puis tourne autour de ce coin
+        drag({300, 200}, {230, 170});
+        QCOMPARE(c->editedContent()->m, t.m);
+        drag({412, 200}, {410, 260});
+        QVERIFY(std::abs(c->editedContent()->m[1]) > .1 && same(at(30, 20), {230, 170}) && !same(at(100, 50), {300, 200}));
+        // Déplacé avec le texte
+        const QPointF inside = at(150, 60);
+        drag(inside, inside + QPointF(40, 30));
+        const QPointF kept = at(30, 20), outside = at(212, 50);
+        QVERIFY(same(kept, {270, 200}));
+        drag(outside, outside + QPointF(-20, 50));
+        QVERIFY(same(at(30, 20), kept));
+        c->cancelText();
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest439ObjetsA> registered;
