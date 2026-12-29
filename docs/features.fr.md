@@ -2568,6 +2568,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Un réglage de PSD non pris en charge porte un triangle d'alerte. Un texte de PSD sans pixels est dessiné à
   l'ouverture.
 - En Bitmap, la Gomme a un bord net et agit à partir de 50 % d'opacité.
+- Enregistrer : un grand document s'enregistre sans figer la fenêtre. L'onglet et la barre d'état l'indiquent, et vous
+  pouvez continuer à travailler. Ce que vous changez pendant ce temps n'est pas dans le fichier : le document reste
+  marqué comme modifié. Annuler, dans la barre d'état, garde l'ancien fichier (formats Imagine, PSD, PSB, TIFF et PNG).
+  Fermer ou quitter attend la fin de l'enregistrement.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Enregistrer sans figer la fenêtre (#2017, #3389), série 441 (`test_442_objetsb.cpp`) : copie figée du document, ancien
+      fichier remplacé d'un coup à la fin, Annuler dans la barre d'état. `tests/ui/common.h` met `MainWindow::saveWaitMs` à 60 s :
+      un essai qui veut voir l'écriture à part doit le remettre à 0.
+- [ ] Enregistrement encore sur place : actions, lots, ligne de commande, pilotage, Tout enregistrer, réponse à la question de
+      fermeture, PDF, OpenRaster et `.imagine` avec son historique.
+- [ ] Enregistrement à part : ni pourcentage, ni préférence pour le désactiver ; fermer l'onglet ou quitter attend la fin
+      (PhotoCraft garde l'onglet utilisable). Écart voulu : le document peut être retouché pendant l'écriture.
 - [x] Calques, série 440 (`test_437_calques.cpp`) : objets dynamiques dessinés avec les variantes du bicubique, masques compris,
       méthode gardée dans le PSD (#28339) ; texte ou objet de PSD pixellisé enregistré en pixels (#4034) ; dégradé redessiné quand
       son masque est transformé (#6808) ; Gomme en Bitmap (#17703) ; réglage inconnu signalé (#6541) ; pas de nouveau filtre sous

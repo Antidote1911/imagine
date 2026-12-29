@@ -2364,6 +2364,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Locking the pixels of a smart object prevents adding filters or adjustments; existing ones can still be edited.
 - An unsupported PSD adjustment shows a warning triangle. A PSD type layer without pixels is drawn when the file opens.
 - In Bitmap mode the Eraser has a hard edge and works from 50% opacity.
+- Save: large documents are saved without freezing the window. The tab and the status bar show it, and you can keep
+  working. Changes you make meanwhile are not in the file: the document stays marked as modified. Cancel, in the status
+  bar, keeps the previous file (Imagine, PSD, PSB, TIFF and PNG formats). Closing or quitting waits until the file is
+  saved.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
