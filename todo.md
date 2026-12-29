@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Nouveautés de PhotoCraft lues jusqu'à `eb02e04349`, série 424 (`test_422_nouveautes.cpp`) : Extrusion arrêtée sur un calque
+      vide (#29825) ; alerte de plage au nom de Flou de forme (#31917) ; journal de l'historique sur « Sessions seulement » au
+      départ (#25939). Flèche d'écrêtage vers le bas (#23071) : déjà conforme. #16488 et #34773 : vitesse seulement, propres à son
+      rendu.
 - [x] Peinture, série 424 (`test_423_peinture.cpp`) : Crayon sur le calque d'index (#28573) ; Pièce en Destination sur du vide ;
       avertissement de pression sans stylet (#27466) ; « Effacer de l'historique » selon la taille de la source (#17691) ; dégradé
       en cours de tracé dans Informations (#17535), Maj à 45° ; aperçu du Dégradé classique (#18644) ; modes du Pot de peinture au

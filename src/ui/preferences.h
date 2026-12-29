@@ -78,7 +78,7 @@ struct Preferences {
     // sessions seulement (documents créés, ouverts, fermés), 1 concis, 2 détaillé (avec la commande)
     bool historyLog = false;
     QString historyLogFile;
-    int historyLogDetail = 1;
+    int historyLogDetail = 0; // Sessions seulement au départ (PhotoCraft #25939)
     // Gestion des fichiers
     int recentFiles = 20; // « La liste des fichiers récents contient »
     // Dossier des tables 3D (PhotoCraft, fileHandling.lutFolder) : ses .cube, .3dl et .look sont dans la liste de

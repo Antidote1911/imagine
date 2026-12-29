@@ -1885,6 +1885,7 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     dlg.layout()->setSizeConstraint(QLayout::SetFixedSize);
     QDoubleSpinBox* radius = dlg.addSlider(QObject::tr("Rayon :"), 5, 1000, remembered(QStringLiteral("shapeBlurRadius"), 10), 0);
     radius->setSuffix(QObject::tr(" pixels"));
+    radius->setProperty("rangeAlert", QObject::tr("Flou de forme")); // l'alerte porte le nom du filtre (PhotoCraft #31917)
     const QString savedName = QSettings().value(QStringLiteral("filter/shapeBlurShape")).toString();
     auto shape = std::make_shared<img::ShapePreset>(img::ShapePreset{QObject::tr("Cercle").toStdString(), *img::parseShape("O 50 50 50")});
     for (const img::ShapeGroup& g : ShapeLibrary::instance().groups())

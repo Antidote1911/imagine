@@ -265,6 +265,52 @@ private slots:
         QVERIFY(s.doc().textStyles.paragraph.empty());
         s.setUnsaved(false);
     }
+
+    // Extrusion s'arrête sur un calque vide (#29825), l'alerte de plage de Flou de forme porte son nom (#31917), le journal ne
+    // note que les sessions au départ (#25939)
+    void extrudeShapeBlurAndLogDefault()
+    {
+        QCOMPARE(Preferences().historyLogDetail, 0);
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->newLayer(QStringLiteral("Vide"), 0, img::BlendMode::Normal, 100, false, std::nullopt);
+        const int step = s->history().index();
+        QString said;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (auto* box = qobject_cast<QMessageBox*>(dlg)) said = box->text();
+            dlg->reject();
+        });
+        w.command(QStringLiteral("filter.stylize.extrude"))->trigger();
+        QCOMPARE(said, QStringLiteral("Impossible d'exécuter la commande : la zone sélectionnée est vide."));
+        QCOMPARE(s->history().index(), step);
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {200, 60, 160, 255});
+        s->notifyPixels(s->docRect());
+        QString title, text;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            for (auto* field : dlg->findChildren<QDoubleSpinBox*>())
+                if (field->property("rangeAlert").toString() == QStringLiteral("Flou de forme")) {
+                    auto* edit = field->findChild<QLineEdit*>();
+                    edit->selectAll();
+                    QTest::keyClicks(edit, QStringLiteral("2000"));
+                    field->interpretText();
+                    QTRY_VERIFY(dlg->findChild<QMessageBox*>(QStringLiteral("rangeAlert")));
+                    auto* box = dlg->findChild<QMessageBox*>(QStringLiteral("rangeAlert"));
+                    title = box->windowTitle();
+                    text = box->text();
+                    QCOMPARE(field->value(), 1000.);
+                    box->accept();
+                }
+        });
+        w.command(QStringLiteral("filter.blur.shapeBlur"))->trigger();
+        QCOMPARE(title, QStringLiteral("Flou de forme"));
+        QCOMPARE(text, QStringLiteral("Un entier compris entre 5 et 1000 est requis. La valeur la plus proche a été insérée."));
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest422Nouveautes> registered;
 #include "test_422_nouveautes.moc"
