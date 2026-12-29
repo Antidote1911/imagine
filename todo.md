@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.47.0
 
+- [x] Calques, série 428 (`test_427_calques.cpp`) : un filtre dynamique non pris en charge garde son effet quand on transforme ou
+      déforme l'objet ; son masque filtrant ne se peint plus (#15448) ; Fusion automatique annulée en entier si le remplissage
+      échoue (#21279) ; pipette du Sélecteur de couleurs selon l'option Échantillon (#16746) ; filtre des calques, effets activés,
+      Incrustation et couleur unie découpée (#10880, #10878) ; l'aperçu de transformation ne recompose que ce qui bouge (#26781),
+      gain de temps non mesuré.
+- [ ] Modifier ou supprimer une déformation enregistrée d'un objet au filtre dynamique non pris en charge le recalcule encore sans
+      son effet.
+- [ ] Un filtre dynamique non pris en charge et masqué ne se copie pas sur un autre objet ; PhotoCraft le permet.
 - [x] Peinture, série 428 (`test_425_peinture.cpp`) : pixels transparents verrouillés, la couleur entière sur un pixel à demi
       transparent (#5783) ; couleur Lab choisie, au Crayon (#28551) ; modes grisés du Tampon de motif et du dégradé classique
       (#12879, #18634) ; Effacement automatique (#20512) ; Retirer avec Ctrl + Alt (#25462) ; bouton d'outil maintenu (#4453) ;

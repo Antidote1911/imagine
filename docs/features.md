@@ -2144,6 +2144,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Pencil**: in an 8- or 16-bit Lab document, a color picked in Lab is painted with its own values, even outside sRGB.
 - **Remove** tool: Ctrl+Alt+drag subtracts from the painted area.
 - To remove a gradient stop, drag it off the bar, up or down.
+- **Smart Filters**: while a filter that Imagine cannot render is visible, its filter mask cannot be changed and the
+  object's transform cannot be reset. Transforming or warping the object keeps the effect. Once hidden, the filter
+  cannot be turned back on.
+- **Auto-Blend Layers**: if the transparent areas cannot be filled, nothing changes and a message says why.
+- **Color Picker**: on the image, the eyedropper follows the Eyedropper tool's Sample Size and Sample options.
+- **Layer filter**: Effect lists only layers whose effect is turned on; Overlay covers color, gradient and pattern. A
+  solid color with a vector mask counts as a shape.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
