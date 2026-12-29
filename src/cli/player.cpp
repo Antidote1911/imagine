@@ -4,6 +4,7 @@
 #include "args.h"
 #include "canvaswidget.h"
 #include "core/filtergallery.h"
+#include "filebands.h"
 #include "filterdialogs.h"
 #include "filtergallery.h"
 #include "session.h"
@@ -18,7 +19,10 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStatusBar>
+#include <QScopeGuard>
 #include <QTimer>
+
+#include <utility>
 
 namespace cli {
 
@@ -209,6 +213,15 @@ Outcome Player::run(const std::function<bool()>& work)
     status_.clear();
     warnings_.clear();
     active_ = true;
+    // L'avis d'un dossier non mis sur disque fait partie de la réponse, au lieu de la barre d'état
+    const auto shown = std::exchange(filebands::showExportNotice, [this](const QString& notice) {
+        if (!warnings_.contains(notice)) warnings_ << notice;
+    });
+    const bool atOnce = std::exchange(filebands::noticesAtOnce, true);
+    const auto restore = qScopeGuard([&] {
+        filebands::showExportNotice = shown;
+        filebands::noticesAtOnce = atOnce;
+    });
     const bool complete = work();
     // Ce que la commande a remis à plus tard, et les boîtes qui n'attendent pas de réponse
     for (int i = 0; i < 3; ++i) QApplication::processEvents(QEventLoop::AllEvents, 50);

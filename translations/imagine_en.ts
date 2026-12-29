@@ -12681,6 +12681,8 @@ Fill: %3%</translation>
     <message>
         <source>%1 - Groupe d&apos;objets dynamiques</source>
         <translation>%1 - Smart Object Group</translation>
+    </message>
+    <message>
         <source>Échantillon ponctuel</source>
         <translation>Point Sample</translation>
     </message>
@@ -18260,6 +18262,94 @@ Do you want to continue?</translation>
     <message>
         <source>La forme « %1 » de l&apos;étape n&apos;est pas installée : importez son fichier .csh depuis le menu du panneau Formes.</source>
         <translation>The step’s shape “%1” is not installed: import its .csh file from the Shapes panel menu.</translation>
+    </message>
+    <message>
+        <source>Suite d'images PNG</source>
+        <translation>PNG image sequence</translation>
+    </message>
+    <message>
+        <source>GIF animé</source>
+        <translation>Animated GIF</translation>
+    </message>
+    <message>
+        <source>WebP animé, sans perte</source>
+        <translation>Animated WebP, lossless</translation>
+    </message>
+    <message>
+        <source>Format :</source>
+        <translation>Format:</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Directe - Sans cache</source>
+        <translation>Straight - Unmatted</translation>
+    </message>
+    <message>
+        <source>Prémultipliée avec du noir</source>
+        <translation>Premultiplied with Black</translation>
+    </message>
+    <message>
+        <source>Prémultipliée avec du blanc</source>
+        <translation>Premultiplied with White</translation>
+    </message>
+    <message>
+        <source>Prémultipliée avec une couleur</source>
+        <translation>Premultiplied with Color</translation>
+    </message>
+    <message>
+        <source>Couleur du cache</source>
+        <translation>Matte Color</translation>
+    </message>
+    <message>
+        <source>Couche alpha :</source>
+        <translation>Alpha channel:</translation>
+    </message>
+    <message>
+        <source>Toutes les images</source>
+        <translation>All frames</translation>
+    </message>
+    <message>
+        <source>De l'image</source>
+        <translation>From frame</translation>
+    </message>
+    <message>
+        <source>à</source>
+        <translation>to</translation>
+    </message>
+    <message>
+        <source>Plage :</source>
+        <translation>Range:</translation>
+    </message>
+    <message>
+        <source>Rendu</source>
+        <translation>Render</translation>
+    </message>
+    <message>
+        <source>GIF animé (*.gif)</source>
+        <translation>Animated GIF (*.gif)</translation>
+    </message>
+    <message>
+        <source>WebP animé (*.webp)</source>
+        <translation>Animated WebP (*.webp)</translation>
+    </message>
+    <message>
+        <source>Ce format est limité à %1 pixels de côté.</source>
+        <translation>This format is limited to %1 pixels per side.</translation>
+    </message>
+    <message>
+        <source>%1 images de %2 × %3 pixels sont trop pour un fichier animé : réduisez la plage ou l'image.</source>
+        <translation>%1 frames of %2 × %3 pixels are too much for an animated file: reduce the range or the image.</translation>
+    </message>
+    <message>
+        <source>Le fichier animé n'a pas pu être encodé.</source>
+        <translation>The animated file could not be encoded.</translation>
+    </message>
+    <message>
+        <source>Le document a changé pendant le calcul : rien n'est modifié.</source>
+        <translation>The document changed during the calculation: nothing was modified.</translation>
     </message>
 </context>
 <context>
@@ -41220,6 +41310,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Imagine ne peut pas écrire dans « %1 ». Les réglages sont gardés dans votre dossier personnel.</source>
         <translation>Imagine cannot write to “%1”. Settings are kept in your user folder instead.</translation>
+    </message>
+    <message>
+        <source>Ouvre une autre fenêtre d'Imagine au lieu de donner les fichiers à celle qui tourne.</source>
+        <translation>Opens another Imagine window instead of handing the files to the running one.</translation>
     </message>
 </context>
 <context>

@@ -516,7 +516,7 @@ add_library(imagine_ui STATIC
     src/ui/taskspacekeys.h src/ui/taskspacekeys.cpp
     src/ui/panelcommands.h src/ui/panelcommands.cpp
     src/ui/appfolders.h src/ui/appfolders.cpp
-    src/ui/launchkeys.h src/ui/launchkeys.cpp src/ui/kys.h src/ui/kys.cpp src/ui/kysmatch.cpp src/ui/kysreview.cpp src/ui/toolcatalog.h
+    src/ui/singleinstance.h src/ui/singleinstance.cpp src/ui/launchkeys.h src/ui/launchkeys.cpp src/ui/kys.h src/ui/kys.cpp src/ui/kysmatch.cpp src/ui/kysreview.cpp src/ui/toolcatalog.h
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
     src/ui/layerspanel.h  src/ui/layerspanel.cpp src/ui/layerpaneloptions.cpp src/ui/layercolors.h
     src/ui/newdocdialog.h src/ui/newdocdialog.cpp

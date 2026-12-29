@@ -217,7 +217,7 @@ QStringList imagesIn(const QString& dir)
     return out;
 }
 
-QStringList save(const img::Document& source, const QString& path, const QString& format, const Args& args)
+QStringList save(const img::Document& source, const QString& path, const QString& format, const Args& args, QString* folder)
 {
     const QString suffix = writeSuffix(path, format);
     const auto fail = [&](const QString& why) -> Error { return {QStringLiteral("%1: %2").arg(QDir::toNativeSeparators(path), why)}; };
@@ -234,18 +234,24 @@ QStringList save(const img::Document& source, const QString& path, const QString
 
     QString error;
     QStringList notes;
+    // Écrit : error ne dit plus que l'avis du dossier
+    const auto done = [&](QStringList told) {
+        if (folder) *folder = error;
+        else if (!error.isEmpty()) told << error;
+        return told;
+    };
     if (suffix == QLatin1String("imagine")) {
         Session s(source, {});
         if (!s.writeNative(path, error)) throw fail(error);
-        return notes;
+        return done(notes);
     }
     if (layered) {
         if (!psdfiles::write(path, source, error, &notes, !args.has("no-maximize-compatibility"), true, std::nullopt, suffix == QLatin1String("psb"))) throw fail(error);
-        return notes;
+        return done(notes);
     }
     if (orafile::isSuffix(suffix)) {
         if (!orafile::write(path, source, error, &notes)) throw fail(error);
-        return notes;
+        return done(notes);
     }
     if (suffix == QLatin1String("pdf")) {
         const auto standard = img::pdfXFromId(args.value("pdf-standard").toStdString());
@@ -266,7 +272,7 @@ QStringList save(const img::Document& source, const QString& path, const QString
         } else pdf = documentToPdf(source);
         if (pdf.bytes.isEmpty()) throw fail(pdf.error);
         if (!documentio::writeBytes(path, pdf.bytes, error)) throw fail(error);
-        return pdf.warnings;
+        return done(pdf.warnings);
     }
 
     // Une image aplatie
@@ -301,7 +307,7 @@ QStringList save(const img::Document& source, const QString& path, const QString
     const bool lossy = isJpeg(suffix) || suffix == QLatin1String("avif") || (webp && args.has("quality"));
     for (const QString& n : fidelity(doc, suffix, lossy))
         if (!notes.contains(n)) notes << n;
-    return notes;
+    return done(notes);
 }
 
 bool sameFile(const QString& a, const QString& b)

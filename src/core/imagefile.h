@@ -198,6 +198,7 @@ struct FileTraits {
     bool deep16 = false, deep32 = false;
     bool linear = false; // OpenEXR et HDR : lumière linéaire sRVB en 32 bits
     bool palette = false;
+    std::optional<Rgba8> clear;          // transparence gardée : couleur donnée aux pixels tout à fait transparents
     Rgba8 matte{255, 255, 255, 255}; // fond sous la transparence, alpha nul pour garder les couleurs droites
 };
 // L'image prête à écrire (PhotoCraft prepare_flat) : un document sans profil est étiqueté, un mode que le format ne sait

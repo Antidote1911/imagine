@@ -864,6 +864,17 @@ static void prepareFlat(FlatImage& image, const Document& doc, const FileTraits&
         image.table.reset();
     }
     if (image.format.mode == ColorMode::Multichannel) image.format.mode = ColorMode::Rgb;
+    if (image.alpha && traits.alpha && traits.clear) {
+        DocumentColor color = doc.color;
+        color.format = image.format;
+        float under[5]{};
+        nativePixel(color, *traits.clear, under);
+        const int n = image.format.colors();
+        remap(image, image.format, [&](const float* in, float* out) {
+            std::copy(in[n] > 0.f ? in : under, (in[n] > 0.f ? in : under) + n, out);
+            out[n] = in[n];
+        });
+    }
     if (image.alpha && !traits.alpha) {
         if (traits.matte == Rgba8{255, 255, 255, 255}) {
             matteOverWhite(image);

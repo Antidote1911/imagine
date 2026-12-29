@@ -79,11 +79,11 @@ cli::Args saveArgs(const Fields& f)
 
 bool layered(const QString& suffix) { return suffix == QLatin1String("imagine") || suffix == QLatin1String("psd") || suffix == QLatin1String("psb") || orafile::isSuffix(suffix); }
 
-// Écrit doc dans le fichier déjà autorisé path ; rend ce que le fichier ne garde pas
-QStringList written(const img::Document& doc, const QString& path, const QString& format, const cli::Args& args)
+// Écrit doc dans le fichier déjà autorisé path ; rend ce que le fichier ne garde pas. folder : l'avis du dossier non mis sur disque
+QStringList written(const img::Document& doc, const QString& path, const QString& format, const cli::Args& args, QString& folder)
 {
     try {
-        return cli::save(doc, path, format, args);
+        return cli::save(doc, path, format, args, &folder);
     } catch (const cli::Error& e) {
         throw Refusal{cli::canWrite(cli::writeSuffix(path, format)) ? kInternal : kInvalid, e.message};
     }
@@ -104,7 +104,9 @@ public:
         if (name.contains(u'/') || name.contains(u'\\')) throw Refusal{kPath, text(QT_TRANSLATE_NOOP("cli", "« %1 » n'est pas un nom de fichier")).arg(name)};
         if (there.exists() || there.isSymLink()) throw Refusal{kPath, text(QT_TRANSLATE_NOOP("cli", "« %1 » existe déjà : une exportation ne remplace aucun fichier")).arg(name)};
         names_ << name;
-        written(doc, path(name), {}, args);
+        QString folder;
+        written(doc, path(name), {}, args, folder);
+        if (!folder.isEmpty()) folder_ = folder;
     }
     Value done()
     {
@@ -113,12 +115,13 @@ public:
         for (const QString& name : std::as_const(names_)) files.items().push_back(Value(utf8(shown_ + u'/' + name)));
         v.set("files", files);
         v.set("count", static_cast<double>(names_.size()));
+        if (!folder_.isEmpty()) v.set("warnings", strings({folder_}));
         return v;
     }
 
 private:
     QString path(const QString& name) const { return dir_ + u'/' + name; }
-    QString dir_, shown_;
+    QString dir_, shown_, folder_;
     QStringList names_;
     bool kept_ = false;
 };
@@ -323,7 +326,8 @@ Value Desk::save(const Value& params)
         QStringList lost;
         if (layered(suffix) && suffix != QLatin1String("imagine")) {
             const QTemporaryDir trial;
-            lost = written(s->doc(), trial.filePath(QStringLiteral("essai.") + suffix), {}, args);
+            QString none;
+            lost = written(s->doc(), trial.filePath(QStringLiteral("essai.") + suffix), {}, args, none);
         }
         if (!layered(suffix) || !lost.isEmpty() || (!format.isEmpty() && cli::writeSuffix({}, format) != suffix))
             throw Refusal{kInvalid, text(QT_TRANSLATE_NOOP("cli", "donnez « path » : sans lui, seul un document Imagine, PSD, PSB ou OpenRaster qui garde tout est réécrit dans son format")) +
@@ -336,10 +340,12 @@ Value Desk::save(const Value& params)
     if (w.refuseMockupExport(s, target, &why)) throw Refusal{kInvalid, why};
     const QString suffix = cli::writeSuffix(target, format);
     QStringList warnings;
+    QString folder; // le document est écrit, son dossier peut-être pas sur disque (PhotoCraft #5420)
     QString note; // de l'historique enregistré avec le document ; le document, lui, est entier
     if (suffix == QLatin1String("imagine") && s->historyStored()) {
         if (!s->writeNative(target, why, std::nullopt, &note)) throw Refusal{kInternal, why};
-    } else warnings = written(s->doc(), target, format, args);
+        folder = why;
+    } else warnings = written(s->doc(), target, format, args, folder);
     const bool whole = layered(suffix) && warnings.isEmpty();
     // Un autre document lu dans ce fichier n'est plus celui du disque
     for (int i = 0; i < w.documentArea()->count(); ++i)
@@ -352,7 +358,8 @@ Value Desk::save(const Value& params)
         s->setProperty(kWriteBack, true);
         s->setProperty(kReplaced, false);
     }
-    if (!note.isEmpty()) warnings << note;
+    for (const QString& more : {note, folder})
+        if (!more.isEmpty()) warnings << more;
     warnings << cli::missingFontWarnings(s->doc());
     Value v = Value::object();
     v.set("path", utf8(path.isNull() ? target : path));
@@ -376,10 +383,13 @@ QByteArray Desk::preview(const Value& params, const char* sideName) const
     return png;
 }
 
-void Desk::writePng(const QString& path, const QByteArray& png) const
+void Desk::writePng(const QString& path, const QByteArray& png, Value& answer) const
 {
     QString error;
     if (!documentio::writeBytes(files_.writable(path), png, error)) throw Refusal{kInternal, error};
+    answer.set("path", utf8(path));
+    answer.set("bytes", static_cast<double>(png.size()));
+    if (!error.isEmpty()) answer.set("warnings", strings({error})); // le dossier n'est pas sur disque
 }
 
 Value Desk::close(const Value& params)
@@ -688,9 +698,7 @@ Value Desk::handle(const std::string& method, const Value& given)
             v.set("mime", "image/png");
             v.set("base64", png.toBase64().toStdString());
         } else {
-            writePng(path, png);
-            v.set("path", utf8(path));
-            v.set("bytes", static_cast<double>(png.size()));
+            writePng(path, png, v);
         }
         return v;
     }

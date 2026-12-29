@@ -13,6 +13,19 @@ namespace img {
 // rangées en quatre passes (Enregistrer pour le web)
 std::vector<uint8_t> encodeGif(int w, int h, const std::vector<uint8_t>& indices, const std::vector<Rgba8>& palette, int transparent, bool interlaced = false);
 
+// Un GIF animé qui recommence sans fin, une image à la fois ; chacune a sa palette (PhotoCraft encode_gif_animated)
+class GifAnimation {
+public:
+    GifAnimation(int w, int h);
+    // delay : en centièmes de seconde. Faux : indices trop court, ou dimensions refusées
+    bool add(const std::vector<uint8_t>& indices, const std::vector<Rgba8>& palette, int transparent, int delay);
+    std::vector<uint8_t> finish(); // le fichier ; vide si les dimensions sont refusées
+
+private:
+    int w_, h_;
+    std::vector<uint8_t> out_;
+};
+
 // Le rectangle de la première image dans son écran ; faux : ce n'est pas un GIF, ou il n'en a pas
 bool gifFirstFrame(const std::vector<uint8_t>& data, int& x, int& y, int& w, int& h);
 

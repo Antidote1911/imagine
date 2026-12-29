@@ -1102,6 +1102,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (exr || hdr) t.linear = true;
     if (hdr || jpeg || bmp) t.alpha = false;
     if (jpeg) t.matte = options.jpegMatte;
+    if (png) t.clear = options.pngClear;
     if (png && options.pngMatte) {
         t.alpha = false;
         t.matte = *options.pngMatte;

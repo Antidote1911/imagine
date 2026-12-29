@@ -64,6 +64,7 @@ void exported(const QString& path);
 // L'avis déjà rendu par save ; vide : rien à dire
 void exportNoticed(const QString& notice);
 inline std::function<void(const QString& notice)> showExportNotice; // posé par la fenêtre, appelé dans le fil principal
+inline bool noticesAtOnce = false; // ligne de commande et pilotage : les dossiers d'exported passent avant la réponse
 // Les mêmes, de path vers un fichier ouvert ; ceux que le système refuse sont passés
 void keepAttributes(const QString& path, int to);
 

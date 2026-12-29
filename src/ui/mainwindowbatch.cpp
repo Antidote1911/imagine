@@ -998,6 +998,12 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
                 return fail(why);
             }
             if (!prefs_.ignoreExifProfile) img::tagExifSrgb(doc);
+            // Les règles de Couleurs…, comme par Ouvrir ; leur question sauf « Supprimer les avertissements de profil colorimétrique »
+            if (!interactive || st.suppressProfileWarnings) colorui::openQuietly(doc);
+            else if (!colorui::askOpenProfile(this, QFileInfo(item.path).fileName(), doc)) {
+                readFailed = true;
+                return fail(tr("lecture annulée"));
+            }
             c = addCanvas(openedSession(std::move(doc), item.path));
             tabs_->setCurrentIndex(area_->indexOf(c));
             sources.emplace_back(c);

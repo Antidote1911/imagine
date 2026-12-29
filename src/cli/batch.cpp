@@ -5,6 +5,7 @@
 #include "actionspanel.h"
 #include "batchdialog.h"
 #include "core/psd/atn.h"
+#include "filebands.h"
 #include "files.h"
 #include "player.h"
 
@@ -291,7 +292,8 @@ QStringList planNames(const Args& args, const QStringList& inputs, const QString
     return out;
 }
 
-void writeErrorLog(const QString& path, const std::vector<std::pair<QString, QString>>& failures)
+// Rend l'avis du dossier non mis sur disque, ou rien
+QString writeErrorLog(const QString& path, const std::vector<std::pair<QString, QString>>& failures)
 {
     QString s = QStringLiteral("Start Batch\r\n\r\n");
     for (const auto& [file, why] : failures) s += QStringLiteral("File: \"%1\"\r\nError: %2\r\n\r\n").arg(file, why);
@@ -303,6 +305,7 @@ void writeErrorLog(const QString& path, const std::vector<std::pair<QString, QSt
     }
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) throw Error{QStringLiteral("%1: %2").arg(QDir::toNativeSeparators(path), f.errorString())};
+    return filebands::folderNotice(path);
 }
 
 } // namespace
@@ -368,11 +371,13 @@ void batch(const Args& args)
             if (!o.ok) throw Error{o.step.isEmpty() ? o.why : QStringLiteral("`%1`: %2").arg(o.step, o.why)};
             const img::Document* result = player.document();
             if (!result) throw Error{text(QT_TRANSLATE_NOOP("cli", "aucun document à enregistrer"))};
-            QStringList notes = o.warnings + save(*result, target, format.isEmpty() ? sameFormat(input) : format, args);
+            QString folder;
+            QStringList notes = o.warnings + save(*result, target, format.isEmpty() ? sameFormat(input) : format, args, &folder);
             print(QStringLiteral("ok    %1 -> %2").arg(input, target));
             notes.removeDuplicates();
             for (const QString& w : notes)
                 if (!imported.contains(w)) complain(QStringLiteral("warning: ") + w);
+            warnings.say({folder}); // une fois, si nombreux que soient les fichiers
             ++ok;
         } catch (const Error& e) {
             QString why = e.message;
@@ -390,7 +395,7 @@ void batch(const Args& args)
     } else {
         print(QStringLiteral("%1 succeeded, %2 failed").arg(ok).arg(failed));
     }
-    if (args.has("error-log")) writeErrorLog(args.value("error-log"), failures); // après le bilan, qu'un échec d'écriture ne cache pas
+    if (args.has("error-log")) warnings.say({writeErrorLog(args.value("error-log"), failures)}); // après le bilan, qu'un échec d'écriture ne cache pas
     if (failed > 0) throw Error{text(QT_TRANSLATE_NOOP("cli", "%1 fichier(s) en échec")).arg(failed)};
 }
 

@@ -403,6 +403,7 @@ struct Writer {
         const std::vector<int> children = doc.childrenOf(parent);
         for (auto it = children.rbegin(); it != children.rend(); ++it) { // le calque du haut d'abord
             const int i = *it;
+            img::cancellationPoint();
             const img::Layer& l = doc.layer(i);
             const QString name = QString::fromStdString(l.name);
             if (l.group) {
