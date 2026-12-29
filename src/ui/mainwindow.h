@@ -188,7 +188,9 @@ public:
     bool awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error);
     // Session::editLayers, dont edit travaille dans un autre fil sur une copie du document ; faux aussi, avec un message, si l'attente
     // est annulée ou si le document a changé entre-temps. edit ne touche qu'aux calques
-    bool editLayersAside(Session* s, const QString& waiting, const std::function<bool(img::Document&)>& edit, const QString& label);
+    // behind : le document peut ne pas être devant ; y dit ce qui a manqué, sans message pour Changed
+    enum class Aside { Done, Changed, Cancelled };
+    bool editLayersAside(Session* s, const QString& waiting, const std::function<bool(img::Document&)>& edit, const QString& label, Aside* behind = nullptr);
     // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
     std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
     // Filtres dynamiques (smartfilters.cpp)
@@ -1174,6 +1176,7 @@ private:
     std::vector<std::string> lastFilterValues_;
     img::ActionStep lastFilterStep_; // la même, comme une action l'enregistre
     void keepFilterStep(const QString& id, const std::vector<std::string>& values, const std::vector<std::string>& details);
+    int asides_ = 0; // attentes d'awaitAside en cours
     Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;

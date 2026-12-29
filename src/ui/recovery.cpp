@@ -1,4 +1,5 @@
 #include "recovery.h"
+#include "appfolders.h"
 
 #include "actionspanel.h"
 #include "canvaswidget.h"
@@ -131,7 +132,7 @@ QString RecoveryStore::folder()
         return state + QStringLiteral("/Imagine/Recovery");
     }
 #endif
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/Recovery");
+    return appfolders::writable(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/Recovery");
 }
 
 RecoveryStore::RecoveryStore(QString dir)

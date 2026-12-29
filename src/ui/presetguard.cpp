@@ -1,4 +1,5 @@
 #include "presetguard.h"
+#include "appfolders.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -53,7 +54,7 @@ bool settle(const QString& keyOrPath, const QString& what, const QString& copy, 
 
 } // namespace
 
-QString folder() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Unreadable"); }
+QString folder() { return appfolders::writable(QStandardPaths::AppDataLocation) + QStringLiteral("/Unreadable"); }
 
 bool keep(const QString& key, const QString& what, bool json)
 {

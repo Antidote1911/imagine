@@ -1,4 +1,5 @@
 #include "homescreen.h"
+#include "appfolders.h"
 
 #include "core/colormanage.h"
 #include "core/psd/psd.h"
@@ -235,7 +236,7 @@ QImage diskPreview(const QFileInfo& info)
 // chemin, avec la date et la taille du fichier dont elle vient (PhotoCraft #33476)
 constexpr quint32 kStoredMark = 0x494d4756;
 
-QString storedFolder() { return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/recents"); }
+QString storedFolder() { return appfolders::writable(QStandardPaths::CacheLocation) + QStringLiteral("/recents"); }
 
 QString storedName(const QString& path)
 {

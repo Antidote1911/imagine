@@ -5,6 +5,7 @@
 
 #include "canvaswidget.h"
 #include "documentio.h"
+#include "filebands.h"
 #include "footage.h"
 #include "imageio.h"
 #include "session.h"
@@ -252,6 +253,7 @@ int MainWindow::renderVideo(const QString& given)
             QMessageBox::warning(this, title, tr("Image %1 : %2").arg(written + 1).arg(error));
             return written;
         }
+        filebands::exportNoticed(error);
     }
     progress.setValue(frames);
     statusBar()->showMessage(tr("%1 images écrites dans « %2 »").arg(written).arg(QDir::toNativeSeparators(dir)), 8000);

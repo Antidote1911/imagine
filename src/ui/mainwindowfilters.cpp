@@ -1,5 +1,6 @@
 // Filtres, modules externes et calques de réglage.
 #include "mainwindow.h"
+#include "appfolders.h"
 #include "mainwindow_p.h"
 #include "mainwindowmenus_p.h"
 
@@ -304,7 +305,7 @@ bool MainWindow::pluginFailed(Session* s, uint64_t stateBefore, const std::share
 
 QString MainWindow::pluginsFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/plugins");
+    return appfolders::writable(QStandardPaths::AppDataLocation) + QStringLiteral("/plugins");
 }
 
 void MainWindow::loadPlugins(bool force)

@@ -45,7 +45,9 @@
 #include <QProgressDialog>
 #include <QPromise>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
+#include <QSemaphore>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -130,6 +132,7 @@ LinkState linkState(const img::SmartObject& sm, const Session* session)
         const auto& files = session->linkedFiles();
         if (const auto it = files.find(sm.linkedPath); it != files.end()) {
             if (it->second.missing) return LinkState::Missing;
+            if (it->second.last.size < 0) return LinkState::UpToDate; // pas encore observé : le disque tarde
             return sm.linkedStamp.matches(it->second.last) ? LinkState::UpToDate : LinkState::Modified;
         }
     }
@@ -179,6 +182,8 @@ std::shared_ptr<const img::Document> MainWindow::readContents(const QString& pat
 
 bool MainWindow::awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error)
 {
+    ++asides_;
+    const auto over = qScopeGuard([this] { --asides_; });
     std::atomic<bool> stop{false};
     QString failed;
     const std::unique_ptr<QThread> worker(QThread::create(img::withColorSettings([&] {
@@ -464,8 +469,9 @@ bool MainWindow::commitSmartContents(CanvasWidget* canvas, QString* failure)
     return true;
 }
 
-bool MainWindow::editLayersAside(Session* s, const QString& waiting, const std::function<bool(img::Document&)>& edit, const QString& label)
+bool MainWindow::editLayersAside(Session* s, const QString& waiting, const std::function<bool(img::Document&)>& edit, const QString& label, Aside* behind)
 {
+    if (behind) *behind = Aside::Done;
     const QPointer<Session> alive(s);
     s->finishLate();
     img::Document made = s->doc();
@@ -475,9 +481,15 @@ bool MainWindow::editLayersAside(Session* s, const QString& waiting, const std::
     QString error;
     if (!awaitAside(waiting, [&] { changed = edit(made); }, cancelled, error)) {
         statusBar()->showMessage(cancelled ? tr("Opération annulée.") : error, 10000);
+        if (behind) *behind = Aside::Cancelled;
         return false;
     }
-    if (!alive || idleSession() != s || s->history().currentId() != state) {
+    const bool there = alive && (idleSession() == s || (behind && currentSession() != s));
+    if (!there || s->history().currentId() != state) {
+        if (behind) {
+            *behind = Aside::Changed;
+            return false;
+        }
         statusBar()->showMessage(tr("Le document a changé pendant le calcul : rien n'est modifié."), 10000);
         return false;
     }
@@ -1256,18 +1268,28 @@ void MainWindow::revealLinkedFile()
 void MainWindow::refreshLinked(const QString& path, Session* except)
 {
     const std::string abs = QFileInfo(path).absoluteFilePath().toStdString();
-    std::shared_ptr<const img::Document> c;
-    QSet<Session*> seen;
+    QList<QPointer<Session>> users;
     for (int i = 0; i < tabs_->count(); ++i) {
         CanvasWidget* canvas = canvasAt(i);
-        if (!canvas || canvas->session() == except || seen.contains(canvas->session())) continue;
+        if (!canvas || canvas->session() == except || users.contains(canvas->session())) continue;
         Session* s = canvas->session();
-        seen.insert(s);
         const bool uses = std::any_of(s->doc().layers().begin(), s->doc().layers().end(), [&](const img::Layer& l) { return l.smart && l.smart->linkedPath == abs; });
-        if (!uses) continue;
-        if (!c && !(c = readContents(path))) return;
-        const auto stamp = linkedFileStamp(path);
-        s->editLayers([&](img::Document& d) { return img::relinkSmartObjects(d, abs, c, stamp) > 0; }, tr("Mettre à jour les objets dynamiques"));
+        if (uses) users << s;
+    }
+    if (users.isEmpty()) return;
+    // Annulé : ce fichier-là compte comme vu, la veille des liens ne le reprend pas aussitôt
+    const auto stamp = linkedFileStamp(path);
+    const auto leave = [&](Session* s) { s->linkedFiles()[abs] = {stamp, stamp.size < 0}; };
+    bool cancelled = false;
+    const auto c = readContents(path, nullptr, &cancelled);
+    if (cancelled) statusBar()->showMessage(tr("Opération annulée."), 6000);
+    for (const QPointer<Session>& s : std::as_const(users)) {
+        if (!s) continue; // fermé pendant l'attente
+        Aside end = Aside::Done;
+        if (c && !cancelled)
+            editLayersAside(s, tr("Mise à jour de l'objet dynamique…"), [&](img::Document& d) { return img::relinkSmartObjects(d, abs, c, stamp) > 0; },
+                            tr("Mettre à jour les objets dynamiques"), &end);
+        if (s && (cancelled || end == Aside::Cancelled)) leave(s);
     }
 }
 
@@ -1281,9 +1303,27 @@ class MainWindow::LinkWatch final : public QObject {
     Session* session;
     QTimer timer;
     Links links;
+    std::map<std::string, Stamp> unsure; // la date qu'un calque vient de prendre, le disque n'ayant pas répondu à temps
     Session::LinkedFiles& files;
     uint64_t revision = 0;
     bool running = false;
+
+    // Les dates des fichiers, lues dans un autre fil : un partage de réseau muet ne retient la fenêtre que 100 ms
+    static std::map<std::string, Stamp> stampsOf(const std::vector<std::string>& paths)
+    {
+        if (paths.empty()) return {};
+        static auto& pool = *new QThreadPool; // à part : les calculs d'image occupent l'autre ; jamais attendu en quittant
+        struct Answer {
+            std::map<std::string, Stamp> stamps;
+            QSemaphore ready;
+        };
+        const auto answer = std::make_shared<Answer>();
+        pool.start([answer, paths] {
+            for (const std::string& path : paths) answer->stamps[path] = linkedFileStamp(QString::fromStdString(path));
+            answer->ready.release();
+        });
+        return answer->ready.tryAcquire(1, 100) ? std::move(answer->stamps) : std::map<std::string, Stamp>();
+    }
 
     void collect()
     {
@@ -1293,17 +1333,21 @@ class MainWindow::LinkWatch final : public QObject {
         if (links == current) return;
         ++revision;
         std::erase_if(files, [&](const auto& f) { return !current.contains(f.first); });
-        for (const auto& [path, layers] : current) {
+        std::erase_if(unsure, [&](const auto& f) { return !current.contains(f.first); });
+        std::vector<std::string> asked;
+        for (const auto& [path, layers] : current)
+            if (const auto old = links.find(path); old == links.end() || (old->second.front().second != layers.front().second && files.at(path).last != layers.front().second)) asked.push_back(path);
+        const auto disks = stampsOf(asked);
+        for (const std::string& path : asked) {
+            const Stamp taken = current.at(path).front().second;
+            const auto disk = disks.find(path);
             // À l'ouverture, un fichier déjà modifié est seulement signalé. Une lecture manuelle
             // ou un enregistrement dans Imagine compte également comme une observation du fichier.
-            const auto old = links.find(path);
-            if (old == links.end()) {
-                const Stamp disk = linkedFileStamp(QString::fromStdString(path));
-                files[path] = {disk, disk.size < 0};
-            } else if (old->second.front().second != layers.front().second && files.at(path).last != layers.front().second) {
-                const Stamp disk = linkedFileStamp(QString::fromStdString(path));
-                if (disk == layers.front().second) files[path] = {disk, false};
-            }
+            if (!links.contains(path)) {
+                if (disk == disks.end()) files[path] = {}; // la première veille l'observera
+                else files[path] = {disk->second, disk->second.size < 0};
+            } else if (disk == disks.end()) unsure[path] = taken;
+            else if (disk->second == taken) files[path] = {taken, false};
         }
         links = std::move(current);
         if (links.empty()) timer.stop();
@@ -1313,7 +1357,7 @@ class MainWindow::LinkWatch final : public QObject {
     bool ready() const
     {
         CanvasWidget* view = window->currentCanvas();
-        return view && view->session() == session && !session->previewing() && !session->isTransforming() && !view->isStroking()
+        return !window->asides_ && view && view->session() == session && !session->previewing() && !session->isTransforming() && !view->isStroking()
             && !view->isEditingText() && !view->isPuppetWarping() && !view->isPerspectiveWarping() && !view->contentMoveBoxUp()
             && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && !QApplication::mouseButtons();
     }
@@ -1324,12 +1368,19 @@ class MainWindow::LinkWatch final : public QObject {
         bool refresh = false;
         int updated = 0;
         for (const auto& [path, disk] : scanned) {
-            auto& file = files.at(path);
+            const auto entry = files.find(path);
+            if (entry == files.end()) continue; // le lien est parti pendant une attente
+            auto& file = entry->second;
             const bool missing = disk.size < 0;
             refresh |= missing != file.missing;
             file.missing = missing;
             if (missing) continue; // une sauvegarde par renommage peut laisser le fichier absent un instant
+            if (const auto it = unsure.find(path); it != unsure.end()) {
+                if (it->second == disk) file.last = disk;
+                unsure.erase(it);
+            }
             const auto before = file.last;
+            refresh |= before.size < 0;
             if (before.size < 0 || before == disk) {
                 file.last = disk;
                 continue;
@@ -1340,18 +1391,23 @@ class MainWindow::LinkWatch final : public QObject {
             // L'importation d'un PDF peut traiter des événements pendant le rendu de ses pages.
             const auto at = revision;
             const QPointer<LinkWatch> alive(this);
-            const auto contents = window->readContents(QString::fromStdString(path), &error);
+            bool cancelled = false;
+            const auto contents = window->readContents(QString::fromStdString(path), &error, &cancelled);
             if (!alive || at != revision || !ready()) return;
-            file.last = disk;
-            if (!contents) {
+            file.last = disk; // annulé aussi : reproposé au prochain changement du fichier seulement
+            if (cancelled) window->statusBar()->showMessage(MainWindow::tr("Opération annulée."), 6000);
+            if (!contents || cancelled) {
                 refresh = true;
                 continue;
             }
-            session->editLayers([&](img::Document& doc) {
-                const int n = img::relinkSmartObjects(doc, path, contents, disk);
-                updated += n;
-                return n > 0;
-            }, MainWindow::tr("Mettre à jour les objets dynamiques")); // mise à jour automatique (PhotoCraft #14117)
+            int n = 0;
+            Aside end = Aside::Done;
+            const bool changed = window->editLayersAside(session, MainWindow::tr("Mise à jour de l'objet dynamique…"),
+                                                         [&](img::Document& doc) { return (n = img::relinkSmartObjects(doc, path, contents, disk)) > 0; },
+                                                         MainWindow::tr("Mettre à jour les objets dynamiques"), &end); // mise à jour automatique (PhotoCraft #14117)
+            if (!alive) return;
+            if (changed) updated += n;
+            if (const auto kept = files.find(path); end == Aside::Changed && kept != files.end() && kept->second.last == disk) kept->second.last = before; // repris à la prochaine veille
         }
         if (refresh) {
             window->layersPanel_->refresh();

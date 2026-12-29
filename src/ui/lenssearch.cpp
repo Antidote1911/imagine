@@ -1,4 +1,5 @@
 #include "lenssearch.h"
+#include "appfolders.h"
 #include "lensfun.h"
 
 #include <QCoreApplication>
@@ -144,7 +145,7 @@ public:
         connect(refresh_, &QPushButton::clicked, this, &LensSearch::updateCatalog);
         connect(search_, &QLineEdit::textChanged, this, &LensSearch::filter);
         search_->selectAll();
-        const auto dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        const auto dir = appfolders::writable(QStandardPaths::CacheLocation);
         if (!dir.isEmpty() && QDir().mkpath(dir)) cache_ = QDir(dir).filePath("lensfun.zip");
         QFile file(cache_);
         if (cache_.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > limit || !populate(file.readAll())) updateCatalog();

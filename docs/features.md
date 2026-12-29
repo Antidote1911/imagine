@@ -2435,6 +2435,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   that a click removes it. With the Color Sampler tool, Alt is enough.
 - Eraser: when only some color channels are targeted, it paints the background color in them and keeps the transparency.
 - New Layer, "Fill with neutral color": in 8-bit CMYK, the image no longer changes.
+- Export: a notice tells you when the folder could not be flushed to disk.
+- Linked smart objects update without freezing the window, and can be canceled.
+- **Portable mode**: create an empty `portable.txt` beside the program; settings and data go to `ImagineData`, in the
+  same place.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

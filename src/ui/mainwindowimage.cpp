@@ -11,6 +11,7 @@
 #include "core/hdrmerge.h"
 #include "core/imagefile.h"
 #include "core/pathexport.h"
+#include "filebands.h"
 #include "livepreview.h"
 #include "mergehdr.h"
 #include "session.h"
@@ -932,7 +933,9 @@ bool MainWindow::exportPathsToIllustrator(int choice, const QString& file)
     const std::string text = img::pathsToIllustrator(paths, QFileInfo(file).fileName().toStdString(), d.width(), d.height(), d.resolution);
     QFile f(file);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    return f.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size());
+    if (f.write(text.data(), static_cast<qint64>(text.size())) != static_cast<qint64>(text.size())) return false;
+    filebands::exported(file);
+    return true;
 }
 
 namespace {
@@ -1136,6 +1139,7 @@ bool MainWindow::exportColorLookup(const QStringList& files, int gridPoints, con
     for (auto& out : outputs) {
         if (failed) *failed = out.file->fileName();
         if (!out.file->commit()) return false;
+        filebands::exported(out.file->fileName());
     }
     if (failed) failed->clear();
     return true;

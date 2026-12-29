@@ -5,6 +5,7 @@
 #include "colordialogs.h"
 #include "colorpicker.h"
 #include "documentio.h"
+#include "filebands.h"
 #include "fileinfodialog.h"
 #include "pdfsave.h"
 #include "session.h"
@@ -609,7 +610,8 @@ bool printDocument(QWidget* parent, Session* session, const PrintOptions& o, QSt
         }
         QString why;
         const bool ok = printToPdf(session, o, pdfPath, why);
-        if (!ok && error) *error = why;
+        if (ok) filebands::exportNoticed(why);
+        else if (error) *error = why;
         return ok;
     }
     QPrinter printer(QPrinter::HighResolution);

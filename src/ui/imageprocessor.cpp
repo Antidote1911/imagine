@@ -3,6 +3,7 @@
 
 #include "core/geometry.h"
 #include "exportdialog.h"
+#include "filebands.h"
 #include "imageio.h"
 #include "affinityfile.h"
 #include "psdfiles.h"
@@ -346,6 +347,7 @@ ProcessorReport processImages(const ImageProcessorSettings& st, const std::vecto
                 return;
             }
             written << path;
+            filebands::exported(path);
             ++report.saved;
             if (n) ++report.renamed;
             report.details << (n ? QObject::tr("Renommé — %1 → %2") : QObject::tr("Écrit — %1 → %2")).arg(name, path);

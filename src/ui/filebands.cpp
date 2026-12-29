@@ -5,6 +5,8 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QSet>
+#include <QThreadPool>
 
 #include <cerrno>
 #include <cstring>
@@ -97,6 +99,36 @@ QString folderNotice(const QString& path)
     if (status == 0 || status == EINVAL || status == ENOTSUP || status == EOPNOTSUPP || status == ENOSYS) return {};
     return QCoreApplication::translate("MainWindow", "Le fichier est enregistré, mais le système n'a pas pu mettre son dossier sur disque (%1) : une coupure de courant maintenant pourrait rendre l'ancien.")
         .arg(QString::fromLocal8Bit(std::strerror(status)));
+}
+
+void exportNoticed(const QString& notice)
+{
+    if (notice.isEmpty() || !qApp) return;
+    QMetaObject::invokeMethod(qApp, [notice] {
+        if (showExportNotice) showExportNotice(notice);
+    }, Qt::QueuedConnection);
+}
+
+void exported(const QString& path)
+{
+    static std::mutex mutex;
+    static QSet<QString> folders; // un seul passage par dossier, si nombreux que soient les fichiers
+    if (!qApp) return;
+    const std::lock_guard lock(mutex);
+    const bool first = folders.isEmpty();
+    folders.insert(QFileInfo(path).absolutePath());
+    if (!first) return;
+    QMetaObject::invokeMethod(qApp, [] {
+        QThreadPool::globalInstance()->start([] {
+            QSet<QString> now;
+            {
+                const std::lock_guard taken(mutex);
+                now.swap(folders);
+            }
+            for (const QString& dir : std::as_const(now))
+                if (const QString notice = folderNotice(dir + QStringLiteral("/x")); !notice.isEmpty()) return exportNoticed(notice);
+        });
+    }, Qt::QueuedConnection);
 }
 
 bool save(const QString& path, QString& error, const std::function<bool(const img::FileSink&)>& fill, bool ownerOnly)

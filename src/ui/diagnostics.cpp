@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "appfolders.h"
 
 #include "crashcapture.h"
 #include "glview.h"
@@ -54,7 +55,7 @@ QString now() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithM
 QString root(const QString& directory = {})
 {
     if (!directory.isEmpty()) return directory;
-    const auto location = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto location = appfolders::writable(QStandardPaths::AppLocalDataLocation);
     return location.isEmpty() ? QString() : location + QStringLiteral("/diagnostics");
 }
 

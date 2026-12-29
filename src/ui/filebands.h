@@ -39,6 +39,12 @@ bool save(const QString& path, QString& error, const std::function<bool(const im
 QString folderNotice(const QString& path);
 // Met dir sur disque et rend errno, ou 0 ; les essais la remplacent
 inline std::function<int(const QString& dir)> syncFolder;
+// Une exportation vient d'écrire path : son dossier est mis sur disque dans un autre fil, une fois l'opération finie, et un échec
+// se dit comme pour un enregistrement. Appelable de tout fil ; sans fenêtre, sans effet
+void exported(const QString& path);
+// L'avis déjà rendu par save ; vide : rien à dire
+void exportNoticed(const QString& notice);
+inline std::function<void(const QString& notice)> showExportNotice; // posé par la fenêtre, appelé dans le fil principal
 // Les mêmes, de path vers un fichier ouvert ; ceux que le système refuse sont passés
 void keepAttributes(const QString& path, int to);
 

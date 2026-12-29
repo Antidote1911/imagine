@@ -2646,6 +2646,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Gomme : quand seules certaines couches de couleur sont choisies, elle y peint la couleur d'arrière-plan et garde la
   transparence.
 - Nouveau calque, « Remplir avec la couleur neutre » : en CMJN 8 bits, l'image ne change plus.
+- Exportation : un avis prévient quand le dossier n'a pas pu être mis sur disque.
+- Les objets dynamiques liés se mettent à jour sans figer la fenêtre, avec Annuler.
+- **Mode portable** : créez un fichier vide `portable.txt` à côté du programme ; réglages et données vont dans
+  `ImagineData`, au même endroit.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

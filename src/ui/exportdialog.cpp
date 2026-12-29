@@ -1,4 +1,5 @@
 #include "exportdialog.h"
+#include "filebands.h"
 #include "startfolder.h"
 
 #include "core/artboard.h"
@@ -1290,6 +1291,7 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
         if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit())
             return failed(tr("« %1 » n'a pas pu être écrit :\n%2").arg(QFileInfo(path).fileName(), out.errorString()));
         ++written;
+        filebands::exported(path);
     }
     return true;
 }

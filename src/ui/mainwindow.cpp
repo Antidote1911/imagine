@@ -1,5 +1,6 @@
 // Fenêtre principale, accueil, barres d'outils, panneaux et espaces de travail.
 #include "mainwindow.h"
+#include "filebands.h"
 #include "mainwindow_p.h"
 
 #include "actionrecorder.h"
@@ -295,6 +296,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         warm->setGeometry(0, 0, 0, 0);
         warm->hide();
     }
+
+    // Le dossier d'une exportation n'a pas pu être mis sur disque : à la suite du message de cette exportation (PhotoCraft #5420)
+    filebands::showExportNotice = [w = QPointer<MainWindow>(this)](const QString& notice) {
+        if (!w) return;
+        const QString now = w->statusBar()->currentMessage();
+        w->statusBar()->showMessage(now.isEmpty() ? notice : now + QLatin1Char(' ') + notice, 15000);
+    };
 
     prefs_ = Preferences::load();
     ColorMenu::showColors = prefs_.showMenuColors;

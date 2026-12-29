@@ -1,5 +1,6 @@
 // Jeux d'outils de PhotoCraft (.pcpresets, presets/tools.rs et edit_menu_cmds/presets.rs).
 #include "toolpresets.h"
+#include "appfolders.h"
 #include "toolcatalog.h"
 #include "toolsettings.h"
 #include "preferences.h"
@@ -521,7 +522,7 @@ QStringList ToolPresetLibrary::savedSets()
     return paths;
 }
 
-QString ToolPresetLibrary::setsFolder() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/ToolPresets"); }
+QString ToolPresetLibrary::setsFolder() { return appfolders::writable(QStandardPaths::AppDataLocation) + QStringLiteral("/ToolPresets"); }
 
 bool ToolPresetLibrary::saveSet(const QString& path, QString& error) const
 {

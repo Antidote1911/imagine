@@ -1,5 +1,6 @@
 // Automatisation, jeux de données, scripts, exportation de calques, piles et assemblages.
 #include "mainwindow.h"
+#include "filebands.h"
 #include "mainwindow_p.h"
 
 #include "actionspanel.h"
@@ -280,6 +281,7 @@ void MainWindow::exportDataSets()
             break;
         }
         ++written;
+        filebands::exported(path);
     }
     progress.reset();
     if (failure.isEmpty() && !stopped) d.remember(); // seule une exportation menée au bout se retient
@@ -328,6 +330,7 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
                 QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(f.name, why));
                 return -1;
             }
+            filebands::exportNoticed(why);
             ++written;
             continue;
         }
@@ -354,6 +357,7 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
                                      tr("« %1 » n'a pas pu être exporté :\n%2").arg(f.name, pdf.bytes.isEmpty() ? pdf.error : out.errorString()));
                 return -1;
             }
+            filebands::exported(out.fileName());
             ++written;
             continue;
         }
@@ -695,6 +699,7 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
                     continue;
                 }
                 written.insert(key);
+                filebands::exported(out);
                 files << root.filePath(rel);
             }
     if (errorsOut) *errorsOut = errors;
