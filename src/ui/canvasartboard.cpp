@@ -36,9 +36,10 @@ QPointF handle(QRectF r, int part)
     return r.center() + QPointF(d.x() * (r.width() / 2 + gap), d.y() * (r.height() / 2 + gap));
 }
 
-QFont labelFont(QFont font)
+QFont labelFont(QFont font, bool bold = false)
 {
     font.setPointSizeF(std::max(7.0, font.pointSizeF() * 0.9));
+    font.setBold(bold);
     return font;
 }
 
@@ -100,12 +101,13 @@ int CanvasWidget::artboardLabelAt(QPointF pos) const
 {
     if (!extras_.artboardNames) return -1;
     const auto& d = session_->doc();
-    const QFontMetricsF metrics(labelFont(font()));
+    const QFontMetricsF plain(labelFont(font())), bold(labelFont(font(), true));
+    const int active = activeArtboard();
     for (int i = d.layerCount() - 1; i >= 0; --i) {
         const auto& layer = d.layer(i);
         if (!layer.artboard || !layer.visible) continue;
         const QPointF at = fromDoc(pixels(layer.artboard->rect).topLeft()) - QPointF(0, 5);
-        if (metrics.boundingRect(QString::fromStdString(layer.name)).translated(at).adjusted(-2, -2, 2, 2).contains(pos)) return i;
+        if ((i == active ? bold : plain).boundingRect(QString::fromStdString(layer.name)).translated(at).adjusted(-2, -2, 2, 2).contains(pos)) return i;
     }
     return -1;
 }
@@ -274,10 +276,10 @@ void CanvasWidget::paintArtboards(QPainter& p)
 {
     const auto& d = session_->doc();
     const bool tool = tools_->tool == Tool::Artboard && !isTransforming();
-    const int chosen = tool || tools_->tool == Tool::Move ? activeArtboard() : -1;
     const QColor accent(0, 120, 215);
     p.save();
-    p.setFont(labelFont(font()));
+    const int active = activeArtboard();
+    const int chosen = tool || tools_->tool == Tool::Move ? active : -1;
     QRectF selected;
     for (int i = 0; i < d.layerCount(); ++i) {
         const auto& l = d.layer(i);
@@ -292,6 +294,7 @@ void CanvasWidget::paintArtboards(QPainter& p)
         }
         if (!extras_.artboardNames) continue;
         p.setPen(boardNameInk(pasteboard_, i == chosen));
+        p.setFont(labelFont(font(), i == active)); // celui du calque actif en gras (PhotoCraft #25454)
         p.drawText(r.topLeft() - QPointF(0, 5), QString::fromStdString(l.name));
     }
     if (tool && chosen >= 0 && drag_ != Drag::BoardMove && drag_ != Drag::Shape) {
