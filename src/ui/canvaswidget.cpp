@@ -3856,7 +3856,9 @@ void CanvasWidget::wheelEvent(QWheelEvent* e)
             panBy(QPointF(notches * (width() - 16.0), 0));
         }
     } else if (zooms) {
-        zoomTo(zoom_ * std::pow(1.2, steps / 120.0), wheelAnchor(unrotate(e->position())));
+        zoomTo(zoom_ * std::pow(1.1, steps / 120.0), wheelAnchor(unrotate(e->position()))); // 10 % par cran (PhotoCraft #293)
+    } else if (shift && d.x() == 0 && e->pixelDelta().isNull()) {
+        panBy(QPointF(0, steps / 120.0 * (height() - 16.0))); // Maj et la molette d'une souris : une page par cran (PhotoCraft #12029)
     } else {
         // Défilement selon les axes de l'écran, même quand l'affichage est tourné
         const QPointF screen = (e->modifiers() & Qt::ControlModifier) ? QPointF(steps, 0) : QPointF(d.x(), d.y());

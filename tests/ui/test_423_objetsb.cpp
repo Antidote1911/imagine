@@ -50,7 +50,7 @@ private slots:
         };
         const QPointF at = centre(c);
         wheel(120, {});
-        QVERIFY(std::abs(c->zoom() - 9.6) < 1e-6);
+        QVERIFY(std::abs(c->zoom() - 8.8) < 1e-6);
         QVERIFY(QLineF(centre(c), at).length() < 1e-6);
         wheel(-120, Qt::ControlModifier);
         QVERIFY(std::abs(c->zoom() - 8) < 1e-6);
