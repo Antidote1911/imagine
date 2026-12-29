@@ -8123,6 +8123,10 @@ bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, con
         if (why) *why = contentMoveRefusal(c);
         return false;
     }
+    if (!settings.moveAllLayers && patchAreaEmpty({})) { // rien à déplacer sur ce calque (PhotoCraft #12387)
+        if (why) *why = tr("Impossible d'utiliser l'outil Déplacement basé sur le contenu : la zone sélectionnée est vide.");
+        return false;
+    }
     const img::Rect changed = img::contentAwareMove(*target, sel, doc_.bounds(), move, keepAlpha,
                                                     settings.moveAllLayers && !grayTarget() ? imageSampler() : nullptr);
     if (changed.empty()) return false;

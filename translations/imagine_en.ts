@@ -32330,6 +32330,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Impossible d&apos;estampiller : le calque est masqué.</source>
         <translation>Could not stamp: the layer is hidden.</translation>
     </message>
+    <message>
+        <source>Impossible d&apos;utiliser l&apos;outil Déplacement basé sur le contenu : la zone sélectionnée est vide.</source>
+        <translation>Could not use the Content-Aware Move Tool because the selected area is empty.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
