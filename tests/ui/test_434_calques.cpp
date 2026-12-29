@@ -204,6 +204,31 @@ private slots:
         ShapeLibrary::instance().removeGroup(groups);
         w.dropDocuments();
     }
+
+    // Galerie de filtres : la liste des effets grandit avec la boîte, les boutons restent en bas
+    void galleryEffectListFillsTheColumn()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, false)->session();
+        int small = 0, large = 0;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            auto* effects = dlg->findChild<QListWidget*>(QStringLiteral("galleryEffects"));
+            dlg->resize(1000, 640);
+            QTest::qWait(50);
+            small = effects->height();
+            dlg->resize(1000, 940);
+            QTest::qWait(50);
+            large = effects->height();
+            dlg->reject();
+        });
+        w.command(QStringLiteral("filter.filterGallery"))->trigger();
+        QVERIFY2(small >= 190, qPrintable(QString::number(small)));
+        QVERIFY2(large > small + 100, qPrintable(QStringLiteral("%1 %2").arg(small).arg(large)));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest434Calques> registered;
