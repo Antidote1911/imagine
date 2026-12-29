@@ -231,6 +231,8 @@ void MainWindow::setTool(Tool tool)
     if (brushSettingsPanel_) brushSettingsPanel_->refresh();
     if (brushesPanel_) brushesPanel_->refresh();
     commands_[QStringLiteral("image.analysis.recordMeasurements")]->setEnabled(canRecordMeasurements());
+    // Le Recadrage travaille sur une vue droite
+    for (const char* id : {"view.rotateLeft", "view.rotateRight", "view.resetView"}) commands_[QLatin1String(id)]->setEnabled(currentCanvas() && tool != Tool::Crop);
 }
 
 void MainWindow::alignLayers(int edge, bool toCanvas)

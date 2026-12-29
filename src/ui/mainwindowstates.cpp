@@ -1123,6 +1123,9 @@ void MainWindow::updateActions()
             flip->setCheckable(true);
             flip->setEnabled(c);
             flip->setChecked(c && c->viewFlipped());
+            // Le Recadrage travaille sur une vue droite
+            const bool turns = c && tools_.tool != Tool::Crop;
+            for (const char* id : {"view.rotateLeft", "view.rotateRight", "view.resetView"}) commands_[QLatin1String(id)]->setEnabled(turns);
             QAction* correction = commands_[QStringLiteral("view.pixelAspectRatioCorrection")];
             correction->setCheckable(true);
             correction->setEnabled(c && std::abs(c->pixelAspect() - 1) > 1e-4);

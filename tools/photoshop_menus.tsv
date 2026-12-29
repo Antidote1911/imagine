@@ -776,6 +776,9 @@ View	Print Size		view.printSize
 View	Actual Size		view.actualSize
 View	---		---
 View	Flip Horizontal		view.flipHorizontal
+View	Rotate View Left	Alt+Shift+,	view.rotateLeft
+View	Rotate View Right	Alt+Shift+.	view.rotateRight
+View	Reset View		view.resetView
 View	Compare with Original		view.compareWithOriginal
 View/Screen Mode	Standard Screen Mode		view.screenMode.standard
 View/Screen Mode	Full Screen Mode With Menu Bar		view.screenMode.fullScreenWithMenuBar

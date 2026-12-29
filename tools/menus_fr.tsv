@@ -106,6 +106,9 @@ Rotate 180°	Rotation 180°
 Rotate 90° Clockwise	Rotation 90° horaire
 Rotate 90° Counter Clockwise	Rotation 90° antihoraire
 Flip Horizontal	Symétrie axe horizontal
+Rotate View Left	Rotation de la vue vers la gauche
+Rotate View Right	Rotation de la vue vers la droite
+Reset View	Réinitialiser la vue
 Flip Vertical	Symétrie axe vertical
 Auto-Align Layers…	Alignement automatique des calques…
 Auto-Blend Layers…	Fusion automatique des calques…

@@ -2120,6 +2120,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (CanvasWidget* c = currentCanvas()) c->setViewFlipped(!c->viewFlipped());
                  updateActions();
              }});
+    // Un pas de 15° depuis l'angle courant, vers le côté vu à l'écran même en symétrie ; la fenêtre active seule (PhotoCraft #4911)
+    const auto turnView = [this](int by) {
+        if (CanvasWidget* c = currentCanvas()) c->setViewAngle(c->viewAngle() + (c->viewFlipped() ? -by : by));
+    };
+    h.insert(QStringLiteral("view.rotateLeft"), {[turnView] { turnView(-15); }});
+    h.insert(QStringLiteral("view.rotateRight"), {[turnView] { turnView(15); }});
+    h.insert(QStringLiteral("view.resetView"), {[this] {
+                 if (CanvasWidget* c = currentCanvas()) c->setViewAngle(0);
+             }});
     h.insert(QStringLiteral("view.pixelAspectRatioCorrection"), {[this] {
                  aspectCorrection_ = !aspectCorrection_;
                  for (int i = 0; i < area_->count(); ++i)
