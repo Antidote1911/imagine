@@ -4,6 +4,7 @@
 
 #include "channeldialogs.h"
 #include "colordialogs.h"
+#include "escapewatch.h"
 #include "icons.h"
 #include "imagedialogs.h"
 #include "session.h"
@@ -183,6 +184,8 @@ QToolButton* button(const char* icon, const QString& tip, const char* name)
 
 } // namespace
 
+ChannelsPanel::~ChannelsPanel() = default;
+
 ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
 {
     auto* root = new QVBoxLayout(this);
@@ -359,6 +362,34 @@ void ChannelsPanel::setEye(int row, bool on)
     }
 }
 
+std::vector<bool> ChannelsPanel::eyes() const
+{
+    std::vector<bool> on;
+    const img::Document& doc = session_->doc();
+    for (int row = 0; row < static_cast<int>(rows_.size()); ++row) {
+        const int c = channelOfRow(row), k = alphaOf(c);
+        on.push_back(k >= 0 ? doc.channels[static_cast<size_t>(k)].visible : c >= 0 && c < img::panelColors(doc) && doc.colorShown[static_cast<size_t>(c)]);
+    }
+    return on;
+}
+
+// Les yeux à montrer d'abord : il en reste toujours un pendant que les autres se referment
+void ChannelsPanel::restoreEyes()
+{
+    eyeEscape_.reset();
+    eyeRow_ = -1;
+    eyesDropped_ = true;
+    ++orderSerial_; // le clic qui n'aurait pas encore agi
+    if (!session_ || eyesBefore_.size() != rows_.size()) return;
+    const std::vector<bool> before = eyesBefore_;
+    for (const bool on : {true, false}) {
+        if (!on) session_->setMaskView(maskViewBefore_);
+        const std::vector<bool> now = eyes();
+        for (int row = 0; row < static_cast<int>(before.size()); ++row)
+            if (before[static_cast<size_t>(row)] == on && now[static_cast<size_t>(row)] != on) setEye(row, on);
+    }
+}
+
 bool ChannelsPanel::aimMask(int k)
 {
     if (!session_->hasMask() || k < 0 || k >= session_->doc().activeLayer()->mask->count()) return false;
@@ -525,13 +556,16 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
     switch (e->type()) {
     case QEvent::MouseButtonPress: {
         auto* me = static_cast<QMouseEvent*>(e);
-        dragging_ = false;
+        dragging_ = eyesDropped_ = false;
         dragRow_ = eyeRow_ = -1;
         if (me->button() != Qt::LeftButton || !session_ || me->modifiers() != Qt::NoModifier) break;
         const int row = list_->indexAt(me->position().toPoint()).row();
         if (row >= 0 && me->position().x() < kEyeWidth) { // l'appui bascule cet œil ; le glisser donne son état aux suivants
             eyeRow_ = row;
             eyeOn_ = !list_->item(row)->data(kVisibleRole).toBool();
+            eyesBefore_ = eyes();
+            maskViewBefore_ = session_->maskView();
+            eyeEscape_ = std::make_unique<EscapeWatch>([this] { restoreEyes(); });
         }
         if (row >= 0 && me->position().x() >= kEyeWidth) {
             dragRow_ = row;
@@ -542,13 +576,16 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
     case QEvent::MouseMove: {
         if (auto* me = static_cast<QMouseEvent*>(e); eyeRow_ >= 0 && session_) {
             const int row = list_->indexAt(me->position().toPoint()).row();
-            if (!(me->buttons() & Qt::LeftButton)) eyeRow_ = -1;
-            else if (row >= 0 && row != eyeRow_) {
+            if (!(me->buttons() & Qt::LeftButton)) {
+                eyeRow_ = -1;
+                eyeEscape_.reset();
+            } else if (row >= 0 && row != eyeRow_) {
                 eyeRow_ = row;
                 if (list_->item(row)->data(kVisibleRole).toBool() != eyeOn_) setEye(row, eyeOn_);
             }
             return true;
         }
+        if (eyesDropped_ && static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton) return true;
         if (dragRow_ < 0) break;
         auto* me = static_cast<QMouseEvent*>(e);
         const QPoint pos = me->position().toPoint();
@@ -571,6 +608,8 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
     }
     case QEvent::MouseButtonRelease: {
         eyeRow_ = -1;
+        eyeEscape_.reset();
+        eyesDropped_ = false;
         const bool was = dragging_;
         dragging_ = false;
         dropLine_->hide();

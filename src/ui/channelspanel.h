@@ -16,6 +16,7 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <memory>
 #include <vector>
 
 namespace img { enum class ChannelKeys; }
@@ -23,10 +24,12 @@ namespace img { enum class ChannelKeys; }
 class QListWidget;
 class QListWidgetItem;
 class QToolButton;
+class EscapeWatch;
 class ChannelsPanel : public QWidget {
     Q_OBJECT
 public:
     explicit ChannelsPanel(QWidget* parent = nullptr);
+    ~ChannelsPanel() override;
     void setSession(Session* session);
     void setShortcutLayout(img::ChannelKeys layout);
     void click(int row, Qt::KeyboardModifiers mods); // pour les tests ; ligne 0 : la composite
@@ -86,6 +89,13 @@ private:
     int dragRow_ = -1;
     int eyeRow_ = -1;      // œil sous le geste en cours, -1 sans geste
     bool eyeOn_ = false;   // état que le glisser donne aux yeux survolés
+    // Échap pendant ce geste rend les yeux d'avant ; plus rien ne change jusqu'au relâchement
+    std::vector<bool> eyes() const; // par ligne, sans celle du masque
+    void restoreEyes();
+    std::vector<bool> eyesBefore_;
+    int maskViewBefore_ = 0;
+    bool eyesDropped_ = false;
+    std::unique_ptr<EscapeWatch> eyeEscape_;
     int orderSerial_ = 0; // change à chaque déplacement : un clic encore en attente vise une ligne qui a bougé
     QPoint dragFrom_;
     bool dragging_ = false;
