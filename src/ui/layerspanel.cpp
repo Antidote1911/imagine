@@ -3222,6 +3222,7 @@ void LayersPanel::readBox()
     hold_ = session_ ? session_->headerHold(boxChanged && boxChanged()) : Session::HeaderHold();
     // Les calques qui se transforment sont hors de la pile : les lignes montrent ceux d'avant la boîte
     resting_ = hold_.rows ? std::make_unique<img::Document>(session_->restingDocument()) : nullptr;
+    list_->setFocusPolicy(hold_.rows ? Qt::NoFocus : Qt::StrongFocus); // les flèches y choisiraient un autre calque
 }
 
 void LayersPanel::transformMoved()

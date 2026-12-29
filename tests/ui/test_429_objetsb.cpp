@@ -63,6 +63,7 @@ private slots:
         CanvasWidget* c = blue(w);
         Session* s = c->session();
         QVERIFY(on(w, "layerFilterRow") && on(w, "newLayerButton"));
+        w.findChild<LayersPanel*>()->findChild<QListWidget*>()->setFocus(); // la boîte lui reprend le clavier
         w.command(QStringLiteral("edit.freeTransform"))->trigger();
         QVERIFY(c->isTransforming());
         QTRY_VERIFY(!on(w, "newLayerButton"));
@@ -75,6 +76,7 @@ private slots:
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         const int active = s->doc().active();
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(1)).center());
+        QVERIFY(!list->hasFocus()); // ni par les flèches
         QCOMPARE(s->doc().active(), active);
         QVERIFY(c->isTransforming());
         QCOMPARE(img::contentBounds(s->restingDocument().layer(active)), (img::Rect{100, 80, 60, 40}));
@@ -82,6 +84,7 @@ private slots:
         QTest::keyClick(c, Qt::Key_Escape);
         QVERIFY(!c->isTransforming());
         QTRY_VERIFY(on(w, "layerFilterRow") && on(w, "newLayerButton"));
+        QCOMPARE(list->focusPolicy(), Qt::StrongFocus);
         s->setUnsaved(false);
     }
 
