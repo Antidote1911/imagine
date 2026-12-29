@@ -77,6 +77,32 @@ private slots:
         QVERIFY(ends("StrFWrpA") != (std::pair{255, 0}));
     }
 
+    // Camera Raw et Point de fuite rouvrent à la taille laissée ; la première fois, à leur taille d'origine
+    void workWindowsKeepTheirSize458()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, true)->session();
+        for (const auto& [id, key] : {std::pair{"filter.cameraRaw", "cameraRaw/geometry"}, std::pair{"filter.vanishingPoint", "vanishingPoint/geometry"}}) {
+            QSettings().remove(QLatin1String(key));
+            QList<QSize> sizes;
+            for (int i = 0; i < 2; ++i) {
+                QTimer::singleShot(200, &w, [&] {
+                    QWidget* d = QApplication::activeModalWidget();
+                    if (!d) return;
+                    sizes << d->size();
+                    d->resize(d->width(), d->height() - 40);
+                    static_cast<QDialog*>(d)->reject();
+                });
+                w.command(QLatin1String(id))->trigger();
+            }
+            QCOMPARE(sizes.size(), 2);
+            QCOMPARE(sizes[1].height(), sizes[0].height() - 40); // la largeur, elle, est bornée par le petit écran des essais
+            QSettings().remove(QLatin1String(key));
+        }
+        s->setUnsaved(false);
+    }
+
 private:
     static Value file(const QString& path)
     {

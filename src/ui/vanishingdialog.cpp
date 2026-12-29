@@ -27,6 +27,7 @@
 
 #include "core/layer.h"
 #include "undokeys.h"
+#include "windowplace.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1082,6 +1083,7 @@ std::optional<LastFilter> runVanishingPoint(QWidget* parent, Session* session)
 {
     if (!session->canAdjust()) return std::nullopt;
     VanishingDialog dlg(parent, session);
+    keepWindowPlace(dlg, QStringLiteral("vanishingPoint/geometry"));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const VanishingSettings set = dlg.settings();
     const bool pasting = set.paste && dlg.pasteQuad().has_value();
