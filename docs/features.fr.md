@@ -2670,7 +2670,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   seulement.
 - **Traitement par lots** suit les règles de **Couleurs…** à l'ouverture, et pose leurs questions sauf si **Supprimer
   les avertissements de profil colorimétrique** est coché.
-- Les hautes lumières saturées d'une photo RAW sont reconstruites d'après les couleurs voisines.
+- Les hautes lumières saturées d'une photo RAW sont reconstruites d'après les couleurs voisines (capteurs Bayer, méthodes AHD et Bilinéaire). Une zone entièrement brûlée devient un blanc neutre.
 - La symétrie de peinture d'après un tracé courbe ou un calque est gardée dans le fichier `.imagine`.
 - **Camera Raw** et **Point de fuite** s'ouvrent à la taille et à la place où vous les avez laissés.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.

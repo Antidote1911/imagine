@@ -50,7 +50,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Liens sur un vrai partage de réseau muet : à essayer.
 - [x] Peinture, série 444 (`test_451_peinture.cpp`) : corrections des DNG (#18717), curseurs des échantillons (#11748, #17570,
       #22807), gomme sur une partie des couches (#20010, #17705), calque neutre en CMJN 8 bits (#17368), Flou optimisé (#7921).
-- [x] Hautes lumières écrêtées d'un RAW reconstruites (#16532), série 446 (`test_456_peinture.cpp`).
+- [x] Hautes lumières écrêtées d'un RAW Bayer reconstruites (#16532), série 446 (`testRawHighlights456`). Vu sur trois vraies photos.
+- [ ] Hautes lumières RAW : ni méthode MHC, ni capteurs X-Trans.
+- [ ] Outil Suppression et validation du Remplissage d'après le contenu : encore calculés dans le fil de l'interface.
+- [ ] `.acv`, `.alv` ou `.hdt` trop gros : refusé sans nommer la limite (#22061).
 - [ ] Corrections d'un DNG : à essayer avec le fichier d'un vrai appareil.
 - [x] `.imagine` avec son historique écrit à part ; une commande Fichier s'arrête si un script d'enregistrement a fermé son
       document, série 443 (`test_446_objetsb.cpp`, `testWritingStoredHistoryWhileEditing`).

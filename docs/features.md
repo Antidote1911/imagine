@@ -2456,7 +2456,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   frames.
 - **Batch** follows the **Color Settings** policies when it opens files, and asks their questions unless **Suppress
   Color Profile Warnings** is checked.
-- Clipped highlights in a raw photo are rebuilt from the neighbouring colors.
+- Clipped highlights in a raw photo are rebuilt from the neighbouring colors (Bayer sensors, AHD and Bilinear methods). A fully blown area becomes neutral white.
 - Paint symmetry from a curved path or a layer is kept in the `.imagine` file.
 - **Camera Raw** and **Vanishing Point** open at the size and place where you left them.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
