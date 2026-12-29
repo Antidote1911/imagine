@@ -21241,11 +21241,11 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     </message>
     <message>
         <source>Actif et inférieurs sans réglage</source>
-        <translation>Current &amp; Below, No Adjustments</translation>
+        <translation>Current &amp; Below no Adjustments</translation>
     </message>
     <message>
         <source>Tous les calques sans réglage</source>
-        <translation>All Layers, No Adjustments</translation>
+        <translation>All Layers no Adjustments</translation>
     </message>
     <message>
         <source>Ajouter un nouveau réglage</source>
