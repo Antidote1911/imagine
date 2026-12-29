@@ -334,6 +334,7 @@ int scaledRadius(int radius, double scale) { return std::max(1, static_cast<int>
 std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const QString& name, const std::function<Fn()>& fn,
                                     FilterLayerEdit* layer = nullptr, const std::vector<QWidget*>& controls = {})
 {
+    dlg.keepSteps();
     if (layer) {
         layer->run(dlg, fn, controls);
         return std::nullopt;
@@ -386,6 +387,13 @@ QDoubleSpinBox* field(AdjustDialog& dlg, const QString& label, double min, doubl
 {
     QDoubleSpinBox* f = dlg.addSlider(label, min, max, value, decimals, AdjustDialog::Readout::Standard, track);
     f->setSuffix(QStringLiteral(" ") + unit);
+    return f;
+}
+
+QDoubleSpinBox* angleField(AdjustDialog& dlg, double min, double max, double value, const QString& unit = QStringLiteral("°"))
+{
+    QDoubleSpinBox* f = dlg.addAngle(QObject::tr("Angle :"), min, max, value);
+    f->setSuffix(unit == QStringLiteral("°") ? unit : QStringLiteral(" ") + unit);
     return f;
 }
 
@@ -834,7 +842,7 @@ std::optional<LastFilter> runMosaic(QWidget* parent, Session* session)
 static std::optional<LastFilter> configureEmboss(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Estampage"));
-    QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("embossAngle"), 135), 0, QStringLiteral("°"));
+    QDoubleSpinBox* angle = angleField(dlg, -360, 360, remembered(QStringLiteral("embossAngle"), 135));
     QDoubleSpinBox* height = field(dlg, QObject::tr("Hauteur :"), 1, 100, remembered(QStringLiteral("embossHeight"), 3), 0, QObject::tr("pixels"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("embossAmount"), 100), 0, QStringLiteral("%"), TrackScale::EmbossAmount);
     angle->setProperty("rangeAlert", QObject::tr("Estampage")); // PhotoCraft #29756
@@ -1025,7 +1033,7 @@ static double lineAngle(double degrees)
 static std::optional<LastFilter> configureMotionBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou directionnel"));
-    QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("motionAngle"), 0), 0, QStringLiteral("°"));
+    QDoubleSpinBox* angle = angleField(dlg, -360, 360, remembered(QStringLiteral("motionAngle"), 0));
     QDoubleSpinBox* distance = field(dlg, QObject::tr("Distance :"), 1, 2000, remembered(QStringLiteral("motionDistance"), 10), 0, QObject::tr("pixels"), TrackScale::LongBlur);
     for (QDoubleSpinBox* f : {angle, distance}) f->setProperty("rangeAlert", QObject::tr("Flou directionnel")); // PhotoCraft #30717
     // OK garde l'angle replié, pour la prochaine ouverture, l'action et le filtre dynamique
@@ -1475,7 +1483,7 @@ static std::optional<LastFilter> configureOilPaint(QWidget* parent, Session* ses
     auto* lighting = new QCheckBox(QObject::tr("Éclairage"));
     lighting->setChecked(remembered(QStringLiteral("oilLighting"), 1) != 0);
     dlg.addRow(lighting);
-    QDoubleSpinBox* angle = dlg.addSlider(QObject::tr("Angle :"), -180, 180, remembered(QStringLiteral("oilAngle"), -60), 0);
+    QDoubleSpinBox* angle = angleField(dlg, -180, 180, remembered(QStringLiteral("oilAngle"), -60));
     QDoubleSpinBox* shine = dlg.addSlider(QObject::tr("Brillance :"), 0, 10, remembered(QStringLiteral("oilShine"), 1), 1);
     QObject::connect(lighting, &QCheckBox::toggled, &dlg, [&](bool on) {
         angle->setEnabled(on);
@@ -2876,7 +2884,7 @@ std::optional<LastFilter> runRelight(QWidget* parent, Session* session)
         return field(dlg, label, min, max, remembered(QLatin1String(key), value), 0, unit);
     };
     const QString degrees = QObject::tr("degrés"), percent = QStringLiteral("%");
-    QDoubleSpinBox* angle = slider(QObject::tr("Angle :"), -180, 180, "relightAngle", other.angle, degrees);
+    QDoubleSpinBox* angle = angleField(dlg, -180, 180, remembered(QStringLiteral("relightAngle"), other.angle), degrees);
     QDoubleSpinBox* elevation = slider(QObject::tr("Elévation :"), 0, 90, "relightElevation", other.elevation, degrees);
     QDoubleSpinBox* intensity = slider(QObject::tr("Intensité :"), 0, 100, "relightIntensity", other.intensity, percent);
     QDoubleSpinBox* ambient = slider(QObject::tr("Ambiance :"), 0, 100, "relightAmbient", other.ambient, percent);

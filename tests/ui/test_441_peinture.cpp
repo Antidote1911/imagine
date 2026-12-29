@@ -84,6 +84,104 @@ private slots:
         QCOMPARE(told(), QStringLiteral("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
         s->setUnsaved(false);
     }
+
+    // L'angle de quatre filtres se règle au cadran, comme dans Photoshop, et les flèches gardent le tour du champ (PhotoCraft #3152, #3407)
+    void filterAngleDials441()
+    {
+        QSettings().remove(QStringLiteral("filter"));
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("filter")); });
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        for (const char* id : {"filter.blur.motionBlur", "filter.stylize.emboss", "filter.stylize.oilPaint", "filter.render.relight"}) {
+            const bool seen = withDialog(w, id, [&](AdjustDialog* dlg) {
+                auto* dial = dlg->findChild<AngleDial*>(QStringLiteral("filterAngleDial"));
+                QDoubleSpinBox* angle = number(dlg, "Angle :");
+                QVERIFY2(dial && dial->isVisible() && angle, id);
+                for (auto* slider : dlg->findChildren<QSlider*>())
+                    if (slider->accessibleName() == angle->accessibleName()) QVERIFY2(!slider->isVisible(), id);
+                // Le haut du cadran : 90 degrés
+                QTest::mouseClick(dial, Qt::LeftButton, {}, {dial->width() / 2, 3});
+                QVERIFY2(qAbs(angle->value() - 90) <= 3, qPrintable(QString::number(angle->value())));
+                const double wide = angle->maximum() > 180 ? 270 : -90;
+                angle->setValue(wide);
+                QTest::keyClick(dial, Qt::Key_Right);
+                QCOMPARE(angle->value(), wide + 1);
+                QTest::keyClick(dial, Qt::Key_Down, Qt::ShiftModifier);
+                QCOMPARE(angle->value(), wide - 9);
+                angle->setValue(angle->maximum());
+                QTest::keyClick(dial, Qt::Key_Right);
+                QVERIFY(angle->value() < angle->maximum()); // au bout, le même angle un tour plus bas
+            });
+            QVERIFY2(seen, id);
+        }
+        // Peinture à l'huile sans éclairage : le cadran s'éteint avec le champ
+        QVERIFY(withDialog(w, "filter.stylize.oilPaint", [&](AdjustDialog* dlg) {
+            auto* dial = dlg->findChild<AngleDial*>(QStringLiteral("filterAngleDial"));
+            QCheckBox* lighting = nullptr;
+            for (auto* box : dlg->findChildren<QCheckBox*>())
+                if (box->text() == QStringLiteral("Éclairage")) lighting = box;
+            QVERIFY(lighting);
+            lighting->setChecked(false);
+            QVERIFY(!dial->isEnabled());
+            lighting->setChecked(true);
+            QVERIFY(dial->isEnabled());
+        }));
+        c->session()->setUnsaved(false);
+    }
+
+    // Ctrl+Z et Maj+Ctrl+Z remontent les réglages de la boîte ouverte, pas l'historique du document (PhotoCraft #4697)
+    void undoInsideDialogs441()
+    {
+        QSettings().remove(QStringLiteral("filter"));
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("filter")); });
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().layer(0).pixels.fillRect({20, 20, 60, 60}, {240, 20, 20, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        const int state = s->history().index();
+        const auto settled = [] { QTest::qWait(20); };
+        QVERIFY(withDialog(w, "filter.blur.motionBlur", [&](AdjustDialog* dlg) {
+            QDoubleSpinBox *angle = number(dlg, "Angle :"), *distance = number(dlg, "Distance :");
+            const double was = angle->value(), far = distance->value();
+            dlg->previewBox()->setChecked(false); // pas un réglage
+            settled();
+            angle->setValue(30);
+            settled();
+            distance->setValue(50);
+            settled();
+            distance->setFocus();
+            QTest::keyClick(distance, Qt::Key_Z, Qt::ControlModifier);
+            QCOMPARE(distance->value(), far);
+            QCOMPARE(angle->value(), 30.);
+            settled();
+            QTest::keyClick(distance, Qt::Key_Z, Qt::ControlModifier);
+            QCOMPARE(angle->value(), was);
+            QTest::keyClick(distance, Qt::Key_Z, Qt::ControlModifier); // plus rien à défaire
+            QCOMPARE(angle->value(), was);
+            QTest::keyClick(distance, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(angle->value(), 30.);
+            QCOMPARE(distance->value(), far);
+            distance->setValue(70); // un nouveau réglage oublie ce qui était défait
+            settled();
+            QTest::keyClick(distance, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(distance->value(), 70.);
+            QVERIFY(!dlg->previewBox()->isChecked());
+            QVERIFY(!dlg->property("recordedValues").toBool());
+        }));
+        QVERIFY(withDialog(w, "image.adjustments.brightnessContrast", [&](AdjustDialog* dlg) {
+            auto* field = dlg->findChild<QDoubleSpinBox*>();
+            const double was = field->value();
+            field->setValue(was + 20);
+            settled();
+            QTest::keyClick(field, Qt::Key_Z, Qt::ControlModifier);
+            QCOMPARE(field->value(), was);
+        }));
+        QCOMPARE(s->history().index(), state);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest441Peinture> registered;

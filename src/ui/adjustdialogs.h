@@ -184,6 +184,8 @@ public:
     enum class Readout { Standard, Signed, Integer, Hundredths };
     class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0,
                                     Readout format = Readout::Standard, std::optional<TrackScale> track = {}); // track : sinon selon la plage
+    // Un angle en degrés entiers, avec le cadran de Photoshop au lieu du curseur, sur une ligne (PhotoCraft #3152)
+    class QDoubleSpinBox* addAngle(const QString& label, double min, double max, double value);
     static class QDoubleSpinBox* numberField(); // le même champ, sans curseur ni place dans la grille
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
     void addRow(const QString& label, QWidget* field);
@@ -191,6 +193,7 @@ public:
     void addBeside(QWidget* field, int rows); // à droite des dernières lignes
     int rowCount() const { return rows_; } // la prochaine ligne
     void enableRows(int from, int to, bool on);
+    void keepSteps(); // Ctrl+Z et Maj+Ctrl+Z défont et refont les réglages de la boîte ; tous doivent être dans ses champs
     void toggleWithAltP(); // Alt+P bascule l'aperçu et l'annonce (Niveaux, Exposition ; PhotoCraft #25745)
     void showRows(int from, int to, bool on); // montre ou cache les lignes from à to − 1
     void changed();
@@ -289,6 +292,7 @@ private:
     std::function<LiveFilter()> liveBuild_;
     LivePreview* live_ = nullptr;
     std::function<void(bool)> ownPreview_;
+    std::function<void()> steps_; // keepSteps() : un réglage vient de changer
     bool pending_ = false, finishes_ = false, closing_ = false;
     int rows_ = 0;
 };
