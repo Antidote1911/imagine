@@ -1508,6 +1508,7 @@ void MainWindow::createDocks()
                 }
                 // En Lab, les nombres gardés du pixel, sans passer par le RVB (PhotoCraft #19720)
                 if (const auto lab = s->pickLab(p, imagepick::sampleSize())) picker.chooseLab(*lab);
+                else if (const auto tone = s->pickInkTone(p, imagepick::sampleSize())) picker.setColor(*tone);
                 else if (const auto color = s->pickColor(p, imagepick::sampleSize())) picker.setColor(*color);
             };
             // Le clic droit ouvre le menu de la Pipette sans rien prélever ; le sélecteur reste ouvert (PhotoCraft #19715)

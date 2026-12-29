@@ -836,6 +836,17 @@ std::optional<QColor> Session::pickChannel(QPoint p, int size, img::SampleLayers
     return QColor(level, level, level);
 }
 
+std::optional<QColor> Session::pickInkTone(QPoint p, int size) const
+{
+    const int k = img::hasComposite(doc_) || inQuickMask() ? -1 : alphaRow();
+    if (k < 0) return std::nullopt;
+    const img::AlphaChannel& c = doc_.channels[static_cast<size_t>(k)];
+    const std::optional<QColor> tone = samplePlane(doc_, c.plane, p, size);
+    if (!tone || !c.spot) return tone;
+    const int paper = 255 - tone->red(); // une encre pleine est noire
+    return QColor(paper, paper, paper);
+}
+
 std::optional<img::Readout> Session::sampleValues(QPoint p, int size) const
 {
     return sampleArea(doc_, p, size, true);

@@ -10751,9 +10751,7 @@ void CanvasWidget::pickStart(QPointF pos)
     if (other) {
         const QPointF d = other->toDoc(other->unrotate(QPointF(other->mapFromGlobal(mapToGlobal(pickAt_.toPoint())))));
         const QPoint p(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
-        bool aimed = false;
-        auto c = other->session_->pickChannel(p, tools_->eyedropperSize, tools_->eyedropperLayers, aimed);
-        if (!aimed) c = other->session_->pickColor(p, tools_->eyedropperSize, tools_->eyedropperLayers);
+        auto c = sampledIn(*other->session_, p); // son masque visé aussi (PhotoCraft #19484)
         if (!c && !other->session_->docRect().contains(p)) c = pickShown();
         if (c) {
             picked_ = *c;
@@ -10824,19 +10822,23 @@ std::optional<QColor> CanvasWidget::shownAt(QPointF pos)
     return dot.pixelColor(0, 0);
 }
 
-void CanvasWidget::pick(QPointF pos)
+std::optional<QColor> CanvasWidget::sampledIn(const Session& s, QPoint d) const
 {
     // Les calques de « Échantillon », moyennés sur la « Taille » ; le masque visé se lit dans tous ces modes, avec tous les outils
     // (PhotoCraft #32942). Un calque de réglage ou de remplissage vise toujours le sien : il ne se lit que dans les modes « calque actif » (#32923)
-    const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
     const img::SampleLayers from = tools_->eyedropperLayers;
     bool aimed = false;
-    std::optional<QColor> c = session_->pickChannel(d, tools_->eyedropperSize, from, aimed);
-    if (!aimed) {
-        if (!session_->activeIsAdjustment() || (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)))
-            c = session_->pickMask(d, tools_->eyedropperSize);
-        if (!c) c = session_->pickColor(d, tools_->eyedropperSize, from);
-    }
+    std::optional<QColor> c = s.pickChannel(d, tools_->eyedropperSize, from, aimed);
+    if (aimed) return c;
+    if (!s.activeIsAdjustment() || (tools_->tool == Tool::Eyedropper && (from == img::SampleLayers::Current || from == img::SampleLayers::CurrentAndBelow)))
+        c = s.pickMask(d, tools_->eyedropperSize);
+    return c ? c : s.pickColor(d, tools_->eyedropperSize, from);
+}
+
+void CanvasWidget::pick(QPointF pos)
+{
+    const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
+    std::optional<QColor> c = sampledIn(*session_, d);
     if (!c && !session_->docRect().contains(d)) c = pickShown();
     if (!c) return;
     if (pickFill_) {

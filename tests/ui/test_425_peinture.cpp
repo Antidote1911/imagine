@@ -250,6 +250,26 @@ private slots:
             }
     }
 
+    // Une ligne de 1 px au Crayon pose les mêmes pixels dans les deux sens (PhotoCraft #6336)
+    void pencilLineIsTheSameBothWays()
+    {
+        img::BrushSettings b;
+        b.size = 1;
+        b.aliased = b.pointerGrid = true;
+        const auto line = [&](QPointF from, QPointF to) {
+            auto p = std::make_unique<img::Plane>();
+            img::BrushStroke stroke(*p, b, img::Rgba8{0, 0, 0, 255}, false, {0, 0, 80, 80});
+            stroke.begin(float(from.x()), float(from.y()), 1);
+            stroke.lineTo(float(to.x()), float(to.y()), 1);
+            stroke.finish();
+            std::vector<uint8_t> out(80 * 80 * 4);
+            p->pixels.readRect({-p->x, -p->y, 80, 80}, out.data(), 320);
+            return out;
+        };
+        for (const QPointF to : {QPointF(70.5, 13.5), QPointF(70.5, 33.5), QPointF(23.5, 70.5), QPointF(70.5, 70.5), QPointF(41.5, 12.5), QPointF(61.5, 37.5)})
+            QVERIFY(line({10.5, 10.5}, to) == line(to, {10.5, 10.5}));
+    }
+
     // Gomme d'arrière-plan, Pastille d'arrière-plan : des encres choisies entre deux niveaux de 8 bits s'effacent en entier à une
     // Tolérance de 1 %, comme les pixels remplis avec elles (PhotoCraft #12352)
     void backgroundSwatchInksAreStored()
@@ -281,6 +301,61 @@ private slots:
         stroke.begin(40, 30, 1);
         QCOMPARE(int(layer.pixels.pixel(40, 30).a), 0);
         QCOMPARE(int(layer.pixels.pixel(5, 5).a), 255);
+    }
+
+    // Pipette glissée sur une autre fenêtre : le masque qu'on y modifie se prélève, comme dans la sienne (PhotoCraft #19484)
+    void eyedropperReadsTheMaskOfAnotherWindow()
+    {
+        MainWindow w;
+        CanvasWidget* other = open(w, 60, 40);
+        QVERIFY(other);
+        CanvasWidget* canvas = w.newDocument(200, 150, true);
+        QTRY_VERIFY(canvas->width() > 300);
+        Session* s = other->session();
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->doc().layer(0).mask->pixels.fillRect({0, 0, 60, 40}, {96, 96, 96, 255});
+        s->commit(QStringLiteral("Masque"));
+        w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(other));
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        w.documentArea()->floatingFrame(other)->setGeometry(20, 60, 300, 300);
+        w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(canvas));
+        other->zoomTo(4, QPointF(other->rect().center()));
+        w.setTool(Tool::Eyedropper);
+        const QPoint from = canvas->fromDoc({150, 100}).toPoint(), over = canvas->mapFromGlobal(other->mapToGlobal(other->rect().center()));
+        for (const bool aimed : {true, false}) {
+            s->setEditingMask(aimed);
+            const QColor shown = *s->pickColor({30, 20}, 1);
+            QVERIFY(shown != QColor(96, 96, 96));
+            QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+            for (const QPoint p : {from + QPoint(4, 0), over}) {
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(canvas, &move);
+            }
+            QCOMPARE(w.tools().foreground, aimed ? QColor(96, 96, 96) : shown);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, over);
+        }
+    }
+
+    // Sélecteur de couleurs, en Multicouche : la couche visée se lit en gris, l'alpha par son ton, l'encre à l'envers (PhotoCraft #25359)
+    void pickerReadsTheTargetedInk()
+    {
+        img::Document doc(64, 40);
+        doc.color.format.mode = img::ColorMode::Multichannel;
+        doc.addLayer("Dessin");
+        for (const bool spot : {true, true, false}) {
+            img::AlphaChannel channel;
+            channel.spot = spot;
+            const auto v = static_cast<uint8_t>(spot ? 55 : 180);
+            channel.plane.pixels.fillRect({0, 0, 64, 40}, {v, v, v, 255});
+            doc.channels.push_back(std::move(channel));
+        }
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        QVERIFY(s.allInks() && !s.pickInkTone({20, 20}, 1)); // toutes les encres ensemble : la couleur montrée
+        s.selectChannel(img::alphaBase(s.doc()) + 1, false);
+        QCOMPARE(s.pickInkTone({20, 20}, 1), std::optional(QColor(200, 200, 200)));
+        s.selectChannel(img::alphaBase(s.doc()) + 2, false);
+        QCOMPARE(s.pickInkTone({20, 20}, 1), std::optional(QColor(180, 180, 180)));
+        QVERIFY(!s.pickInkTone({90, 20}, 1));
     }
 };
 

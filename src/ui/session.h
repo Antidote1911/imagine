@@ -157,6 +157,8 @@ public:
     // La couche visée au lieu de l'image, en gris, quel que soit « Échantillon » : mode Masque, couche alpha (PhotoCraft
     // #32957) ou une seule couche de couleur, en tons (#32967). aimed : une couche est visée ; un ton direct ne l'est pas
     std::optional<QColor> pickChannel(QPoint p, int size, img::SampleLayers from, bool& aimed) const;
+    // Pour le sélecteur de couleurs, en Multicouche : le ton de la seule couche visée, alpha ou encre (PhotoCraft #25359)
+    std::optional<QColor> pickInkTone(QPoint p, int size) const;
     // La même moyenne de l'image, dans les valeurs du document (panneau Informations)
     std::optional<img::Readout> sampleValues(QPoint p, int size) const;
     std::optional<float> quickMaskValue(QPoint p) const; // le masque du mode Masque, 1 sélectionné ; vide : hors de ce mode ou de l'image
