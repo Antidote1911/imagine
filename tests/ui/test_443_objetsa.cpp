@@ -170,6 +170,68 @@ private slots:
         QVERIFY(imageio::write(wide, QStringLiteral("ico"), {}, error).isEmpty());
         QVERIFY(error.contains(QStringLiteral("256")));
     }
+
+    // Orthographe ouvre la saisie du calque sur le mot, sans étape d'historique ; Ignorer et Remplacer gardent leur effet
+    // (PhotoCraft #14188)
+    void spellingOpensEdit443()
+    {
+        const QStringList savedWords = SpellingDialog::userWords();
+        const auto restore = qScopeGuard([&] { SpellingDialog::setUserWords(savedWords); });
+        SpellingDialog::setUserWords({});
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t;
+        t.text = "the brwon fox and recieve it";
+        t.language = "en-US";
+        t.size = 24;
+        t.m = {1, 0, 0, 1, 40, 100};
+        const int layer = s->newTextLayer(t, false);
+        s->commit(QStringLiteral("Texte"));
+        const auto state = [&] { return std::pair(s->history().count(), s->history().index()); };
+        const auto before = state();
+        const auto timer = [&] { // « Vérification terminée »
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+        };
+        {
+            SpellingDialog dlg(&w, s, c);
+            QVERIFY(dlg.start());
+            QVERIFY(c->isEditingText());
+            QCOMPARE(c->editedText().mid(c->textSelection().first, 5), QStringLiteral("brwon"));
+            QCOMPARE(c->textSelection().second - c->textSelection().first, 5);
+            dlg.findChild<QPushButton*>(QStringLiteral("spellingIgnore"))->click();
+            QVERIFY(c->isEditingText());
+            QCOMPARE(c->editedText().mid(c->textSelection().first, 7), QStringLiteral("recieve"));
+            dlg.finish();
+            QVERIFY(!c->isEditingText());
+            QCOMPARE(state(), before);
+            QCOMPARE(QString::fromStdString(s->doc().layer(layer).text->text), QString::fromStdString(t.text));
+        }
+        SpellingDialog dlg(&w, s, c);
+        QVERIFY(dlg.start());
+        dlg.changeToField()->setText(QStringLiteral("brown"));
+        dlg.findChild<QPushButton*>(QStringLiteral("spellingChange"))->click();
+        QCOMPARE(state().first, before.first + 1);
+        QVERIFY(c->isEditingText());
+        QCOMPARE(c->editedText(), QStringLiteral("the brown fox and recieve it"));
+        dlg.changeToField()->setText(QStringLiteral("receive"));
+        QTimer::singleShot(200, &dlg, timer);
+        dlg.findChild<QPushButton*>(QStringLiteral("spellingChange"))->click(); // le dernier mot : fin de la vérification
+        QVERIFY(!c->isEditingText());
+        QCOMPARE(state().first, before.first + 1); // une seule étape pour toute la vérification
+        QCOMPARE(s->doc().layer(layer).text->text, std::string("the brown fox and receive it"));
+        // Avec l'outil Masque de texte, la saisie serait une sélection : le mot est seulement surligné
+        w.setTool(Tool::HorizontalTypeMask);
+        t.text = "brwon";
+        s->newTextLayer(t, false);
+        s->commit(QStringLiteral("Texte"));
+        SpellingDialog masked(&w, s, c);
+        QVERIFY(masked.start());
+        QVERIFY(!c->isEditingText());
+        masked.finish();
+        QVERIFY(!s->doc().hasSelection());
+    }
 };
 
 static const UiTestsIn<UiTest443ObjetsA> registered;

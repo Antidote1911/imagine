@@ -77,9 +77,11 @@ private:
     void relist();
     void advance(); // questions, fin de la vérification, ou le mot suivant
     void follow();  // montre le mot
+    void leaveEdit(); // referme la saisie ouverte par follow(), sans étape d'historique
     void refresh();
     bool replaceIn(int layer, const QList<QPair<int, int>>& ranges, const QString& with);
     bool done_ = false;
+    bool shownInEdit_ = false; // la saisie du calque est ouverte sur le mot, par la boîte
 
     Session* session_;
     CanvasWidget* canvas_;

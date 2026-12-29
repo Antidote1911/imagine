@@ -18,6 +18,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -203,6 +204,7 @@ void SpellingDialog::advance()
         }
         if (index_ >= items_.size()) {
             refresh();
+            leaveEdit();
             QMessageBox box(QMessageBox::Information, tr("Imagine"), tr("Vérification de l'orthographe terminée."), QMessageBox::Ok, isVisible() ? this : parentWidget());
             box.setObjectName(QStringLiteral("spellingComplete"));
             box.exec();
@@ -220,9 +222,23 @@ void SpellingDialog::follow()
     const Item* it = current();
     if (!it) return;
     if (editing_) return canvas_->setTextSelection(it->start, it->end);
-    if (session_->doc().activeOrNone() != it->layer) session_->setActiveLayer(it->layer);
-    // Surligné dans son calque et amené dans la vue, sans ouvrir la saisie (PhotoCraft #14188)
-    if (canvas_) canvas_->showTextMatch(CanvasWidget::TextMatch{session_->doc().layer(it->layer).uid, it->start, it->end});
+    const int start = it->start, end = it->end, layer = it->layer;
+    leaveEdit();
+    if (session_->doc().activeOrNone() != layer) session_->setActiveLayer(layer);
+    if (!canvas_) return;
+    // Amené dans la vue et choisi dans la saisie de son calque, comme Photoshop (PhotoCraft #14188). Un masque de texte ferait
+    // de cette saisie une sélection : le mot y est surligné
+    canvas_->showTextMatch(CanvasWidget::TextMatch{session_->doc().layer(layer).uid, start, end});
+    if (!canvas_->typeMaskTool() && canvas_->editTextLayer(layer)) {
+        shownInEdit_ = true;
+        canvas_->setTextSelection(start, end);
+    }
+}
+
+void SpellingDialog::leaveEdit()
+{
+    if (!std::exchange(shownInEdit_, false) || !canvas_->isEditingText()) return;
+    canvas_->commitText(false); // rien n'y a été tapé : aucune étape
 }
 
 void SpellingDialog::refresh()
@@ -257,6 +273,7 @@ bool SpellingDialog::replaceIn(int layer, const QList<QPair<int, int>>& ranges, 
         }
         return true;
     }
+    leaveEdit();
     img::TextContent t = *session_->doc().layer(layer).text;
     const QString text = QString::fromStdString(t.text);
     for (auto r = ranges.rbegin(); r != ranges.rend(); ++r) t.replaceText(bytesOf(text, r->first), bytesOf(text, r->second), with.toStdString());
@@ -353,6 +370,7 @@ void SpellingDialog::finish()
 {
     if (done_) return;
     done_ = true;
+    leaveEdit();
     if (canvas_ && !editing_) canvas_->showTextMatch({});
     // Le calque actif d'avant la vérification (PhotoCraft #14188)
     if (!editing_ && openedActive_ >= 0 && openedActive_ < session_->doc().layerCount() && session_->doc().activeOrNone() != openedActive_)
