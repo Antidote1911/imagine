@@ -1523,7 +1523,9 @@ bool applyLayerTextOptions(const ToolState& tools, Session& session, const QStri
         if (!doc.layer(i).text || (i != doc.activeOrNone() && !doc.isSelected(i))) continue;
         img::TextContent t = *doc.layer(i).text;
         tools.applyTextChange(t, 0, t.text.size());
-        if (tools.resetText && (t.size < 0.1f || t.size > 1296)) return true; // refusé, comme dans PhotoCraft
+        // Le corps de l'outil va de 0,01 à 1 296 pt ; sous le minimum d'un calque agrandi, le minimum (PhotoCraft #12053)
+        if (tools.resetText && t.size > 1296) return true;
+        if (tools.resetText && t.size < 0.01f) t.restyle([](img::CharStyle& c) { c.size = 0.01f; });
         if (t != *doc.layer(i).text) changed.emplace_back(i, std::move(t));
     }
     if (std::ranges::any_of(changed, [&](const auto& c) { return (doc.layer(c.first).allLocks() & img::LockAll) != 0; })) return false;

@@ -437,9 +437,11 @@ void CharacterPanel::fillMenu(QMenu& menu)
         }
         // Tous les réglages de départ ; le corps est celui de l'option de l'outil (PhotoCraft)
         const img::TextContent start = ToolState::startText();
+        const std::string language = tools_->text.language; // la langue reste (PhotoCraft #17954)
         tools_->text.takeCharacter(start);
         tools_->text.size = tools_->textDefault.size;
-        tools_->chooseText(img::CharPatch::all(start).fields);
+        tools_->text.language = language;
+        tools_->chooseText(img::CharPatch::all(start).fields & ~img::CharPatch::Language);
         tools_->resetText = true;
         refresh();
         emit changed();

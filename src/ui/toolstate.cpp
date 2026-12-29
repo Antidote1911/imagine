@@ -1573,7 +1573,10 @@ img::CharPatch ToolState::textChange() const
     img::CharPatch p = img::CharPatch::between(textShown, text);
     p.fields |= textChosen;
     for (const std::string& tag : textChosenAxes) p.addAxis(tag);
-    if (resetText) p = img::CharPatch::all(text);
+    if (resetText) { // la langue de chaque caractère reste (PhotoCraft #17954)
+        p = img::CharPatch::all(text);
+        p.fields &= ~img::CharPatch::Language;
+    }
     p.value = text;
     using S = img::CharStyle;
     // Le bouton était enfoncé pour le calque du bas : sur des calques mélangés, le clic met tout en capitales
