@@ -1703,6 +1703,10 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             if (!session_ || !session_->doc().activeLayer()) return;
             const bool board = session_->doc().activeLayer()->artboard.has_value();
             session_->setSelectedLock(kLockBits[k], on);
+            {
+                const QSignalBlocker same(locks_[k]); // refusé (la transparence sous les pixels verrouillés) : le bouton ne reste pas enfoncé
+                locks_[k]->setChecked(session_->doc().activeLayer()->locks & (kLockBits[k] | img::LockAll));
+            }
             recorder::add({.kind = recorder::Kind::Lock, .v = {double(kLockBits[k]), on ? double(kLockBits[k]) : 0}});
             if (board) emit artboardLockClicked(); // #18158, seulement depuis les boutons du panneau
         });

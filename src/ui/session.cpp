@@ -13419,7 +13419,8 @@ void Session::setSelectedLocks(uint8_t mask, uint8_t values)
         img::Layer& l = doc_.layer(i);
         if (l.background) continue;
         const uint8_t own = std::ranges::count(skipped, i) ? mask & ~img::LockPosition : mask;
-        const uint8_t locks = (l.locks & ~own) | (values & own);
+        uint8_t locks = (l.locks & ~own) | (values & own);
+        if (locks & own & (img::LockPixels | img::LockTransparency) && locks & img::LockPixels) locks &= ~img::LockTransparency; // les pixels le comprennent (PhotoCraft #4892)
         if (locks == l.locks) continue;
         l.locks = locks;
         changed = true;
