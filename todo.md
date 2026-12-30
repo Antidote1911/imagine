@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, calques, série 454 (`test_482_calques.cpp`) : question avant de fusionner
+      un
+      ton direct (#27563), Calques masqués et calques écrêtés (#30492), flèches de l'outil Tranche dans une vue tournée (#26605).
 - [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, peinture et filtres, série 454 (`test_481_peinture.cpp`) : bruit du Flou de
       l'objectif (#30685), Minimum refusé sur un calque vide (#30898), couleurs infinies dans Lueur diffuse (#28679), limites du
       Seuil du
