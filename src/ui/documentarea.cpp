@@ -7,8 +7,10 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QResizeEvent>
+#include <QScreen>
 #include <QScopeGuard>
 #include <QSet>
 #include <QSizeGrip>
@@ -32,6 +34,13 @@ const QString kFrameStyle = QStringLiteral("#floatingDocument { border: %1; back
 
 constexpr QPoint kCascadeStep(11, 24); // Toutes les fenêtres flottantes et Cascade (PhotoCraft #16892, #28370)
 constexpr QPoint kFloatStep(32, 32);   // une fenêtre de plus (PhotoCraft, size.window.cascade)
+
+// Une fenêtre flottante peut-elle être une fenêtre du système, posée où l'on veut ?
+bool apart()
+{
+    static const bool can = !QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    return can;
+}
 
 // Un clic du milieu ferme l'onglet, aussi dans une fenêtre flottante (PhotoCraft #2570)
 class DocumentTabBar : public QTabBar {
@@ -148,14 +157,18 @@ public:
     QPointer<QWidget> view;
 };
 
-// Fenêtre flottante dans la zone des documents : barre de titre (déplacement, fermeture), rangée d'onglets dès le
-// deuxième document (PhotoCraft #19797), poignée de redimensionnement
+// Fenêtre flottante : barre de titre (déplacement, fermeture), rangée d'onglets dès le deuxième document (PhotoCraft
+// #19797), poignée de redimensionnement. Une fenêtre du système, qui sort de la fenêtre principale et reste devant elle
+// (PhotoCraft, document_windows) ; dans la zone des documents là où un programme ne place pas ses fenêtres (Wayland), et
+// le temps du plein écran
 class DocumentArea::FloatFrame : public QFrame {
 public:
     explicit FloatFrame(DocumentArea* area) : QFrame(area), area(area)
     {
         setObjectName(QStringLiteral("floatingDocument"));
-        setWindowFlags(Qt::SubWindow); // la poignée redimensionne ce cadre, pas la fenêtre
+        setAttribute(Qt::WA_ShowWithoutActivating); // plusieurs s'ouvrent à la suite : seule l'active prend le clavier
+        setAcceptDrops(true);
+        setWindowFlags(kind());
         setFrameShape(QFrame::Box);
         setStyleSheet(kFrameStyle.arg(QStringLiteral("1px solid #1e1e1e")));
         auto* l = new QVBoxLayout(this);
@@ -198,14 +211,14 @@ public:
     }
     bool eventFilter(QObject*, QEvent* e) override
     {
-        // Déplacement par la barre de titre, sans sortir de la zone des documents
+        // Déplacement par la barre de titre
         if (e->type() == QEvent::MouseButtonPress) {
             auto* m = static_cast<QMouseEvent*>(e);
             if (m->button() != Qt::LeftButton) return false;
             grab = m->globalPosition().toPoint() - pos();
             start = pos();
             dragging = true;
-            raise();
+            lift();
             return false;
         }
         if (e->type() == QEvent::MouseMove && dragging) {
@@ -223,8 +236,76 @@ public:
         }
         return false;
     }
-    void place(QPoint p) // la barre de titre reste dans la zone des documents
+    // La fenêtre principale d'abord : ses touches, et ce qu'on y dépose, valent aussi ici
+    bool event(QEvent* e) override
     {
+        QWidget* main = area->window();
+        switch (e->type()) {
+        case QEvent::KeyPress:
+        case QEvent::KeyRelease:
+            if (!isWindow()) break;
+            QFrame::event(e);
+            return e->isAccepted() || QCoreApplication::sendEvent(main, e);
+        case QEvent::DragEnter:
+        case QEvent::DragMove:
+        case QEvent::Drop: {
+            if (!isWindow()) break;
+            auto* d = static_cast<QDropEvent*>(e);
+            const QPointF at = main->mapFromGlobal(mapToGlobal(d->position()));
+            const auto pass = [&](QDropEvent&& there) {
+                there.setAccepted(false);
+                static_cast<QObject*>(main)->event(&there); // Qt enverrait un glisser à celle qu'il survole : ici, de nouveau
+                d->setDropAction(there.dropAction());
+                d->setAccepted(there.isAccepted());
+            };
+            if (e->type() == QEvent::DragEnter) pass(QDragEnterEvent(at.toPoint(), d->possibleActions(), d->mimeData(), d->buttons(), d->modifiers()));
+            else if (e->type() == QEvent::DragMove) pass(QDragMoveEvent(at.toPoint(), d->possibleActions(), d->mimeData(), d->buttons(), d->modifiers()));
+            else pass(QDropEvent(at, d->possibleActions(), d->mimeData(), d->buttons(), d->modifiers()));
+            return true;
+        }
+        case QEvent::DragLeave:
+            if (isWindow()) area->showDropMark({});
+            break;
+        case QEvent::WindowActivate: // par le système : ce document devient l'actif. Une réponse à une demande d'Imagine n'y change rien
+            if (isWindow() && isVisible() && view() && area->moved_.hasExpired(500) && area->indexOf(view()) != area->tabs_->currentIndex()) area->activate(view());
+            break;
+        case QEvent::Close: // Alt + F4 : son document seulement
+            if (isWindow() && e->spontaneous()) {
+                e->ignore();
+                emit area->closeRequested(area->indexOf(view()));
+                return true;
+            }
+            break;
+        default: break;
+        }
+        return QFrame::event(e);
+    }
+    static Qt::WindowFlags kind() { return apart() ? Qt::Tool | Qt::FramelessWindowHint : Qt::SubWindow; }
+    // Sa place, vue de la zone des documents
+    QRect place() const { return isWindow() ? geometry().translated(-area->mapToGlobal(QPoint())) : geometry(); }
+    void setPlace(const QRect& r) { setGeometry(isWindow() ? r.translated(area->mapToGlobal(QPoint())) : r); }
+    void reveal() // une fenêtre du système attend la principale (showEvent)
+    {
+        area->moved_.start();
+        if (!isWindow() || area->isVisible()) show();
+    }
+    void lift() // devant les autres ; le document actif prend le clavier s'il est déjà à Imagine
+    {
+        raise();
+        area->top(this);
+        const bool active = area->indexOf(view()) == area->tabs_->currentIndex();
+        if (isWindow() && isVisible() && active && area->holdsKeyboard()) activateWindow();
+    }
+    void place(QPoint p) // sa barre de titre reste à portée : dans la zone des documents, ou sur un écran
+    {
+        if (isWindow()) {
+            const QScreen* on = QGuiApplication::screenAt(p + grab);
+            if (!on) on = screen();
+            const QRect r = on->availableGeometry();
+            p.setX(std::clamp(p.x(), std::min(r.left() - width() + 60, r.right() - 60), r.right() - 60));
+            p.setY(std::clamp(p.y(), r.top(), std::max(r.top(), r.bottom() - bar->height())));
+            return move(p);
+        }
         const QRect r = area->rect();
         p.setX(std::clamp(p.x(), std::min(r.left() - width() + 60, r.right() - 60), r.right() - 60));
         p.setY(std::clamp(p.y(), r.top(), std::max(r.top(), r.bottom() - bar->height())));
@@ -241,6 +322,7 @@ public:
     {
         title->setText(pane->tabText(pane->currentIndex()));
         setToolTip(pane->tabToolTip(pane->currentIndex()));
+        setWindowTitle(title->text()); // la liste des fenêtres du système (PhotoCraft #24803)
         fitRow();
     }
     // La fenêtre s'agrandit de sa rangée d'onglets et rétrécit quand elle part : l'image garde sa place (PhotoCraft
@@ -272,6 +354,7 @@ public:
         if (on != alone) {
             if (on) kept = geometry(), least = minimumSize();
             alone = on;
+            if (apart()) setWindowFlags(on ? Qt::Widget : kind()); // le plein écran la prend dans la zone, puis elle en ressort
             bar->setVisible(!on);
             grip->setVisible(!on);
             setFrameShape(on ? QFrame::NoFrame : QFrame::Box);
@@ -335,13 +418,14 @@ DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
     connect(tabs_, &QTabWidget::currentChanged, this, [this](int index) {
         // Le document actif se montre là où il est : dans son cadre, ou sa fenêtre flottante au premier plan
         QWidget* view = documentAt(index);
+        moved_.start();
         if (!view || rebuilding_) return;
         noteUsed(view);
         for (QTabWidget* pane : panes_)
             if (pane->indexOf(view) >= 0) pane->setCurrentWidget(view);
         if (FloatFrame* f = frameOf(view)) {
             f->pane->setCurrentWidget(view);
-            f->raise();
+            f->lift();
         }
         putAwayFrames();
         showBehindFloat();
@@ -583,11 +667,7 @@ DocumentArea::Slot DocumentArea::slotAt(QPoint global, const QWidget* except) co
         return {t, i < 0 ? t->count() : i + (p.x() > bar->tabRect(i).center().x())};
     };
     // La fenêtre flottante sous le pointeur, la plus haute d'abord : elle couvre les barres de dessous
-    const QObjectList& all = children();
-    for (auto it = all.rbegin(); it != all.rend(); ++it) {
-        const auto at = std::ranges::find(floats_, *it, [](const QPointer<FloatFrame>& f) -> QObject* { return f.data(); });
-        if (at == floats_.end() || *it == except || !(*at)->geometry().contains(mapFromGlobal(global))) continue;
-        FloatFrame* f = *at;
+    if (FloatFrame* f = frameUnder(global, except)) {
         if (f->mapFromGlobal(global).y() <= f->bar->geometry().bottom()) return {f->pane, f->pane->count()};
         return f->pane->count() > 1 ? in(f->pane) : Slot{};
     }
@@ -621,6 +701,7 @@ void DocumentArea::detach(QWidget* view)
         } else {
             f->hide();
             f->deleteLater();
+            std::erase(stacked_, f);
             std::erase_if(floats_, [f](const QPointer<FloatFrame>& p) { return p.data() == f; });
         }
     }
@@ -699,7 +780,8 @@ void DocumentArea::dropDocument(QWidget* view, QPoint global)
         FloatFrame* f = newFrame(view);
         showFrame(f, QRect(QPoint(), floatSize(f)));
         // Le pointeur tient la barre de titre
-        f->place(mapFromGlobal(global) - QPoint(std::min(60, f->width() / 2), f->bar->height() / 2));
+        f->grab = {};
+        f->place((f->isWindow() ? global : mapFromGlobal(global)) - QPoint(std::min(60, f->width() / 2), f->bar->height() / 2));
         // La barre d'onglets revient à son premier onglet (PhotoCraft)
         behind_ = nullptr;
         for (int i = tabs_->count() - 1; i >= 0; --i)
@@ -729,10 +811,12 @@ void DocumentArea::showDropMark(const Slot& slot)
         mark_->setStyleSheet(QStringLiteral("background: #3b8eea;"));
     }
     const QTabBar* bar = slot.bar->tabBar();
+    QWidget* const over = slot.bar->window() == window() ? this : slot.bar->window(); // dans la fenêtre qui le reçoit
+    if (mark_->parentWidget() != over) mark_->setParent(over);
     for (const QPointer<FloatFrame>& f : floats_)
         if (slot.bar == f->pane && f->pane->count() < 2) { // sans rangée d'onglets : le bas de sa barre de titre
             const QRect r = f->bar->geometry();
-            mark_->setGeometry(QRect(f->pos() + r.bottomLeft() - QPoint(0, 2), QSize(r.width(), 3)));
+            mark_->setGeometry(QRect((over == this ? f->pos() : QPoint()) + r.bottomLeft() - QPoint(0, 2), QSize(r.width(), 3)));
             mark_->show();
             mark_->raise();
             return;
@@ -740,7 +824,7 @@ void DocumentArea::showDropMark(const Slot& slot)
     int last = -1; // l'onglet visible avant la place
     for (int i = 0; i < std::min(slot.index, bar->count()); ++i)
         if (bar->isTabVisible(i)) last = i;
-    const QPoint at = slot.bar->mapTo(this, QPoint(0, 0)) + QPoint(last < 0 ? 0 : bar->tabRect(last).right() - 1, 0);
+    const QPoint at = slot.bar->mapTo(over, QPoint(0, 0)) + QPoint(last < 0 ? 0 : bar->tabRect(last).right() - 1, 0);
     mark_->setGeometry(QRect(at, QSize(3, bar->isVisible() && bar->height() > 0 ? bar->height() : 30)));
     mark_->show();
     mark_->raise();
@@ -790,7 +874,7 @@ bool DocumentArea::tabDragEvent(QObject* watched, QEvent* event)
             if (!drag_.view || !drag_.bar) return false;
             drag_.torn = true;
             if (!ghost_) {
-                ghost_ = new QLabel(window());
+                ghost_ = new QLabel(window(), apart() ? Qt::ToolTip : Qt::Widget); // il suit le pointeur hors de la fenêtre
                 ghost_->setObjectName(QStringLiteral("documentTabGhost"));
                 ghost_->setAttribute(Qt::WA_TransparentForMouseEvents);
                 ghost_->setStyleSheet(QStringLiteral("background: #3a3a3a; border: 1px solid #1e1e1e; padding: 4px 10px;"));
@@ -798,7 +882,7 @@ bool DocumentArea::tabDragEvent(QObject* watched, QEvent* event)
             ghost_->setText(tabs_->tabText(indexOf(drag_.view)));
             ghost_->adjustSize();
         }
-        ghost_->move(window()->mapFromGlobal(at) + QPoint(12, 6));
+        ghost_->move((ghost_->isWindow() ? at : window()->mapFromGlobal(at)) + QPoint(12, 6));
         ghost_->show();
         ghost_->raise();
         showDropMark(slotAt(at));
@@ -902,7 +986,7 @@ std::vector<DocumentArea::Group> DocumentArea::currentGroups(bool stored) const
     }
     // Fenêtres flottantes : un cadre chacune, dans l'ordre d'empilement (de l'arrière vers l'avant)
     std::vector<FloatFrame*> windows(floats_.begin(), floats_.end());
-    if (!stored) std::ranges::sort(windows, {}, [this](FloatFrame* f) { return children().indexOf(f); });
+    if (!stored) std::ranges::sort(windows, {}, [this](FloatFrame* f) { return std::ranges::find(stacked_, f) - stacked_.begin(); });
     for (FloatFrame* f : windows) out.push_back({f->views(), f->view()});
     return out;
 }
@@ -1128,7 +1212,8 @@ void DocumentArea::putAwayFrames()
     putAway_ = true;
     for (const QPointer<FloatFrame>& f : floats_) {
         f->fill(f == active, size());
-        f->setVisible(f == active);
+        if (f == active) f->show(), f->raise();
+        else f->hide();
     }
 }
 
@@ -1137,9 +1222,54 @@ void DocumentArea::restoreFrames()
     if (!std::exchange(putAway_, false)) return;
     for (const QPointer<FloatFrame>& f : floats_) {
         f->fill(false, {});
-        f->show();
+        f->reveal();
     }
 }
+
+void DocumentArea::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (!putAway_)
+        for (const QPointer<FloatFrame>& f : floats_) f->reveal();
+}
+
+void DocumentArea::hideEvent(QHideEvent* event)
+{
+    QWidget::hideEvent(event);
+    if (!event->spontaneous())
+        for (const QPointer<FloatFrame>& f : floats_)
+            if (f && f->isWindow()) f->hide();
+}
+
+DocumentArea::FloatFrame* DocumentArea::frameUnder(QPoint global, const QWidget* except) const
+{
+    for (auto f = stacked_.rbegin(); f != stacked_.rend(); ++f)
+        if (*f != except && !(*f)->isHidden() && QRect((*f)->mapToGlobal(QPoint()), (*f)->size()).contains(global)) return *f;
+    return nullptr;
+}
+
+QWidget* DocumentArea::floatingAt(QPoint global) const
+{
+    FloatFrame* f = frameUnder(global, nullptr);
+    if (!f || !f->isWindow()) return nullptr;
+    QWidget* in = f->childAt(f->mapFromGlobal(global));
+    return in ? in : f;
+}
+
+void DocumentArea::top(FloatFrame* f)
+{
+    std::erase(stacked_, f);
+    stacked_.push_back(f);
+}
+
+bool DocumentArea::holdsKeyboard() const
+{
+    const QWidget* active = QApplication::activeWindow();
+    return active && (active == window() || std::ranges::any_of(floats_, [active](const QPointer<FloatFrame>& f) { return f == active; }));
+}
+
+QRect DocumentArea::placeOf(const QWidget* frame) const { return static_cast<const FloatFrame*>(frame)->place(); }
+void DocumentArea::setPlace(QWidget* frame, const QRect& place) { static_cast<FloatFrame*>(frame)->setPlace(place); }
 
 void DocumentArea::resizeEvent(QResizeEvent* event)
 {
@@ -1177,7 +1307,9 @@ void DocumentArea::activate(QWidget* view)
 {
     const int i = indexOf(view);
     if (i >= 0 && i != tabs_->currentIndex()) tabs_->setCurrentIndex(i);
-    if (QWidget* f = floatingFrame(view)) f->raise();
+    if (putAway_) return;
+    if (FloatFrame* f = frameOf(view)) f->lift();
+    else if (holdsKeyboard()) window()->activateWindow(); // d'une fenêtre flottante à un onglet
 }
 
 void DocumentArea::arrange(Layout layout)
@@ -1293,7 +1425,7 @@ void DocumentArea::cascadeFrames(const std::function<QSize(FloatFrame*)>& size)
     for (const QPointer<FloatFrame>& f : floats_) {
         const QSize s = size(f);
         f->tiled = {};
-        f->setGeometry(QRect(previous ? cascadeAt(previous->pos(), s, area, kCascadeStep) : area.topLeft(), s));
+        f->setPlace(QRect(previous ? cascadeAt(previous->place().topLeft(), s, area, kCascadeStep) : area.topLeft(), s));
         previous = f;
     }
 }
@@ -1319,14 +1451,15 @@ DocumentArea::FloatFrame* DocumentArea::newFrame(QWidget* view)
         activate(f->pane->widget(i));
     });
     floats_.push_back(f);
+    top(f);
     return f;
 }
 
 void DocumentArea::showFrame(FloatFrame* f, const QRect& place)
 {
-    f->setGeometry(place);
-    f->show();
-    f->raise();
+    f->setPlace(place);
+    f->reveal();
+    f->lift();
     // L'onglet disparaît de la barre ; le document reste actif
     const int index = indexOf(f->view());
     const bool active = index == tabs_->currentIndex();
@@ -1356,7 +1489,7 @@ void DocumentArea::floatDocument(QWidget* view)
     restoreFrames();
     const auto again = qScopeGuard([this] { putAwayFrames(); });
     if (FloatFrame* f = frameOf(view); f && f->pane->count() == 1) { // seul dans sa fenêtre : il la garde
-        f->raise();
+        f->lift();
         return;
     }
     FloatFrame* f = newFrame(view);
@@ -1419,9 +1552,11 @@ void DocumentArea::floatAll()
     for (QWidget* v : order) windows.push_back(frameOf(v));
     floats_ = std::move(windows);
     cascadeFrames([this](FloatFrame* f) { return floatSize(f); });
-    for (const QPointer<FloatFrame>& f : floats_) showFrame(f, f->geometry());
+    const bool keyboard = holdsKeyboard();
+    for (const QPointer<FloatFrame>& f : floats_) showFrame(f, f->place());
     tabs_->setCurrentIndex(indexOf(current));
     activate(current);
+    if (FloatFrame* f = frameOf(current); keyboard && f->isWindow()) f->activateWindow(); // une fenêtre ouverte a pu prendre le clavier
 }
 
 void DocumentArea::cascade()
@@ -1447,7 +1582,7 @@ bool DocumentArea::tileFloating()
         const int c = cell / rows, r = cell % rows;
         const QPoint from(edge(width(), c, cols), edge(height(), r, rows)), to(edge(width(), c + 1, cols), edge(height(), r + 1, rows));
         const QSize before = f->sizeBeforeTile();
-        f->setGeometry(QRect(from, QSize(to.x() - from.x(), to.y() - from.y())));
+        f->setPlace(QRect(from, QSize(to.x() - from.x(), to.y() - from.y())));
         f->before = before;
         f->tiled = f->size();
     }

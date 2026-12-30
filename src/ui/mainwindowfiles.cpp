@@ -1684,13 +1684,20 @@ Session* MainWindow::layerDropTarget(QPoint pos) const
     return to && to.view->session() != active->session() ? to.view->session() : nullptr;
 }
 
+QWidget* MainWindow::widgetUnder(QPoint pos) const
+{
+    QWidget* apart = area_->floatingAt(mapToGlobal(pos));
+    return apart ? apart : childAt(pos);
+}
+
 MainWindow::LayerDrop MainWindow::layerDropAt(QPoint pos) const
 {
     using Place = LayerDrop::Place;
-    for (QWidget* w = childAt(pos); w; w = w->parentWidget()) {
-        if (auto* c = qobject_cast<CanvasWidget*>(w)) return {Place::Image, c, c->toDoc(c->unrotate(QPointF(c->mapFrom(this, pos))))};
+    const QPoint global = mapToGlobal(pos);
+    for (QWidget* w = widgetUnder(pos); w; w = w->parentWidget()) {
+        if (auto* c = qobject_cast<CanvasWidget*>(w)) return {Place::Image, c, c->toDoc(c->unrotate(QPointF(c->mapFromGlobal(global))))};
         if (auto* bar = qobject_cast<QTabBar*>(w))
-            if (auto* c = static_cast<CanvasWidget*>(area_->viewOfTab(bar, bar->tabAt(bar->mapFrom(this, pos))))) return {Place::Tab, c, {}};
+            if (auto* c = static_cast<CanvasWidget*>(area_->viewOfTab(bar, bar->tabAt(bar->mapFromGlobal(global))))) return {Place::Tab, c, {}};
         for (int k = 0; k < tabs_->count(); ++k)
             if (auto* c = canvasAt(k); c && area_->floatingFrame(c) == w && c->isVisible()) return {Place::Frame, c, {}};
     }
@@ -1882,7 +1889,7 @@ void MainWindow::dragLeaveEvent(QDragLeaveEvent*) { area_->showDropMark({}); }
 
 DocumentArea::Slot MainWindow::tabSlotAt(QPoint pos) const
 {
-    const QWidget* under = childAt(pos);
+    const QWidget* under = widgetUnder(pos);
     if (!under || (under != area_ && !area_->isAncestorOf(under))) return {};
     return area_->slotAt(mapToGlobal(pos));
 }
@@ -1918,11 +1925,11 @@ void MainWindow::dropEvent(QDropEvent* e)
     for (const QUrl& url : e->mimeData()->urls())
         if (url.isLocalFile()) files << url.toLocalFile();
     CanvasWidget* target = nullptr;
-    for (QWidget* w = childAt(e->position().toPoint()); w && !target; w = w->parentWidget())
+    for (QWidget* w = widgetUnder(e->position().toPoint()); w && !target; w = w->parentWidget())
         target = qobject_cast<CanvasWidget*>(w);
     if (target && area_->indexOf(target) >= 0) {
         // Relever le cadre avant que l'ouverture d'une bibliothèque ne déplace la vue.
-        const QPointF point = target->toDoc(target->unrotate(target->mapFrom(this, e->position())));
+        const QPointF point = target->toDoc(target->unrotate(target->mapFromGlobal(mapToGlobal(e->position()))));
         const auto& doc = target->session()->doc();
         const int frame = img::frameAt(doc, point.x(), point.y());
         const uint64_t uid = frame >= 0 ? doc.layer(frame).uid : 0;

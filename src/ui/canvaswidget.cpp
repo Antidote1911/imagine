@@ -2230,10 +2230,12 @@ void CanvasWidget::openFit()
 
 void CanvasWidget::resizeEvent(QResizeEvent*)
 {
+    const QWidget* main = window(); // la fenêtre principale, aussi depuis une fenêtre flottante
+    while (main->parentWidget()) main = main->parentWidget()->window();
     if (gl_) gl_->setGeometry(rect());
     // Au lancement, la fenêtre peut encore changer de taille après l'ajustement : il est refait, tant que la vue n'a pas bougé et que
     // rien n'a été touché. Une vue qui change seule de taille, sa fenêtre non, garde son zoom (PhotoCraft #24491)
-    const bool again = openFit_ && window()->size() != openFit_->window;
+    const bool again = openFit_ && main->size() != openFit_->window;
     if (openFit_ && (zoom_ != openFit_->zoom || QLineF(viewCentre(), openFit_->centre).length() * zoom_ > 1)) openFit_.reset();
     followSize();
     const bool first = fitPending_ && width() > 50 && height() > 50;
@@ -2242,7 +2244,7 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
         fitPending_ = false;
     }
     emit viewChanged();
-    if (first || openFit_) openFit_ = OpenFit{window()->size(), zoom_, viewCentre()};
+    if (first || openFit_) openFit_ = OpenFit{main->size(), zoom_, viewCentre()};
     if (first && !openFitWatch_) openFitWatch_ = new FirstInput(this, [this] { openFit_.reset(); });
 }
 
@@ -11162,10 +11164,16 @@ void CanvasWidget::recordNudge(QPoint by, int flags) const
 
 CanvasWidget* CanvasWidget::viewUnder(QPointF at) const
 {
-    const QWidget* top = window();
-    for (QWidget* w = top->childAt(mapTo(top, at.toPoint())); w; w = w->parentWidget())
-        if (auto* c = qobject_cast<CanvasWidget*>(w)) return c == this ? nullptr : c;
-    return nullptr;
+    const auto viewOf = [](QWidget* w) {
+        while (w && !qobject_cast<CanvasWidget*>(w)) w = w->parentWidget();
+        return static_cast<CanvasWidget*>(w);
+    };
+    QWidget* const top = window();
+    // Une autre fenêtre d'Imagine, à côté ou devant
+    if (QWidget* over = QApplication::widgetAt(mapToGlobal(at.toPoint())); over && over->window() != top)
+        if (CanvasWidget* c = viewOf(over)) return c;
+    CanvasWidget* c = viewOf(top->childAt(mapTo(top, at.toPoint())));
+    return c == this ? nullptr : c;
 }
 
 // Un prélèvement du geste en cours, vers le premier plan ou, Alt enfoncé à l'appui, l'arrière-plan
@@ -11239,7 +11247,10 @@ std::optional<QColor> CanvasWidget::pickShown()
 std::optional<QColor> CanvasWidget::shownAt(QPointF pos)
 {
     QWidget* top = window();
-    const QPoint at = mapTo(top, QPoint(qFloor(pos.x()), qFloor(pos.y())));
+    QPoint at = mapTo(top, QPoint(qFloor(pos.x()), qFloor(pos.y())));
+    const CanvasWidget* other = viewUnder(pos); // peut-être dans une autre fenêtre d'Imagine
+    if (const QWidget* over = other ? other : top->rect().contains(at) ? nullptr : QApplication::widgetAt(top->mapToGlobal(at)); over && over->window() != top)
+        at = over->window()->mapFromGlobal(top->mapToGlobal(at)), top = over->window();
     if (!top->rect().contains(at)) return std::nullopt;
     QImage dot(1, 1, QImage::Format_RGB32);
     pickingShown_ = true; // sans l'anneau, qui couvrirait la couleur

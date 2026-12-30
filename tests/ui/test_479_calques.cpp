@@ -272,6 +272,94 @@ private slots:
         QCOMPARE(imageio::filePreview(*contents()).pixelColor(3, 3), QColor(Qt::blue));
         w.dropDocuments();
     }
+
+    // Fenêtre › Disposition : une fenêtre flottante est une fenêtre du système (PhotoCraft, document_windows)
+    void floatingWindowsLeaveTheMain()
+    {
+        MainWindow w;
+        w.resize(900, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        CanvasWidget *a = w.newDocument(300, 200, true), *b = w.newDocument(200, 200, true);
+        const auto run = [&](const char* id) {
+            w.command(QLatin1String(id))->trigger();
+            QApplication::processEvents();
+        };
+        run("window.arrange.floatInWindow");
+        QWidget* frame = area->floatingFrame(b);
+        QVERIFY(frame && frame->isWindow() && frame->isVisible() && frame->windowType() == Qt::Tool);
+        QVERIFY(frame->windowTitle().contains(area->tabs()->tabText(area->indexOf(b)))); // #24803
+        QCOMPARE(a->window(), &w);
+        // Tirée hors de la fenêtre principale, sa barre de titre reste sur l'écran
+        const auto drag = [&](QPoint to) {
+            const QPoint grip(30, 8);
+            QWidget* on = frame->childAt(grip);
+            const auto send = [&](QEvent::Type type, QPoint at) {
+                QMouseEvent e(type, on->mapFromGlobal(at), at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(on, &e);
+            };
+            const QPoint from = frame->mapToGlobal(grip);
+            send(QEvent::MouseButtonPress, from);
+            for (int i = 1; i <= 5; ++i) send(QEvent::MouseMove, from + (to - from) * i / 5);
+            send(QEvent::MouseButtonRelease, to);
+            QApplication::processEvents();
+        };
+        const QRect screen = w.screen()->availableGeometry();
+        w.move(screen.left() + screen.width() / 2 - w.width(), screen.top()); // il reste une moitié d'écran à sa droite
+        QApplication::processEvents();
+        const QPoint outside(w.geometry().right() - 40, screen.top() + 300);
+        drag(outside);
+        QVERIFY(!w.geometry().contains(frame->geometry()));
+        QCOMPARE(frame->mapToGlobal(QPoint(30, 8)), outside);
+        drag(screen.bottomRight() + QPoint(4000, 4000));
+        QVERIFY(screen.contains(frame->mapToGlobal(QPoint(10, 10))));
+        QVERIFY(area->isFloating(b));
+        // Ses touches sont celles de la fenêtre principale
+        frame->move(screen.center());
+        w.setTool(Tool::Move);
+        b->setFocus();
+        QTest::keyClick(b, Qt::Key_B);
+        QCOMPARE(w.tools().tool, Tool::Brush);
+        // Un fichier déposé dessus s'y place
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("rouge.png"));
+        QImage red(20, 20, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QVERIFY(red.save(path));
+        area->tabs()->setCurrentIndex(area->indexOf(a));
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(path)});
+        const QPoint at = b->mapTo(frame, b->rect().center());
+        QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QApplication::sendEvent(frame, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QApplication::sendEvent(frame, &drop);
+        QTRY_COMPARE(w.currentCanvas(), b);
+        QTRY_VERIFY(b->isTransforming());
+        QTest::keyClick(b, Qt::Key_Escape);
+        // Activée par le système, son document devient l'actif
+        area->tabs()->setCurrentIndex(area->indexOf(a));
+        QCOMPARE(w.currentCanvas(), a);
+        w.activateWindow();
+        QTRY_VERIFY(w.isActiveWindow());
+        QTest::qWait(600); // plus rien ne vient d'Imagine
+        frame->activateWindow();
+        QTRY_COMPARE(w.currentCanvas(), b);
+        // La fenêtre principale cachée cache les autres, et les remontre
+        const QRect place = frame->geometry();
+        w.hide();
+        QVERIFY(!frame->isVisible());
+        w.show();
+        QTRY_VERIFY(frame->isVisible());
+        QCOMPARE(frame->geometry(), place);
+        // Ancrée, il n'en reste rien
+        run("window.arrange.consolidateAllToTabs");
+        QCOMPARE(b->window(), &w);
+        QCOMPARE(area->floatingCount(), 0);
+    }
 };
 
 static const UiTestsIn<UiTest479Calques> registered;

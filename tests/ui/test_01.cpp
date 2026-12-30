@@ -4711,7 +4711,7 @@ private slots:
         // Glissée au-dessus d'une fenêtre flottante, qui couvre la vue : sa couleur, sans défiler
         w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(green));
         w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
-        w.documentArea()->floatingFrame(green)->setGeometry(20, 60, 300, 300);
+        w.documentArea()->setPlace(w.documentArea()->floatingFrame(green), {20, 60, 300, 300});
         w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(red));
         green->zoomTo(4, QPointF(green->rect().center()));
         const QPoint over = green->mapToGlobal(green->rect().center()), from = red->mapToGlobal(c);

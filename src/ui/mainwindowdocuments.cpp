@@ -226,9 +226,9 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
     // Fenêtre flottante (PhotoCraft #21055) : Ajuster et Remplir l'écran prennent toute la zone des documents ; Remplir
     // y étend la fenêtre, Ajuster l'enroule autour de l'image au zoom trouvé. Le coin supérieur gauche reste tant que
     // la fenêtre tient, et ne bouge que de ce qu'il faut sinon.
-    const QPoint corner = top->pos();
+    const QPoint corner = area_->placeOf(top).topLeft();
     const QSize area = area_->size();
-    top->setGeometry(QRect(QPoint(0, 0), area));
+    area_->setPlace(top, QRect(QPoint(0, 0), area));
     if (QLayout* l = top->layout()) l->activate();
     fill ? canvas->fillScreen() : canvas->fitOnScreen();
     QSize size = area;
@@ -240,7 +240,7 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
         size = (top->size() + (want - canvas->size())).boundedTo(area).expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)).boundedTo(area);
     }
     const QPoint at(std::max(0, std::min(corner.x(), area.width() - size.width())), std::max(0, std::min(corner.y(), area.height() - size.height())));
-    top->setGeometry(QRect(at, size));
+    area_->setPlace(top, QRect(at, size));
     if (QLayout* l = top->layout()) l->activate();
     if (!fill) canvas->centerOn(QRectF(canvas->fittedArea()).center());
 }
@@ -965,8 +965,7 @@ void MainWindow::cycleDocuments(int step)
     const int n = static_cast<int>(first.size());
     CanvasWidget* next = first[static_cast<size_t>((static_cast<int>(at) + step + n) % n)];
     if (next->session() == now->session()) return;
-    tabs_->setCurrentIndex(area_->indexOf(next));
-    if (QWidget* frame = area_->floatingFrame(next)) frame->raise();
+    tabs_->setCurrentIndex(area_->indexOf(next)); // sa fenêtre flottante passe devant
     next->setFocus();
 }
 

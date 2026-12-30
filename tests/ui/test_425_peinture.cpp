@@ -316,7 +316,7 @@ private slots:
         s->commit(QStringLiteral("Masque"));
         w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(other));
         w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
-        w.documentArea()->floatingFrame(other)->setGeometry(20, 60, 300, 300);
+        w.documentArea()->setPlace(w.documentArea()->floatingFrame(other), {20, 60, 300, 300});
         w.documentArea()->tabs()->setCurrentIndex(w.documentArea()->indexOf(canvas));
         other->zoomTo(4, QPointF(other->rect().center()));
         w.setTool(Tool::Eyedropper);

@@ -8329,6 +8329,7 @@ private slots:
             for (auto [here, other] : {std::pair{a, b}, {b, a}}) {
                 // Le clavier est à l'autre document ; la barre tenue vaut pour celui de l'appui
                 for (CanvasWidget* keys : {here, other}) {
+                    keys->window()->activateWindow(); // une fenêtre flottante a le sien
                     keys->setFocus();
                     QTRY_VERIFY(keys->hasFocus());
                     here->zoomActual();
@@ -8620,7 +8621,7 @@ private slots:
         CanvasWidget *c = w.newDocument(220, 200, true), *d = w.newDocument(230, 200, true);
         tabs->setCurrentIndex(0);
         run("floatInWindow");
-        area->floatingFrame(a)->setGeometry(300, 200, 640, 360); // large : la rangée ne défile pas
+        area->setPlace(area->floatingFrame(a), {300, 200, 640, 360}); // large : la rangée ne défile pas
         // Un onglet de la barre sur la barre de titre : à la fin, montré
         drag(tabs->tabBar(), tabAt(tabs, area->indexOf(b)), titleAt(a));
         QCOMPARE(area->floatingFrame(b), area->floatingFrame(a));
@@ -8656,7 +8657,7 @@ private slots:
         // Cascade garde la taille de la fenêtre à onglets ; Mosaïque, qui n'a pas une fenêtre par document, ancre
         const QSize size = area->floatingFrame(a)->size();
         run("cascade");
-        QCOMPARE(area->floatingFrame(a)->geometry(), QRect(QPoint(0, 0), size));
+        QCOMPARE(area->placeOf(area->floatingFrame(a)), QRect(QPoint(0, 0), size));
         run("floatAllInWindows");
         QCOMPARE(area->floatingCount(), 4);
         for (CanvasWidget* v : {a, b, c, d}) QCOMPARE(pane(v)->count(), 1);
@@ -8681,7 +8682,7 @@ private slots:
         auto* second = w.canvasAt(1);
         drag(tabs->tabBar(), tabAt(tabs, 1), titleAt(first));
         QCOMPARE(pane(first)->count(), 2);
-        area->floatingFrame(first)->move(500, 300);
+        area->floatingFrame(first)->move(area->mapToGlobal(QPoint(500, 300)));
         drag(grab(first), titleAt(first), tabAt(tabs, 3));
         QCOMPARE(area->floatingCount(), 0);
         QCOMPARE(w.currentCanvas(), second);
@@ -8718,17 +8719,17 @@ private slots:
         QTRY_COMPARE(docs[0]->size(), QSize(400, 300) + docs[0]->chromeSize());
         for (size_t i = 1; i < docs.size(); ++i) QCOMPARE(docs[i]->isVisible(), i == 5);
         // Cascade avec une seule fenêtre : elle revient en haut à gauche, sous la barre d'onglets, sans changer de taille
-        const QRect placed = area->floatingFrame(docs[0])->geometry();
+        const QRect placed = area->placeOf(area->floatingFrame(docs[0]));
         QCOMPARE(placed.topLeft(), QPoint(0, area->tabs()->tabBar()->height()));
-        area->floatingFrame(docs[0])->move(90, 200);
+        area->floatingFrame(docs[0])->move(area->mapToGlobal(QPoint(90, 200)));
         run("cascade");
-        QCOMPARE(area->floatingFrame(docs[0])->geometry(), placed);
+        QCOMPARE(area->placeOf(area->floatingFrame(docs[0])), placed);
         QCOMPARE(area->floatingCount(), 1);
 
         // Toutes : dans l'ordre des onglets, la fenêtre active en dernier
         const auto rects = [&] {
             QList<QRect> out;
-            for (const int i : {1, 2, 3, 4, 5, 0}) out << area->floatingFrame(docs[static_cast<size_t>(i)])->geometry();
+            for (const int i : {1, 2, 3, 4, 5, 0}) out << area->placeOf(area->floatingFrame(docs[static_cast<size_t>(i)]));
             return out;
         };
         run("floatAllInWindows");
@@ -8802,9 +8803,8 @@ private slots:
             QVERIFY(f);
             if (f == top) continue;
             QVERIFY(top->x() > f->x() && top->y() > f->y());
-            QCOMPARE(f->parentWidget(), top->parentWidget());
-            const QObjectList& all = top->parentWidget()->children(); // rangés du fond vers l'avant
-            QVERIFY(all.indexOf(top) > all.indexOf(f));
+            const QWidget* seen = area->floatingAt(top->mapToGlobal(QPoint(5, 5))); // l'autre fenêtre passe aussi par là
+            QVERIFY(f->geometry().contains(top->pos() + QPoint(5, 5)) && seen && seen->window() == top);
         }
     }
 
