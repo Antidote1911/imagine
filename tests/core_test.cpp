@@ -30484,6 +30484,10 @@ static void testActionsAtn()
         const auto sized = atn::textOptions(op(typed("TxtS", std::move(Descriptor("TxtS").with("textOverrideFeatureName", Value::integer(808465458)).with("typeStyleOperationType", Value::integer(3)).with("Sz  ", Value::unit("#Pnt", 24))))));
         CHECK(sized && sized->chars.fields == CharPatch::Size && sized->chars.value.size == 24 && !sized->paras.fields);
         CHECK(one(typed("TxtS", std::move(Descriptor("TxtS").with("Autre", Value::boolean(true))))).values.empty());
+        // Le Tsume, en pour cent sous sa clé d'origine
+        const auto tight = atn::textOptions(op(typed("TxtS", std::move(Descriptor("TxtS").with("mojiZume", Value::unit("#Prc", 40))))));
+        CHECK(tight && tight->chars.fields == CharPatch::Tsume && tight->chars.value.tsume == 0.4f);
+        CHECK(one(typed("TxtS", std::move(Descriptor("TxtS").with("mojiZume", Value::unit("#Prc", 140))))).values.empty());
         const auto centred = atn::textOptions(op(typed("paragraphStyle", std::move(Descriptor("paragraphStyle").with("textOverrideFeatureName", Value::integer(808464433)).with("Algn", Value::enumeration("Alg ", "Cntr"))))));
         CHECK(centred && centred->paras.fields == ParaPatch::Alignment && centred->paras.value.align == ParaStyle::Align::Center && centred->chars.empty());
         o = op(item("setd", object().with("null", ref("prop", {"Chnl", "fsel"})).with("T   ", Value::obj(std::move(Descriptor("Rctn").with("Top ", px(1)).with("Left", px(2)).with("Btom", px(5)).with("Rght", px(9)))))));
@@ -31298,6 +31302,10 @@ static void testActionsAtn()
         const auto spaced = atn::newTextOp(typed, 100, 60, 300);
         CHECK(spaced && spaced->text != text->text);
         if (spaced) played({*spaced}, "Mk  ");
+        typed.tsume = 0.4f;
+        const auto squeezed = atn::newTextOp(typed, 100, 60, 300);
+        CHECK(squeezed && squeezed->text != spaced->text);
+        if (squeezed) played({*squeezed}, "Mk  ");
 
         // Un geste sans évènement fidèle : gardé tel quel pour Imagine, et signalé
         Path plain; // un seul contour : les deux règles se valent, l'étape de Photoshop convient
