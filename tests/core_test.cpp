@@ -24009,6 +24009,88 @@ static void testCameraRows()
     CHECK(readCamera({}, "<exif:FNumber>0/0</exif:FNumber>") == CameraRows{});
 }
 
+// Un RAW garde ses données de prise de vue même sans la forme d'un TIFF : RW2, ORF, RAF et CR3 (PhotoCraft #7791)
+static void testRawContainersExif462()
+{
+    using Bytes = std::vector<uint8_t>;
+    const auto word = [](Bytes& b, uint32_t v, int n) {
+        for (int i = 0; i < n; ++i) b.push_back(uint8_t(v >> 8 * i));
+    };
+    // Un répertoire de textes et d'entiers, à l'adresse at, ses valeurs derrière lui
+    struct Entry { uint32_t tag; std::string text; uint32_t value = 0; };
+    const auto directory = [&](Bytes& b, const std::vector<Entry>& entries) {
+        word(b, uint32_t(entries.size()), 2);
+        size_t far = b.size() + entries.size() * 12 + 4;
+        Bytes after;
+        for (const Entry& e : entries) {
+            word(b, e.tag, 2), word(b, e.text.empty() ? 4 : 2, 2), word(b, e.text.empty() ? 1 : uint32_t(e.text.size() + 1), 4);
+            word(b, e.text.empty() ? e.value : uint32_t(far + after.size()), 4);
+            if (e.text.empty()) continue;
+            after.insert(after.end(), e.text.begin(), e.text.end());
+            after.push_back(0);
+        }
+        word(b, 0, 4);
+        b.insert(b.end(), after.begin(), after.end());
+    };
+    const std::vector<Entry> main{{271, "Marque"}, {272, "Modele"}}, photo{{0x9003, "2024:02:17 12:40:19"}, {0xA434, "Objectif"}};
+    const auto start = [&](uint32_t kind) {
+        Bytes b{'I', 'I'};
+        word(b, kind, 2), word(b, 8, 4);
+        return b;
+    };
+    const auto whole = [&](uint32_t kind) {
+        Bytes sized = start(kind);
+        auto linked = main;
+        linked.push_back({34665, "", 1});
+        directory(sized, linked);
+        linked.back().value = uint32_t(sized.size());
+        Bytes b = start(kind);
+        directory(b, linked);
+        directory(b, photo);
+        b.resize(b.size() + 100);
+        return b;
+    };
+    const auto rows = [](const Bytes& file) {
+        const MetadataBlocks m = metadataBlocks(file);
+        const CameraRows r = readCamera(m.exif, m.xmp);
+        CHECK(exifFields(m.exif).photo.size() == 2); // un vrai bloc TIFF, qui s'écrit dans une copie
+        return r[0] == "Marque" && r[1] == "Modele" && r[3] == "Objectif" && r[10] == "2024-02-17 12:40:19";
+    };
+    for (const uint32_t kind : {0x55u, 0x4F52u, 0x5352u}) CHECK(rows(whole(kind)));
+    const auto big = [](Bytes& b, size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) b[at + size_t(i)] = uint8_t(v >> (24 - 8 * i));
+    };
+    // RAF : le JPEG est annoncé dans l'en-tête
+    const Bytes tiff = whole(42);
+    Bytes raf(200);
+    std::memcpy(raf.data(), "FUJIFILMCCD-RAW", 15);
+    const size_t len = tiff.size() + 8;
+    for (const int v : {0xFF, 0xD8, 0xFF, 0xE1, int(len >> 8), int(len & 255), int('E'), int('x'), int('i'), int('f'), 0, 0}) raf.push_back(uint8_t(v));
+    raf.insert(raf.end(), tiff.begin(), tiff.end());
+    raf.push_back(0xFF), raf.push_back(0xD9);
+    big(raf, 84, 200), big(raf, 88, uint32_t(raf.size() - 200));
+    CHECK(rows(raf));
+    // CR3 : des boîtes, un TIFF par répertoire
+    const auto box = [&](const char* name, const Bytes& body) {
+        Bytes b(4);
+        b.insert(b.end(), name, name + 4);
+        b.insert(b.end(), body.begin(), body.end());
+        big(b, 0, uint32_t(b.size()));
+        return b;
+    };
+    const auto join = [](Bytes a, const Bytes& b) {
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
+    };
+    Bytes one = start(42), two = start(42);
+    directory(one, main), directory(two, photo);
+    const Bytes canon{0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48};
+    const Bytes cr3 = join(box("ftyp", {'c', 'r', 'x', ' ', 0, 0, 0, 1, 'c', 'r', 'x', ' '}), box("moov", box("uuid", join(join(canon, box("CMT1", one)), box("CMT2", two)))));
+    CHECK(rows(cr3));
+    for (const Bytes& file : {raf, cr3, whole(0x55)})
+        for (size_t n = 0; n < file.size(); ++n) metadataBlocks(std::span(file).first(n));
+}
+
 // Données audio et vidéo (PhotoCraft, file_info_media_tests.rs) : lues sous tout préfixe, modifiées sans toucher au reste du paquet
 static void testMediaInfo()
 {
@@ -60217,6 +60299,7 @@ static void testEllipseEdge()
     X(testXmpPacket) \
     X(testMediaInfo) \
     X(testCameraRows) \
+    X(testRawContainersExif462) \
     X(testPngText) \
     X(testLayerCss) \
     X(testDuplicateAndGroup) \

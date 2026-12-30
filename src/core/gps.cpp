@@ -1,4 +1,5 @@
 #include "gps.h"
+#include "exif.h"
 #include "jxlfile.h"
 
 #include "pngtext.h"
@@ -600,6 +601,10 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
         if (out.exif.empty()) out.exif = f.subspan(at, n);
     };
     if (f.size() < 12) return out;
+    if (out.unpacked = rawExif(f); !out.unpacked.empty()) {
+        out.exif = out.unpacked;
+        return out;
+    }
     static constexpr uint8_t kJxl[] = {0, 0, 0, 12, 'J', 'X', 'L', ' ', 13, 10, 0x87, 10}, kJp2[] = {0, 0, 0, 12, 'j', 'P', ' ', ' ', 13, 10, 0x87, 10};
     if (p[0] == 0xFF && p[1] == 0xD8) {
         static constexpr char kXmp[] = "http://ns.adobe.com/xap/1.0/"; // zéro final compris
