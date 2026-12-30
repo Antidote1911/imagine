@@ -16841,6 +16841,10 @@ Do you want to continue?</translation>
         <translation>The panorama would be too large (%1 × %2 pixels). Try another layout.</translation>
     </message>
     <message>
+        <source>Ce panorama de %1 × %2 pixels demanderait %3 de mémoire, et il n&apos;en reste que %4 : fermez d&apos;autres documents ou réduisez les images.</source>
+        <translation>This %1 × %2 pixel panorama would need %3 of memory, and only %4 is left: close other documents or reduce the images.</translation>
+    </message>
+    <message>
         <source>Les images n&apos;ont pas pu être alignées, et sont trop grandes pour être posées côte à côte (%1 × %2 pixels).</source>
         <translation>The images could not be aligned, and are too large to be placed side by side (%1 × %2 pixels).</translation>
     </message>
@@ -22083,8 +22087,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Pattern changes will not be saved for the next session.</translation>
     </message>
     <message>
-        <source>La bibliothèque de motifs est trop volumineuse.</source>
-        <translation>The pattern library is too large.</translation>
+        <source>La bibliothèque de motifs est trop volumineuse : %1 octets, pour %2 octets au plus.</source>
+        <translation>The pattern library is too large: %1 bytes; the limit is %2 bytes.</translation>
     </message>
     <message>
         <source>Ce fichier ne contient aucun motif.</source>
@@ -31306,6 +31310,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Une image de %1 × %2 pixels prendrait %3, et cet ordinateur ne peut en tenir que %4 : choisissez une taille plus petite.</source>
         <translation>A %1 × %2 pixel image would take %3, and this computer can only hold %4: choose a smaller size.</translation>
+    </message>
+    <message>
+        <source>Le document n&apos;a pas changé.</source>
+        <translation>The document was not changed.</translation>
+    </message>
+    <message>
+        <source>Transformé, le calque ferait %1 × %2 pixels et prendrait %3, et cet ordinateur ne peut en tenir que %4 : choisissez une échelle plus petite.</source>
+        <translation>The transformed layer would be %1 × %2 pixels and take %3, and this computer can only hold %4: choose a smaller scale.</translation>
+    </message>
+    <message>
+        <source>Transformé, le calque irait à plus de %1 pixels de l&apos;origine, plus loin qu&apos;une transformation ne peut le poser.</source>
+        <translation>The transformed layer would reach more than %1 pixels from the origin, farther than a transform can place it.</translation>
     </message>
     <message>
         <source>Impossible de coller : la copie et la cible doivent avoir le même nombre de couches de couleur.</source>

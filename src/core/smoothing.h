@@ -27,6 +27,7 @@ struct PenPose {
     float tiltX = 0, tiltY = 0, rotation = 0, wheel = 1;
     bool pen = false; // faux : souris, sans aucune mesure
     bool rotates = false; // le stylet mesure sa rotation : 0 est alors une mesure
+    double ms = 0; // temps du trait à ce point, pour la case Pas décochée (0 : trait sans horodatage)
     // La rotation va au plus court : de 350° à 10°, elle passe par 0, pas par 180
     PenPose toward(const PenPose& to, float t) const
     {

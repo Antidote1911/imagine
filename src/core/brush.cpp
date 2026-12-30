@@ -822,6 +822,23 @@ Rect BrushStroke::gridTo(float x, float y, float pressure)
     return dirty;
 }
 
+std::vector<double> previewTimes(const std::vector<std::array<float, 2>>& points, double size)
+{
+    constexpr double kFirstGap = 0.1, kLastGap = 2.5; // écart des premiers et des derniers tampons, en largeurs de pointe
+    const auto step = [&](size_t i) { return static_cast<double>(std::hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])); };
+    double length = 0;
+    for (size_t i = 1; i < points.size(); ++i) length += step(i);
+    std::vector<double> out(points.size(), 0);
+    if (!(length > 0) || !(size > 0)) return out;
+    double at = 0;
+    for (size_t i = 1; i < points.size(); ++i) {
+        const double d = step(i), gap = kFirstGap + (kLastGap - kFirstGap) * (at + d / 2) / length;
+        out[i] = out[i - 1] + d * SpeedSpacing::kMs / (gap * size);
+        at += d;
+    }
+    return out;
+}
+
 Rect BrushStroke::finish()
 {
     if (!s_.square) return {};
@@ -965,7 +982,14 @@ Rect BrushStroke::advance(float x, float y, float pressure, const PenPose& pen)
     if (dist > 0) {
         setDirection(dx, dy);
         float pos = next_;
-        if (pixelGrid()) {
+        const bool timed = !s_.spacingEnabled && !s_.square && speed_.segment(pen.ms, dist, [&](float t) {
+            pen_ = penLast_.toward(pen, t);
+            dirty = dirty.united(step(x_ + dx * t, y_ + dy * t, p_ + (pressure - p_) * t));
+        });
+        if (timed) {
+            cell_.reset(); // le trait avance sans pas de pixel : le segment suivant repart de zéro
+            pos = dist + next_;
+        } else if (pixelGrid()) {
             dirty = gridTo(x, y, pressure);
             pos = dist + next_;
         }
@@ -981,7 +1005,7 @@ Rect BrushStroke::advance(float x, float y, float pressure, const PenPose& pen)
             for (pos = dualNext_; pos <= dist; pos += dualSpacing()) dualStep(x_ + dx * pos / dist, y_ + dy * pos / dist);
             dualNext_ = pos - dist;
         }
-    }
+    } else speed_.segment(pen.ms, 0, [](float) {});
     x_ = x;
     y_ = y;
     p_ = pressure;

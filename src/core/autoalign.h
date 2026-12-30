@@ -6,6 +6,7 @@
 #include "document.h"
 #include "panorama.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -65,11 +66,13 @@ struct PhotomergeOptions {
     bool blend = true, vignette = false, geometric = false;
     bool fill = false; // Remplissage des zones transparentes d'après le contenu
     std::optional<double> focal35;
+    uint64_t room = 0; // la mémoire libre, en octets : un panorama qui en demanderait plus n'est pas commencé ; 0 : inconnue
 };
 struct PhotomergeResult {
     std::optional<Document> doc;    // vide : trop grand (width × height)
     std::optional<Document> before; // les calques avant leur fusion, même si l’alignement a échoué
     int width = 0, height = 0;
+    uint64_t needed = 0;            // plus que PhotomergeOptions::room : ce que la fusion demanderait, et doc est vide
     int unplaced = 0;               // images qui n'ont pas pu être alignées
     bool aligned = true;            // faux si aucune image ne s’aligne, les calques restent à l’origine
 };

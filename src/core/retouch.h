@@ -171,6 +171,7 @@ private:
     std::vector<float> detailCoverage_; // maximum déjà appliqué par les tampons de même centre
     bool first_ = true;
     float x_ = 0, y_ = 0, p_ = 1, next_ = 0;
+    SpeedSpacing speed_; // Doigt, case Pas décochée
     float lastX_ = 0, lastY_ = 0, lastRadius_ = 0.5f;
     std::vector<std::array<float, 3>> thin_; // Gomme d'arrière-plan : points d'avant la première pointe d'un demi-pixel
     bool held_ = false;                      // ces points attendent encore

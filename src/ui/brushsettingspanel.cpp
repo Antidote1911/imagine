@@ -1104,7 +1104,16 @@ void BrushSettingsPanel::updatePreview()
     };
     const auto pressure = [&](int i) { return std::sin(static_cast<float>(i) / static_cast<float>(n) * static_cast<float>(M_PI)); };
     stroke.begin(at(0).first, at(0).second, pressure(0));
-    for (int i = 1; i <= n; ++i) stroke.lineTo(at(i).first, at(i).second, pressure(i));
+    const std::vector<double> times = b.spacingEnabled ? std::vector<double>() : [&] {
+        std::vector<std::array<float, 2>> points;
+        for (int i = 0; i <= n; ++i) points.push_back({at(i).first, at(i).second});
+        return img::previewTimes(points, b.size);
+    }();
+    for (int i = 1; i <= n; ++i) {
+        img::PenPose pose;
+        if (!times.empty()) pose.ms = times[static_cast<size_t>(i)];
+        stroke.lineTo(at(i).first, at(i).second, pressure(i), pose);
+    }
     QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     for (int y = 0; y < h; ++y) {

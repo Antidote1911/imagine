@@ -342,7 +342,8 @@ bool PatternLibrary::importFile(const QString& path, QString& error)
     error.clear();
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) error = file.errorString();
-    else if (file.size() > kMaxLibraryBytes) error = tr("La bibliothèque de motifs est trop volumineuse.");
+    else if (file.size() > kMaxLibraryBytes)
+        error = tr("La bibliothèque de motifs est trop volumineuse : %1 octets, pour %2 octets au plus.").arg(QLocale().toString(file.size()), QLocale().toString(kMaxLibraryBytes));
     if (!error.isEmpty()) return false;
     const auto data = file.readAll();
     if (file.error() != QFileDevice::NoError) {
