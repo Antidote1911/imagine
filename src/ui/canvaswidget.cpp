@@ -8286,7 +8286,8 @@ void CanvasWidget::finishMarquee()
     if (!doc.hasSelection()) {
         if (tools_->tool == Tool::EllipseMarquee || (had && (dragOp_ == img::Mask::Op::Intersect || (dragOp_ == img::Mask::Op::Subtract && lineMarquee()))))
             emit marqueeFoundNothing();
-    } else if (feather > 0) {
+    } else if (feather > 0 || tools_->tool == Tool::EllipseMarquee || lineMarquee()) {
+        // Une ellipse, une rangée ou une colonne le dit aussi sans contour progressif, croisée avec une sélection pâle (PhotoCraft #33069)
         warnIfOutlineHidden(this, session_->doc().selection());
     }
 }

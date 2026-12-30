@@ -33,7 +33,8 @@ public:
 
 signals:
     // Commande demandée par un bouton ou par le menu du panneau ; dialog : avec sa boîte de dialogue (Alt)
-    // operation : celle que propose d'abord « Définir une sélection » (img::Mask::Op) ; -1 : la dernière
+    // operation : celle que propose d'abord « Définir une sélection » (img::Mask::Op) ; -1 : une nouvelle. Sans la boîte, -1 charge le
+    // tracé avec les réglages de la dernière fois, une opération sans contour progressif et lissé (PhotoCraft #29272)
     void actionRequested(PathsPanel::Action action, bool dialog, int operation = -1);
     void enterPressed(); // Entrée dans la liste
 

@@ -275,7 +275,7 @@ void PathsPanel::dropAt(QPoint pos)
     const QPoint global = list_->viewport()->mapToGlobal(pos);
     const auto over = [&](const QToolButton* b) { return b->isVisible() && b->isEnabled() && b->rect().contains(b->mapFromGlobal(global)); };
     if (over(remove_)) emit actionRequested(Action::Delete, false);
-    else if (over(selection_)) emit actionRequested(Action::Selection, false);
+    else if (over(selection_)) emit actionRequested(Action::Selection, false, static_cast<int>(img::Mask::Op::Replace)); // telle quelle
     else if (over(add_)) emit actionRequested(Action::Duplicate, false);
 }
 
