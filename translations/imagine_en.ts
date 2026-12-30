@@ -41338,10 +41338,6 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>the image size must be a whole number of pixels from 1 to %1</translation>
     </message>
     <message>
-        <source>le canevas dépasse la limite de 1 Gio</source>
-        <translation>the canvas exceeds the 1 GiB limit</translation>
-    </message>
-    <message>
         <source>l&apos;espace de couleurs %1 de Krita n&apos;est pas encore pris en charge</source>
         <translation>the Krita color space %1 is not supported yet</translation>
     </message>
@@ -41364,10 +41360,6 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>%1 : taille de pixel %2 qui ne correspond pas à son espace de couleurs</source>
         <translation>%1: pixel size %2 does not match its color space</translation>
-    </message>
-    <message>
-        <source>les calques décodés dépassent la limite de 1 Gio</source>
-        <translation>the decoded layers exceed the 1 GiB limit</translation>
     </message>
     <message>
         <source>%1 : tuile abîmée</source>
@@ -41472,6 +41464,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>%1 de Krita ne sont pas encore pris en charge et ont été laissés de côté</source>
         <translation>Krita %1 are not supported yet and were left out</translation>
+    </message>
+    <message>
+        <source>les calques décodés dépassent les %1 qu&apos;Imagine peut prendre en ce moment sur cet ordinateur</source>
+        <translation>the decoded layers exceed the %1 Imagine can take on this computer right now</translation>
     </message>
 </context>
 <context>
