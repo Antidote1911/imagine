@@ -281,6 +281,54 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Le Tsume d'un paragraphe se garde d'une frappe à l'autre : le même résultat que dans un fil qui n'a encore rien gardé
+    void tightenedParagraphsKept488()
+    {
+        img::TextContent t = content("Le vif renard AVATAR\nsaute par-dessus\nle chien. Le vif renard AVATAR", 30);
+        t.box = true;
+        t.boxW = 200;
+        t.boxH = 2000;
+        t.tsume = 0.6f;
+        const auto carets = [](const img::TextContent& text) {
+            std::vector<double> out;
+            const auto info = layoutText(text);
+            for (const auto& line : info->lines) {
+                out.push_back(line.start);
+                out.push_back(line.base);
+                out.insert(out.end(), line.carets.begin(), line.carets.end());
+            }
+            return out;
+        };
+        const auto check = [&](const char* what) {
+            const std::vector<double> kept = carets(t);
+            std::vector<double> fresh;
+            std::thread([&] { fresh = carets(t); }).join();
+            QVERIFY2(!kept.empty() && kept == fresh, what);
+            QVERIFY2(carets(t) == kept, what);
+        };
+        check("départ");
+        t.text += " AV";
+        check("frappe");
+        t.text.insert(0, "AV\n");
+        check("paragraphe de plus");
+        t.boxW = 60;
+        check("cadre étroit");
+        t.tsume = 0.2f;
+        check("autre Tsume");
+        t.size = 40;
+        check("autre corps");
+        t.tracking = 200;
+        check("approche");
+        t.style = "Bold";
+        check("style");
+        t.runs = {{6, t}};
+        t.runs.front().style.tsume = 1;
+        check("une plage");
+        t.paras.assign(4, {});
+        t.paras.back().direction = img::ParaStyle::Direction::Rtl;
+        check("sens");
+    }
+
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
     void statusArrowUnderMessage488()
     {
