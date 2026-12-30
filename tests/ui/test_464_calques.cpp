@@ -108,6 +108,39 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Conversion de point : la barre d'espace déplace le point avec les tangentes qu'on tire (PhotoCraft #33082)
+    void convertPointSpace()
+    {
+        MainWindow w;
+        CanvasWidget* c = opened(w, 400, 400);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::Subpath square;
+        square.closed = true;
+        square.knots = {img::Knot::corner(100, 100), img::Knot::corner(300, 100), img::Knot::corner(300, 300), img::Knot::corner(100, 300)};
+        s->newPath(QStringLiteral("T"));
+        s->pathAt(0)->subpaths = {square};
+        s->pathEdited(QStringLiteral("essai"));
+        s->setActivePath(0);
+        w.setTool(Tool::ConvertPoint);
+        const int before = s->history().index();
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto near = [](img::PathPoint p, double x, double y) { return std::hypot(p.x - x, p.y - y) <= 1.0; };
+        QTest::mousePress(c, Qt::LeftButton, {}, at(300, 100));
+        QTest::mouseMove(c, at(340, 100));
+        QTest::keyPress(c, Qt::Key_Space);
+        QTest::mouseMove(c, at(340, 140));
+        QTest::keyRelease(c, Qt::Key_Space);
+        QTest::mouseMove(c, at(350, 140));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(350, 140));
+        const img::Knot& k = s->paths()[0].path.subpaths[0].knots[1];
+        QVERIFY2(near(k.anchor, 300, 140) && near(k.out, 350, 140) && near(k.in, 250, 140),
+                 qPrintable(QStringLiteral("%1,%2 %3,%4 %5,%6").arg(k.anchor.x).arg(k.anchor.y).arg(k.out.x).arg(k.out.y).arg(k.in.x).arg(k.in.y)));
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        QVERIFY(near(s->paths()[0].path.subpaths[0].knots[1].anchor, 300, 100));
+        s->setUnsaved(false);
+    }
 
 
 

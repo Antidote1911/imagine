@@ -13846,6 +13846,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             k.in = k.out = k.anchor;
             k.smooth = false;
             pathNewKnot_ = true;
+            currentDoc_ = pressDoc_;
             pathGrab_.part = 2;
             // L'outil a ses propres noms d'étape ; Alt avec la Plume garde ceux du geste (PhotoCraft #12736)
             pathLabel_ = tool == Tool::ConvertPoint ? tr("Modifier le point d'ancrage") : tr("Convertir le point d'ancrage");
@@ -14143,10 +14144,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     img::Path* p = currentPath();
     if (!p || pathGrab_.sub < 0 || pathGrab_.sub >= static_cast<int>(p->subpaths.size())) return;
     if (pathGrab_.knot < 0 || pathGrab_.knot >= static_cast<int>(p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) return;
-    if (pathAdded_) {
-        // Barre d'espace : le point posé et ses tangentes suivent le pointeur (PhotoCraft #33082)
+    if (const bool pulls = pathNewKnot_ && tools_->tool == Tool::ConvertPoint; pathAdded_ || pulls) {
+        // Barre d'espace : le point posé, ou celui dont la Conversion de point tire les tangentes, suit le pointeur avec
+        // elles (PhotoCraft #33082)
         const QPointF step = docPos - std::exchange(currentDoc_, docPos);
-        if (spaceDown_ && !step.isNull()) {
+        if (spaceDown_ && !step.isNull() && (!pulls || pathPulled_)) {
+            pathIn_.x += step.x(), pathIn_.y += step.y();
             img::Knot& knot = p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots[static_cast<size_t>(pathGrab_.knot)];
             for (img::PathPoint* q : {&knot.anchor, &knot.in, &knot.out}) q->x += step.x(), q->y += step.y();
             pressDoc_ += step;
