@@ -41696,6 +41696,43 @@ static void testJp2Files()
     f.alpha = true;
     f.px = {71, 0};
     CHECK(decodeJp2(encodeJp2(f, 100, error), back, error) && back.px == f.px);
+
+    // Une grande image se lit et s'écrit par morceaux, sans couture
+    CHECK(f.allocate(4111, 4500, {ColorMode::Grayscale, SampleType::U8}));
+    f.alpha = false;
+    f.icc = IccProfile::builtin("sgray")->bytes();
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        const size_t x = i % 4111, y = i / 4111;
+        f.at(i)[0] = uint8_t(x / 20 + (x * y >> 9) % 40 + y / 90);
+        f.at(i)[1] = 255;
+    }
+    int asked = 0;
+    const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                               asked = std::max(asked, n);
+                               return bandsOf(f).rows(y, n, out);
+                           }};
+    const auto file = encodeJp2Bands(source, 100, error);
+    CHECK(asked == kFlatBand && file == encodeJp2(f, 100, error));
+    int next = 0;
+    bool same = true;
+    const FlatSink to{[&](const FlatImage& h) { return h.width == 4111 && h.height == 4500 && h.icc == f.icc && !h.alpha; },
+                      [&](const FlatImage& band) {
+                          same = same && std::equal(band.px.begin(), band.px.end(), f.at(size_t(next) * 4111));
+                          next += band.height;
+                          return true;
+                      }};
+    CHECK(decodeJp2(file, to, error) && same && next == 4500);
+    CHECK(!decodeJp2(std::span(file).first(file.size() / 2), to, error));
+    // Un calcul abandonné s'arrête entre deux morceaux
+    const std::atomic<bool> stop{true};
+    bool stopped = false;
+    try {
+        const CancelScope scope(&stop);
+        decodeJp2(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) { return true; }}, error);
+    } catch (const Cancelled&) {
+        stopped = true;
+    }
+    CHECK(stopped);
 }
 
 static void testJxlFiles()
