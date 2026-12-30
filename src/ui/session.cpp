@@ -8933,7 +8933,8 @@ QRect Session::floatingBox() const
 // La boîte laisse à sa place un arrière-plan que seul un lien emporte, mais ce lien refuse la Déformation (PhotoCraft #28320)
 bool Session::linkedToBackground() const
 {
-    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || inQuickMask() || transformingPath()) return false;
+    // Transformer la sélection ne déplace que son contour : il se déforme encore
+    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || inQuickMask() || transformingPath() || transformingOutline()) return false;
     return std::ranges::any_of(movedBlocks(), [this](int b) { return doc_.layer(b).background && !doc_.isSelected(b); });
 }
 
@@ -9903,9 +9904,25 @@ static img::TextContent withWarp(img::TextContent t, const img::Warp& w)
     img::Warp flat = w;
     flat.moved = {0, 0};
     if (flat.isIdentity()) {
-        if (t.warped()) t.warpStyle = img::TextContent().warpStyle;
+        if (t.warped()) t.warpStyle = img::TextContent().warpStyle, t.cylinder.reset();
         return t;
     }
+    if (w.style == img::WarpStyle::Cylinder) { // ses valeurs, sur la boîte du texte (PhotoCraft #28577)
+        const auto box = typeWarpBox(t);
+        if (!box || w.values.size() != 7) return t;
+        std::array<double, 7> v{};
+        std::ranges::copy(w.values, v.begin());
+        v = box->toText(v);
+        // Passées par les pixels du document, elles reviennent au bruit près : le même cylindre ne change rien
+        const auto near = [](double a, double b) { return std::abs(a - b) <= 1e-9 * (1 + std::max(std::abs(a), std::abs(b))); };
+        if (t.cylindrical() && t.cylinder && std::ranges::equal(*t.cylinder, v, near)) return t;
+        const img::TextContent start;
+        t.warpStyle = img::TextContent::kCylinder;
+        t.warpVertical = start.warpVertical, t.warpBend = start.warpBend, t.warpHDistort = start.warpHDistort, t.warpVDistort = start.warpVDistort;
+        t.cylinder = v;
+        return t;
+    }
+    t.cylinder.reset();
     t.warpStyle = static_cast<uint8_t>(w.style);
     t.warpVertical = w.vertical;
     t.warpBend = static_cast<float>(w.bend);
@@ -9914,7 +9931,7 @@ static img::TextContent withWarp(img::TextContent t, const img::Warp& w)
     return t;
 }
 
-void Session::showTypeWarp(const img::Warp* w)
+void Session::showTypeWarp(const std::optional<img::Warp>& w)
 {
     if (!transformsType() || (!w && !floating_->typed)) return;
     Floating& f = *floating_;
@@ -9923,9 +9940,10 @@ void Session::showTypeWarp(const img::Warp* w)
     f.typed = t;
     f.bare = true; // l'aperçu montre source même sans bouger
     f.source = f.original;
+    f.typedTooLarge = false;
     if (t != *f.original.text) {
         f.source.text = std::make_shared<const img::TextContent>(t);
-        renderTextLayer(f.source);
+        f.typedTooLarge = !renderTextLayer(f.source);
     }
     const img::Rect b = img::contentBounds(f.source);
     f.rect = toQRect(b);
@@ -9933,10 +9951,21 @@ void Session::showTypeWarp(const img::Warp* w)
     if (!b.empty()) f.source.pixels.readRect(b.translated(-f.source.x, -f.source.y), f.image.bits(), f.image.bytesPerLine());
 }
 
+QString Session::typeWarpRefusal(const img::Warp& w)
+{
+    if (!transformsType() || w.style != img::WarpStyle::Cylinder) return {};
+    if (!typeWarpBox(*floating_->original.text)) return tr("Déformation impossible : un cylindre demande un texte aux lignes visibles, qui ne suit pas un tracé.");
+    const img::TextContent t = withWarp(*floating_->original.text, w);
+    if (t == *floating_->original.text) return {};
+    if (!t.drawsCylinder()) return tr("Déformation impossible : le cylindre s'étend trop loin du texte.");
+    showTypeWarp(w);
+    return floating_->typedTooLarge ? tr("Déformation impossible : le cylindre est trop grand pour être dessiné.") : QString();
+}
+
 bool Session::endTransformType(const img::Warp& w, int dx, int dy)
 {
     if (!transformsType()) return false;
-    showTypeWarp(nullptr);
+    showTypeWarp(std::nullopt);
     const Floating f = std::move(*floating_);
     const QScopedValueRollback transforming(transformed_, true);
     floating_.reset();

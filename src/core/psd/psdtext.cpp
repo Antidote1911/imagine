@@ -27,7 +27,7 @@ constexpr size_t kMaxRuns = 65536;
 constexpr size_t kMaxTextIndex = 0xFFFF;
 
 constexpr std::string_view kWarps[] = {"warpNone", "warpCustom", "warpArc", "warpArcLower", "warpArcUpper", "warpArch", "warpBulge", "warpShellLower", "warpShellUpper",
-                                       "warpFlag", "warpWave", "warpFish", "warpRise", "warpFisheye", "warpInflate", "warpSqueeze", "warpTwist"};
+                                       "warpFlag", "warpWave", "warpFish", "warpRise", "warpFisheye", "warpInflate", "warpSqueeze", "warpTwist", "warpCylinder"};
 
 // Fonctions OpenType qu'EngineData nomme, et celles que seul Txt2 connaît (clés numérotées)
 constexpr std::pair<std::string_view, uint32_t> kEngineFeatures[] = {{"ContextualLigatures", CharStyle::Calt}, {"Swash", CharStyle::Swsh}, {"OldStyle", CharStyle::Onum},
@@ -316,6 +316,7 @@ Sheet charSheet(const E* run, const Bases& bases, const std::vector<std::string>
     s.size = std::max(num("FontSize", 12), 0.01f);
     if (!flag("AutoLeading", true)) s.leading = std::max(num("Leading", 0), 0.f);
     s.tracking = static_cast<int>(std::lround(num("Tracking", 0)));
+    s.tsume = std::clamp(num("Tsume", 0), 0.f, 1.f); // (PhotoCraft #32330)
     s.baselineShift = num("BaselineShift", 0);
     s.hscale = num("HorizontalScale", 1) * 100;
     s.vscale = num("VerticalScale", 1) * 100;
@@ -380,7 +381,7 @@ std::optional<CharPatch> namedAttrs(const E* sheet, const std::vector<std::strin
     p.value.kern = read.kern;
     static constexpr std::pair<std::string_view, uint32_t> kFields[] = {
         {"font_family", CharPatch::Family}, {"weight", CharPatch::FontStyle}, {"italic", CharPatch::FontStyle}, {"size_pt", CharPatch::Size}, {"color", CharPatch::Color},
-        {"leading_pt", CharPatch::Leading}, {"tracking", CharPatch::Tracking}, {"kerning", CharPatch::Kern}, {"kern", CharPatch::Kern}, {"horizontal_scale", CharPatch::HScale},
+        {"leading_pt", CharPatch::Leading}, {"tracking", CharPatch::Tracking}, {"tsume", CharPatch::Tsume}, {"kerning", CharPatch::Kern}, {"kern", CharPatch::Kern}, {"horizontal_scale", CharPatch::HScale},
         {"vertical_scale", CharPatch::VScale}, {"baseline_shift_pt", CharPatch::Shift}};
     static constexpr std::pair<std::string_view, int> kButtons[] = {
         {"faux_bold", CharStyle::FauxBold}, {"faux_italic", CharStyle::FauxItalic}, {"underline", CharStyle::Underline}, {"strikethrough", CharStyle::Strikethrough},
@@ -944,6 +945,7 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk,
                         if (*on) s.openType |= bit;
                         else if (bit == CharStyle::Calt) s.openType &= ~uint32_t{bit}; // l'arrêt est dit là (PhotoCraft #32338)
                     }
+                if (const auto n = x->get("36") ? x->get("36")->number() : std::nullopt; n && std::isfinite(*n)) s.tsume = static_cast<float>(std::clamp(*n, 0., 1.)); // Tsume
                 if (const E* n = x->get("85"); n && n->whole() && *n->whole() >= 0 && *n->whole() < (1 << 20)) s.stylisticSets = static_cast<uint32_t>(*n->whole());
             }
             return s;
@@ -1072,6 +1074,15 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk,
             c.warpHDistort = percent("warpPerspective");
             c.warpVDistort = percent("warpPerspectiveOther");
             c.warpVertical = t->warp->enumValue("warpRotate") == "Vrtc";
+            if (const auto* list = c.cylindrical() ? t->warp->list("warpValues") : nullptr; list && list->size() == 7) { // (PhotoCraft #28577)
+                std::array<double, 7> v{};
+                bool good = true;
+                for (size_t i = 0; i < 7; ++i) {
+                    v[i] = (*list)[i].number;
+                    good = good && (*list)[i].isNumber() && std::isfinite(v[i]);
+                }
+                if (good) c.cylinder = v;
+            }
         }
     }
     if (!safe(c.m)) return std::nullopt;
@@ -1113,6 +1124,7 @@ E styleData(const CharStyle& s, int64_t font)
                    {"HorizontalScale", E::of(s.hscale / 100.0)},
                    {"VerticalScale", E::of(s.vscale / 100.0)},
                    {"Tracking", E::of(s.tracking)},
+                   {"Tsume", E::of(double{s.tsume})},
                    {"AutoKerning", E::of(s.kerning != CharStyle::Kerning::Zero)},
                    {"Kerning", E::of(s.kern)},
                    {"BaselineShift", E::of(double{s.baselineShift})},
@@ -1159,6 +1171,7 @@ E namedCharSheet(const TextStyle& s, const CharStyle& c, const FontIndex& fontIn
     take(p.fields & CharPatch::HScale, {"HorizontalScale"}, {"horizontal_scale"});
     take(p.fields & CharPatch::VScale, {"VerticalScale"}, {"vertical_scale"});
     take(p.fields & CharPatch::Tracking, {"Tracking"}, {"tracking"});
+    take(p.fields & CharPatch::Tsume, {"Tsume"}, {"tsume"});
     // Le crénage optique n'a pas de valeur dans une feuille : le nommer fixerait Métrique
     const bool optical = c.kerning == CharStyle::Kerning::Optical;
     take((p.fields & CharPatch::Kern) && !optical, {"AutoKerning", "Kerning"}, {"kerning", "kern"});
@@ -1504,9 +1517,13 @@ TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextS
     writeDynamic(out.text, t.dynamic);
     if (t.warped()) {
         out.warp = Descriptor("warp")
-                       .with("warpStyle", Value::enumeration("warpStyle", kWarps[t.warpStyle]))
-                       .with("warpValue", Value::dbl(t.warpBend))
-                       .with("warpPerspective", Value::dbl(t.warpHDistort))
+                       .with("warpStyle", Value::enumeration("warpStyle", kWarps[t.warpStyle]));
+        if (t.cylindrical() && t.cylinder) { // ses sept valeurs à la place de l'inflexion
+            std::vector<Value> values;
+            for (const double v : *t.cylinder) values.push_back(Value::dbl(v));
+            out.warp->with("warpValues", Value::listOf(std::move(values)));
+        } else out.warp->with("warpValue", Value::dbl(t.warpBend));
+        out.warp->with("warpPerspective", Value::dbl(t.warpHDistort))
                        .with("warpPerspectiveOther", Value::dbl(t.warpVDistort))
                        .with("warpRotate", Value::enumeration("Ornt", t.warpVertical ? "Vrtc" : "Hrzn"));
         for (size_t i = 0; i < 4; ++i) out.bounds[i] = static_cast<float>(box[i]);
@@ -1604,6 +1621,7 @@ E txt2ObjectFor(const TextContent& t, size_t frame, std::vector<E>& fonts)
         for (const auto& [key, bit] : kTxt2Features) style.set(key, E::of((s.openType & bit) != 0));
         const auto [kind, values] = fillColor(s);
         style.set("53", E::dict({{"99", E::name("SimplePaint")}, {"0", E::dict({{"0", kind}, {"1", values}})}}));
+        style.set("36", E::of(double{s.tsume}));
         style.set("85", E::of(static_cast<int64_t>(s.stylisticSets)));
         const auto length = static_cast<int64_t>(toUtf16(std::string_view(text).substr(runs[i].start, end - runs[i].start)).size());
         styles.push_back(E::dict({{"0", E::dict({{"0", E::dict({{"0", E::string("")}, {"6", std::move(style)}})}})}, {"1", E::of(length)}}));
@@ -1843,18 +1861,21 @@ void finishText(Export& out)
 
 // Un document enregistré avant les limites de la césure les retrouve dans les données gardées de son PSD (PhotoCraft
 // legacy_hyphenation.rs) ; sans elles, l'export prendrait celles de départ pour une modification
-void restoreHyphenation(Document& doc, const std::set<size_t>& settled)
+void restoreHyphenation(Document& doc, const std::map<size_t, int>& settled)
 {
     std::shared_ptr<const E> txt2;
     bool read = false;
     for (int i = 0; i < doc.layerCount(); ++i) {
         const Layer& l = doc.layers()[static_cast<size_t>(i)];
-        const Block* block = l.text && l.psd && !settled.contains(static_cast<size_t>(i)) ? typeBlock(l.psd->blocks) : nullptr;
+        const auto known = settled.find(static_cast<size_t>(i));
+        const Block* block = l.text && l.psd && (known == settled.end() || known->second < 1) ? typeBlock(l.psd->blocks) : nullptr;
         if (!block) continue;
+        const std::vector<CharRun> runs = l.text->charRuns();
+        const bool tight = std::ranges::all_of(runs, [](const CharRun& r) { return r.style.tsume == 0; }), plain = l.text->warpStyle == 0;
         std::vector<ParaStyle> styles = l.text->paraStyles();
         const auto unset = [&styles](auto member) { return std::ranges::all_of(styles, [&](const ParaStyle& p) { return p.*member == ParaStyle{}.*member; }); };
-        const bool limits = unset(&ParaStyle::hyphenation), spacings = unset(&ParaStyle::spacing);
-        if (!limits && !spacings) continue;
+        const bool older = known == settled.end(), limits = older && unset(&ParaStyle::hyphenation), spacings = older && unset(&ParaStyle::spacing);
+        if (!limits && !spacings && !tight && !plain) continue;
         if (!std::exchange(read, true) && doc.psd) txt2 = parseTxt2(doc.psd->blocks);
         const auto was = parseText(*block->data, txt2.get(), nullptr, doc.resolution);
         if (!was) continue;
@@ -1868,9 +1889,26 @@ void restoreHyphenation(Document& doc, const std::set<size_t>& settled)
             return true;
         };
         const bool tookLimits = limits && take(&ParaStyle::hyphenation), tookSpacings = spacings && take(&ParaStyle::spacing);
-        if (!tookLimits && !tookSpacings) continue;
+        const std::vector<CharRun> from = was->text.charRuns();
+        const bool tookTsume = tight && std::ranges::any_of(from, [](const CharRun& r) { return r.style.tsume != 0; }) &&
+                               (was->text.text == l.text->text || std::ranges::all_of(from, [&](const CharRun& r) { return r.style.tsume == from.front().style.tsume; }));
+        const bool tookCylinder = plain && was->text.cylindrical();
+        if (!tookLimits && !tookSpacings && !tookTsume && !tookCylinder) continue;
         auto text = std::make_shared<TextContent>(*l.text);
-        text->setParaStyles(std::move(styles));
+        if (tookLimits || tookSpacings) text->setParaStyles(std::move(styles));
+        if (tookTsume)
+            for (size_t k = 0; k < from.size(); ++k) {
+                const size_t to = k + 1 < from.size() ? from[k + 1].start : std::max(text->text.size(), from[k].start);
+                text->restyle(from[k].start, to, [&](CharStyle& s) { s.tsume = from[k].style.tsume; });
+            }
+        if (tookCylinder) {
+            text->warpStyle = was->text.warpStyle;
+            text->warpVertical = was->text.warpVertical;
+            text->warpBend = was->text.warpBend;
+            text->warpHDistort = was->text.warpHDistort;
+            text->warpVDistort = was->text.warpVDistort;
+            text->cylinder = was->text.cylinder;
+        }
         doc.layer(i).text = std::move(text);
     }
 }

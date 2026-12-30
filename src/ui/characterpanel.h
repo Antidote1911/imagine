@@ -47,6 +47,7 @@ public:
     QDoubleSpinBox* verticalScale() const { return vscale_; }
     QDoubleSpinBox* horizontalScale() const { return hscale_; }
     QDoubleSpinBox* baselineShift() const { return shift_; }
+    QDoubleSpinBox* tsumeBox() const { return tsume_; }
     QToolButton* openTypeButton(int k) const { return openType_[k]; } // Ligatures standard… Italiques romains
     QToolButton* styleButton(int k) const { return styles_[k]; } // Faux gras, Faux italique, Capitales, Petites capitales, Exposant, Indice, Souligné, Barré
 
@@ -72,7 +73,8 @@ private:
     QFontComboBox* family_ = nullptr;
     QComboBox *style_ = nullptr, *size_ = nullptr, *leading_ = nullptr, *kerning_ = nullptr, *tracking_ = nullptr, *antialias_ = nullptr,
               *language_ = nullptr, *digits_ = nullptr;
-    QDoubleSpinBox *vscale_ = nullptr, *hscale_ = nullptr, *shift_ = nullptr;
+    QDoubleSpinBox *vscale_ = nullptr, *hscale_ = nullptr, *shift_ = nullptr, *tsume_ = nullptr;
+    QWidget* tsumeRow_ = nullptr; // absent de Propriétés
     // Axes de police variable : un curseur et un champ par axe, refaits quand les axes changent
     struct Axis {
         std::string tag;

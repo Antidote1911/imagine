@@ -28,6 +28,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QSettings>
 #include <QSlider>
 #include <QTimer>
 #include <QToolButton>
@@ -173,6 +174,21 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool propertie
     cRow->addWidget(color_);
     cRow->addStretch();
     grid->addLayout(cRow, 3, 1);
+    if (!properties) { // avec les fonctionnalités d'Asie orientale de Texte › Options de langue (PhotoCraft #32330)
+        tsumeRow_ = new QWidget;
+        auto* row = new QHBoxLayout(tsumeRow_);
+        row->setContentsMargins(0, 0, 0, 0);
+        auto* name = label(tr("Tsume :"));
+        row->addWidget(name);
+        tsume_ = spin(tr("Définir le tsume des caractères sélectionnés"), -1, 100, QStringLiteral(" %"), nullptr);
+        tsume_->setDecimals(0);
+        static_cast<TypeFields::LimitSpin*>(tsume_)->least = 0; // -1 : des valeurs différentes, le champ est vide
+        tsume_->setSpecialValueText(QStringLiteral(" "));
+        tsume_->setObjectName(QStringLiteral("characterTsume"));
+        name->setBuddy(tsume_);
+        row->addWidget(tsume_, 1);
+        grid->addWidget(tsumeRow_, 4, 0);
+    }
     root->addLayout(grid);
     axesBox_ = new QWidget;
     axesBox_->setObjectName(QStringLiteral("characterAxes"));
@@ -327,6 +343,13 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool propertie
         connect(c->lineEdit(), &QLineEdit::editingFinished, this, [this] { read(); });
     }
     for (QDoubleSpinBox* s : {vscale_, hscale_, shift_}) connect(s, &QDoubleSpinBox::valueChanged, this, [this] { read(); });
+    if (tsume_)
+        connect(tsume_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+            if (syncing_ || v < 0) return;
+            tools_->text.tsume = static_cast<float>(v / 100);
+            tools_->chooseText(img::CharPatch::Tsume);
+            read();
+        });
     connect(color_, &QToolButton::clicked, this, [this] {
         const QColor c = ColorPickerDialog::getColor(tools_->textColor(), this, tr("Sélecteur de couleurs (couleur du texte)"),
             [this](const QColor& tried) { emit textColorTried(tried); }, ColorPickerDialog::Light::Free);
@@ -698,6 +721,10 @@ void CharacterPanel::refresh()
         const bool mixed = tools_->mixedText(field);
         box->setSpecialValueText(mixed ? QStringLiteral(" ") : QString());
         box->setValue(mixed ? box->minimum() : value * (box == shift_ ? units.scale() : 1.));
+    }
+    if (tsume_) {
+        tsumeRow_->setVisible(QSettings().value(QStringLiteral("type/languageFeatures"), 0).toInt() == 1);
+        tsume_->setValue(tools_->mixedText(img::CharPatch::Tsume) ? -1 : std::round(t.tsume * 100));
     }
     static constexpr uint8_t bits[8] = {img::TextContent::FauxBold,    img::TextContent::FauxItalic, img::TextContent::AllCaps,   img::TextContent::SmallCaps,
                                         img::TextContent::Superscript, img::TextContent::Subscript,  img::TextContent::Underline, img::TextContent::Strikethrough};

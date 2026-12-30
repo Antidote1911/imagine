@@ -713,6 +713,14 @@ void MainWindow::chooseDigits(img::CharStyle::Digits digits)
     applyTextOptions();
 }
 
+void MainWindow::chooseLanguageFeatures(int kind)
+{
+    const QString key = QStringLiteral("type/languageFeatures");
+    if (kind) QSettings().setValue(key, kind);
+    else QSettings().remove(key);
+    if (characterPanel_) characterPanel_->refresh();
+}
+
 std::vector<int> MainWindow::textCommandLayers() const
 {
     const Session* s = currentSession();

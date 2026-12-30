@@ -4699,7 +4699,7 @@ void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
     }
     transformDragged_ = false;
     transformGrab_ = {};
-    if (t.typeWarp) { // rien à saisir sur un texte
+    if (t.typeStyle()) { // rien à saisir sur un texte
         drag_ = Drag::None;
         return;
     }
@@ -9249,6 +9249,13 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         emit message(tr("Impossible de terminer votre requête, car le calque de texte utilise un style Faux gras."));
         return true;
     }
+    // Celui d'un PSD abîmé, sans rien à montrer : ouvert en Arc à 0, la validation le perdrait (PhotoCraft #28577)
+    if (typed && typed->text && typed->text->cylindrical() && !(typed->allLocks() & (img::LockAll | img::LockPosition)) &&
+        (isTransforming() ? session_->transformsType() : !session_->maskTransformTarget() && !pathTransformTarget()) &&
+        !(typed->text->drawsCylinder() && typeWarpBox(*typed->text))) {
+        emit message(tr("Déformation impossible : le cylindre de ce texte ne peut pas être modifié. Texte > Déformer le texte peut le remplacer."));
+        return true;
+    }
     if (isTransforming()) {
         auto& t = tools_->transform;
         if (t.typeWarp && mode != TransformMode::Free) return true; // les commandes du menu gardent la déformation d'un texte
@@ -9440,6 +9447,11 @@ bool CanvasWidget::commitTransform(const QString& again)
             return false;
         }
     }
+    if (t.typeWarp) // un cylindre que le texte ne peut pas porter n'est pas enregistré à plat (PhotoCraft #28577)
+        if (const QString why = session_->typeWarpRefusal(t.typeWarpAtRest()); !why.isEmpty()) {
+            emit message(why);
+            return false;
+        }
     // Des points d'une forme dynamique : la même question qu'après un glisser ; Non laisse tout en place (#16902)
     if (session_->transformingPath() && !session_->transformingKnots().empty() && !t.isIdentity() && !liveShapeEditAllowed(tr("Sélection directe"))) {
         cancelTransform();
@@ -9495,7 +9507,7 @@ bool CanvasWidget::commitTransform(const QString& again)
                                        bg);
         clearContentAware();
     } else if (t.typeWarp) {
-        const img::Warp w = std::move(*t.warp);
+        const img::Warp w = t.typeWarpAtRest();
         const QPointF by = t.typeShift();
         t.warp.reset();
         t.typeWarp = false;
@@ -10100,7 +10112,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
 // d'inflexion (style), l'intérieur de la surface ou l'extérieur.
 int CanvasWidget::warpPartAt(QPointF pos) const
 {
-    if (tools_->transform.typeWarp) return TransformRotate;
+    if (tools_->transform.typeStyle()) return TransformRotate;
     const img::Warp& w = *tools_->transform.warp;
     const auto near = [&](img::P2 p) {
         const QPointF h = fromDoc(QPointF(p[0], p[1]));
@@ -10394,7 +10406,7 @@ bool CanvasWidget::openStoredWarp()
 void CanvasWidget::showStoredWarp()
 {
     const TransformState& t = tools_->transform;
-    if (isTransforming()) session_->showTypeWarp(t.typeWarp ? &*t.warp : nullptr);
+    if (isTransforming()) session_->showTypeWarp(t.typeWarp ? std::optional(t.typeWarpAtRest()) : std::nullopt);
     if (isTransforming()) session_->showStoredWarp(t.stored && (t.warp || t.held) ? std::optional(t.stored->overSource) : std::nullopt);
 }
 
@@ -10857,7 +10869,8 @@ void CanvasWidget::paintTransform(QPainter& p)
     paintGrid(p, rect());
     paintTileBounds(p);
     paintGuides(p);
-    if (t.typeWarp) { // ni grille ni poignée sur un texte (PhotoCraft #12499)
+    if (t.typeWarp) { // ni grille ni poignée sur un texte (PhotoCraft #12499), sauf d'un Cylindre (#28577)
+        if (!t.typeStyle()) paintWarpGrid(p, *t.warp);
         p.restore();
         return;
     }

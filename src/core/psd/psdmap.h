@@ -148,7 +148,8 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
 bool writeText(Export& out, const Layer& l, std::vector<Block>& raw);
 void finishText(Export& out); // bloc Txt2 du document
 // limites de la césure d'un document d'avant elles, reprises de ses données PSD ; settled : les textes déjà enregistrés avec elles
-void restoreHyphenation(Document& doc, const std::set<size_t>& settled);
+// (1 : avec le Tsume et le Cylindre, repris de même)
+void restoreHyphenation(Document& doc, const std::map<size_t, int>& settled);
 
 // Remplace le bloc key, ou l'ajoute à la fin
 void putBlock(std::vector<Block>& blocks, std::string_view key, Bytes data);

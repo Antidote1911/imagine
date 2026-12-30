@@ -535,6 +535,7 @@ QStringList details(const Op& op)
         if (f & C::Size) out << ActionsPanel::tr("Corps : %1").arg(points(c.size));
         if (f & C::Leading) out << ActionsPanel::tr("Interligne : %1").arg(c.leading > 0 ? points(c.leading) : ActionsPanel::tr("automatique"));
         if (f & C::Tracking) out << ActionsPanel::tr("Approche : %1").arg(c.tracking);
+        if (f & C::Tsume) out << ActionsPanel::tr("Tsume : %1 %").arg(std::lround(c.tsume * 100));
         if (f & C::Color) out << ActionsPanel::tr("Couleur : %1").arg(QColor::fromRgbF(std::clamp(c.color[0], 0.0f, 1.0f), std::clamp(c.color[1], 0.0f, 1.0f), std::clamp(c.color[2], 0.0f, 1.0f)).name());
         if (g & P::Alignment) {
             using J = img::ParaStyle::Justify;
@@ -554,7 +555,7 @@ QStringList details(const Op& op)
         if (g & P::SpaceAfter) out << ActionsPanel::tr("Espace après : %1").arg(points(p.spaceAfter));
         if (o->list) out << label({.kind = Kind::TextList, .v = {double(*o->list)}});
         img::CharPatch rest = o->chars;
-        rest.fields &= ~(C::Family | C::FontStyle | C::Size | C::Leading | C::Tracking | C::Color);
+        rest.fields &= ~(C::Family | C::FontStyle | C::Size | C::Leading | C::Tracking | C::Tsume | C::Color);
         if (!rest.empty() || o->antialias || (g & ~(P::Alignment | P::IndentLeft | P::IndentRight | P::IndentFirst | P::SpaceBefore | P::SpaceAfter))) out << ActionsPanel::tr("Autres réglages de texte");
         break;
     }
