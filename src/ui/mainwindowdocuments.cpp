@@ -685,8 +685,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         return false;
     };
     canvas->session()->waitHistory = [this, session = canvas->session()](const std::function<bool()>& ended, std::atomic<bool>& stop) {
-        // Un menu ouvert prend la souris : la boîte n'y répondrait pas
-        if (isVisible() && !QApplication::activePopupWidget()) waitWithBox(tr("Lecture de l'historique de « %1 »…").arg(session->title()), ended, stop);
+        if (isVisible()) waitWithBox(tr("Lecture de l'historique de « %1 »…").arg(session->title()), ended, stop);
     };
     connect(canvas->session(), &Session::historyLost, this, [this, session = canvas->session()](const QString& why) {
         auto* told = new QMessageBox(QMessageBox::Warning, tr("Historique perdu"),

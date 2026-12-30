@@ -212,6 +212,14 @@ void MainWindow::waitWithBox(const QString& label, const std::function<bool()>& 
     std::unique_ptr<QProgressDialog> waiting;
     QElapsedTimer clock;
     clock.start();
+    // Un menu ouvert prend la souris : la boîte n'y répondrait pas. L'attente se dit dans la barre d'état
+    bool told = false;
+    const auto quiet = [&] {
+        if (!std::exchange(told, false)) return;
+        QGuiApplication::restoreOverrideCursor();
+        statusBar()->clearMessage();
+    };
+    const auto after = qScopeGuard(quiet);
     while (!ended()) {
         if (stop) continue;
         if (!waiting) {
@@ -220,7 +228,15 @@ void MainWindow::waitWithBox(const QString& label, const std::function<bool()>& 
             waiting->setWindowModality(Qt::WindowModal);
             waiting->setMinimumDuration(INT_MAX); // montrée ici, sa barre n'ayant pas de fin
         }
-        if (!waiting->isVisible() && clock.elapsed() >= 500) waiting->show();
+        if (!waiting->isVisible() && clock.elapsed() >= 500) {
+            if (!QApplication::activePopupWidget()) {
+                quiet();
+                waiting->show();
+            } else if (!std::exchange(told, true)) {
+                QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+                statusBar()->showMessage(label);
+            }
+        }
         QApplication::processEvents(waiting->isVisible() ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
         stop = waiting->wasCanceled();
     }
