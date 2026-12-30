@@ -40,6 +40,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.49.0
 
+- [ ] Calque Développement RAW : fluidité de l'ébauche pendant un déplacement, à voir avec une vraie carte graphique (aspect vu
+      avec OpenGL logiciel, série 456).
+- [ ] Fenêtre réduite à 500 px de haut : les rangées du haut du panneau Calques se chevauchent.
+- [x] Règles jamais dessinées avec OpenGL : corrigé, version 0.49.1.
+- [x] Corrections DNG lues dans le fichier même : LibRaw ne les donne que depuis la 0.22 ; version 0.49.1.
+- [x] Sélections, tracés, tranches, repères et vues essayés sur un écran X11 virtuel, série 456 (`test_490_objetsb.cpp`) : Échap
+      pendant un glisser, Alt sans sélection (#1106), rangée visible dès l'appui, trait égal dans Sélectionner et masquer.
+- [x] Déplacement entier de calques sans rééchantillonnage : dix calques de 5000 × 3000 en 72 à 98 ms au lieu de 1043 à 1274,
+      série 456.
 - [ ] Volet d'une icône sous Wayland : il peut passer sous une image flottante, Wayland ne laissant pas placer une fenêtre.
 - [ ] Fenêtres flottantes sous KDE (X11) : vérifier qu'elles restent quand une autre application est devant.
 - [ ] Déposer un fichier du bureau dans une fenêtre flottante : à essayer.
@@ -252,7 +261,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       citer dans les notes de version.
 - [x] Peinture et boîtes, série 442 (`test_448_peinture.cpp`) : couleur en direct (#8725), prélèvement par tout sélecteur
       (#21906), place des boîtes de réglage (#1822), clic droit sur fx et Nouveau calque de réglage (#1680).
-- [ ] Prélèvement par tout sélecteur (#21906) : la découpe de la fenêtre de prise sous les boîtes est à voir sur un écran.
+- [x] Prélèvement par tout sélecteur (#21906) : la fenêtre de prise laisse la boîte cliquable, vue sur un écran X11 ; avec un vrai
+      compositeur, sa transparence n'a pas été vue. Série 456.
 - [x] Boîtes de réglage plus hautes que l'écran : elles défilent (#1822), série 444.
 - [x] Développement RAW en calque de réglage (#1755), série 449. RVB et niveaux de gris ; tous les réglages agissent, alors que
       PhotoCraft en ignore neuf. Un document qui a ce calque passe en version 13 du format.
