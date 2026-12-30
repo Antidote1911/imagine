@@ -59779,7 +59779,7 @@ static void testColorModes()
             std::string error;
             Document back;
             CHECK(readPsd(writePsd(saved, error), back, error) && back.layerCount() == 1 && back.layer(0).locks == 0 && !back.layer(0).background);
-            CHECK(back.layerCount() == 1 && back.layer(0).pixels.pixel(0, 0).a == 0 && back.layer(0).pixels.pixel(1, 1).a == 255);
+            CHECK(back.layerCount() == 1 && back.layer(0).pixelAt(0, 0).a == 0 && back.layer(0).pixelAt(1, 1).a == 255);
             CHECK(profile ? convertToProfile(each, IccProfile::builtin("srgb"), {}) : convertMode(each, ColorMode::Rgb, false, "Fond"));
             CHECK(each.layer(0).locks == 0 && each.layer(0).pixels.pixel(0, 0).a == 0);
         }
