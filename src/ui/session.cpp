@@ -12816,7 +12816,6 @@ void Session::setLayerText(int i, const img::TextContent& t)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).text) return;
     img::Layer& l = doc_.layer(i);
-    const img::Rect before = img::contentBounds(l);
     // Le nom suit le texte tant que l'utilisateur ne l'a pas changé, comme dans Photoshop
     // (le nom provisoire d'un texte neuf reste, même quand on tape « Calque 1 »)
     const bool follow = l.uid != provisionalText_ && nameFollowsText(l);
@@ -12824,10 +12823,12 @@ void Session::setLayerText(int i, const img::TextContent& t)
     const std::string old = l.text->text;
     l.text = std::make_shared<const img::TextContent>(docText(t, l.text.get()));
     if (follow && t.text != old) l.name = t.layerName();
+    const img::Layer was = l;
     renderTextLayer(l);
-    const img::Rect after = img::contentBounds(l);
+    const bool still = was.x == l.x && was.y == l.y;
+    const img::Rect changed = still ? l.pixels.keepEqualTiles(was.pixels).translated(l.x, l.y) : img::contentBounds(was).united(img::contentBounds(l));
     emit layersChanged();
-    emit pixelsChanged(toQRect(before).united(toQRect(after)).intersected(docRect()));
+    emit pixelsChanged(toQRect(changed).intersected(docRect()));
 }
 
 void Session::nameText(int i, const QString& provisional)

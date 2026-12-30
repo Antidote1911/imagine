@@ -190,6 +190,53 @@ private slots:
         }
     }
 
+    // Les lettres d'une ligne en gros corps se remplissent à part, plusieurs à la fois : le même dessin que ligne par ligne, à
+    // quelques bords près d'un texte tourné (4 sur 255)
+    void bigTextSamePixels467()
+    {
+        const QStringList families = QFontDatabase::families();
+        QStringList drawn{QApplication::font().family()};
+        for (const QString& f : families)
+            if (QFontDatabase::isSmoothlyScalable(f) && drawn.size() < 24 && !drawn.contains(f) && (qHash(f) & 7) < 3) drawn << f;
+        int checked = 0;
+        for (const QString& family : drawn)
+            for (int kind = 0; kind < 6; ++kind) {
+                img::TextContent t;
+                t.text = QStringLiteral("Affluer, WAVE à fjord\nVoÿez l'œuf 1234 (Tôt)\nÅÇ jgy ffi ﷽ عربي").toStdString();
+                t.family = family.toStdString();
+                t.size = kind == 1 ? 64 : 90 + 7 * kind;
+                t.antialias = img::TextContent::AntiAlias::Smooth;
+                t.m = {1, 0, 0, 1, 60.3, 160.6};
+                if (kind == 2) t.styles = img::CharStyle::FauxItalic;
+                if (kind == 3) t.m = {0.94, 0.34, -0.34, 0.94, 420, 160};
+                if (kind == 4) t.tracking = -160, t.color = {0.8f, 0.1f, 0.3f}; // des lettres qui se recouvrent
+                if (kind == 5) t.box = true, t.boxW = 700, t.boxH = 600, t.leading = 60, t.hscale = 130;
+                img::Layer l;
+                l.text = std::make_shared<const img::TextContent>(t);
+                QVERIFY(renderTextLayer(l));
+                const img::Rect r = img::contentBounds(l);
+                if (r.empty()) continue;
+                QImage im(r.w + 40, r.h + 40, QImage::Format_RGBA8888_Premultiplied);
+                im.setDotsPerMeterX(2835);
+                im.setDotsPerMeterY(2835);
+                im.fill(Qt::transparent);
+                {
+                    const auto info = layoutText(t);
+                    QPainter p(&im);
+                    p.setTransform(QTransform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]) * QTransform::fromTranslate(20 - r.x, 20 - r.y));
+                    paintText(p, t, *info);
+                }
+                const std::vector<uint8_t> px = read(l, {r.x - 20, r.y - 20, im.width(), im.height()});
+                int most = 0, off = 0;
+                for (int y = 20; y < 20 + r.h; ++y) // le calque s'arrête à l'encre qu'il attend, la référence non
+                    for (int x = 20 * 4; x < (20 + r.w) * 4; ++x)
+                        if (const int d = std::abs(im.constScanLine(y)[x] - px[(size_t(y) * im.width()) * 4 + x])) most = std::max(most, d), ++off;
+                QVERIFY2(most <= 6 && off < 200, qPrintable(QStringLiteral("%1, essai %2 : %3 valeurs, écart %4").arg(family).arg(kind).arg(off).arg(most)));
+                ++checked;
+            }
+        QVERIFY(checked > 6);
+    }
+
     // La langue du panneau Caractère choisit les formes de la police : la cédille du ş devient une virgule en roumain, les places
     // restent ; le français dessine comme avant
     void languageForms467()
@@ -231,6 +278,41 @@ private slots:
             }
         }
         if (!seen) QSKIP("aucune police avec des formes roumaines");
+    }
+
+    // Une frappe dans un long texte ne redessine que ce qui change
+    void typingRedrawsItsPlace467()
+    {
+        MainWindow w;
+        CanvasWidget* c = opened(w, 2000, 1500);
+        QVERIFY(c);
+        Session* s = c->session();
+        img::TextContent t;
+        t.text = "Un\nDeux\nTrois";
+        t.size = 200;
+        t.m = {1, 0, 0, 1, 100, 300};
+        const int at = s->newTextLayer(t);
+        s->commit(QStringLiteral("Texte"));
+        const img::TileBuffer before = s->doc().layer(at).pixels;
+        QRect changed;
+        connect(s, &Session::pixelsChanged, this, [&](QRect r) { changed |= r; });
+        t.text += "s";
+        s->setLayerText(at, t);
+        QVERIFY(!changed.isEmpty() && changed.top() > 400 && changed.left() > 300);
+        // Ce qui n'est pas annoncé n'a pas changé
+        const img::Layer& l = s->doc().layer(at);
+        img::Layer drawn;
+        drawn.text = l.text;
+        QVERIFY(renderTextLayer(drawn));
+        QCOMPARE(read(l, {0, 0, 2000, 1500}), read(drawn, {0, 0, 2000, 1500}));
+        img::Layer was;
+        was.pixels = before;
+        std::vector<uint8_t> a = read(was, {0, 0, 2000, 1500});
+        const std::vector<uint8_t> b = read(l, {0, 0, 2000, 1500});
+        for (int y = changed.top(); y <= changed.bottom(); ++y)
+            for (int x = changed.left(); x <= changed.right(); ++x) std::copy_n(&b[(size_t(y) * 2000 + x) * 4], 4, &a[(size_t(y) * 2000 + x) * 4]);
+        QCOMPARE(a, b);
+        s->setUnsaved(false);
     }
 };
 
