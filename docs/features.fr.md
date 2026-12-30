@@ -2797,6 +2797,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - La frappe est plus rapide dans un long texte de plusieurs paragraphes avec **Tsume**, et les actions gardent ce
   réglage.
 - Les **PNG** RVB 16 bits à couleur transparente s'ouvrent correctement.
+- Une **boîte de dialogue** plus grande que l'écran s'y réduit : son contenu défile et ses boutons restent visibles.
+- Sous X11, les **fenêtres flottantes** restent devant la fenêtre principale et gardent leur ordre au retour du plein
+  écran.
+- Le **volet d'une icône** de panneau s'ouvre au-dessus des images flottantes (sauf sous Wayland).
+- Un panneau seul dans une **fenêtre flottante** garde son onglet et son menu.
+- **Réinitialiser l'espace de travail** rend aussi les barres d'options et d'outils masquées.
+- Les **barres des tâches** des formes, des masques et des dégradés se cachent pendant un geste sur l'image.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
