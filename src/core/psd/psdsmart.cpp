@@ -1212,7 +1212,7 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
     putBlock(raw, external ? "SoLE" : "SoLd", soldBytes(d));
 
     if (sm.filters.empty()) return true;
-    // Les pixels placés, sans les filtres, et le masque filtrant
+    // Les pixels placés, sans les filtres, et le masque filtrant ; un objet sans pixel garde le sien
     Layer bare = l;
     auto without = std::make_shared<SmartObject>(sm);
     without->filters.clear();
@@ -1220,7 +1220,7 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
     renderSmartObject(bare);
     const int depth = sampleDepth(color.format.sample);
     const Rect content = contentBounds(bare);
-    if (content.empty()) return true;
+    if (content.empty() && !sm.filterMask) return true;
     EffectItem e;
     e.id = placed;
     e.depth = static_cast<uint32_t>(depth);

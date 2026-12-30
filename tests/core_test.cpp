@@ -46155,6 +46155,40 @@ static void testDevelopLayerFile()
     CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
 }
 
+// Un objet dynamique dont le contenu n'a plus un pixel garde dans un PSD le masque peint de ses filtres
+static void testPsdFilterMaskOfEmptyObject()
+{
+    using namespace img;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+        Document d(80, 60);
+        d.addLayer("Objet");
+        d.activeLayer()->pixels.fillRect({10, 10, 40, 30}, {200, 90, 30, 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        CHECK(convertToSmartObject(d));
+        SmartFilter blur;
+        blur.name = "Flou gaussien", blur.command = "filter.blur.gaussianBlur", blur.values = {"b:1", "s:3.5"};
+        CHECK(editSmartFilters(*d.activeLayer(), d.bounds(), [&](SmartObject& sm) {
+            sm.filters = {blur};
+            sm.filterMask.emplace(255).pixels.fillRect({20, 12, 30, 20}, {40, 40, 40, 255});
+        }));
+        Document empty = *d.activeLayer()->smart->contents;
+        empty.layer(0).pixels = {};
+        CHECK(replaceSmartContents(d, d.activeLayer()->smart->contentsId, std::make_shared<const Document>(std::move(empty))) == 1);
+        CHECK(contentBounds(*d.activeLayer()).empty() && d.activeLayer()->smart->filterMask);
+        std::string error;
+        const std::vector<uint8_t> file = strictPsd(d, error);
+        Document back;
+        CHECK(!file.empty() && readPsd(file, back, error) && back.layerCount() == 1);
+        const Layer& l = back.layer(0);
+        CHECK(l.smart && l.smart->filters.size() == 1 && l.smart->filterMask);
+        if (!l.smart || !l.smart->filterMask) continue;
+        const LayerMask &got = *l.smart->filterMask, &wanted = *d.activeLayer()->smart->filterMask;
+        for (const auto& [x, y] : {std::pair(5, 5), {20, 12}, {35, 20}, {49, 31}, {50, 32}, {70, 50}})
+            CHECK(got.pixels.pixel(x - got.x, y - got.y).r == wanted.pixels.pixel(x - wanted.x, y - wanted.y).r);
+        CHECK(contentBounds(l).empty());
+    }
+}
+
 static void testStoredHistory()
 {
     using namespace img;
@@ -60942,6 +60976,7 @@ static void testEllipseEdge()
     X(testDevelopLayer) \
     X(testDevelopLayerTiles) \
     X(testDevelopLayerFile) \
+    X(testPsdFilterMaskOfEmptyObject) \
     X(testFilterLayers) \
     X(testSpecialLayerFill) \
     X(testShapeStroke) \
