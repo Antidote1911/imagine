@@ -123,6 +123,7 @@ private slots:
         for (const float smoothing : {0.f, 0.1f}) {
             b.smoothing.enabled = smoothing > 0;
             b.smoothing.amount = smoothing;
+            b.smoothing.catchUpOnEnd = true; // sans lui, un geste plus bref que le retard du pinceau ne trace rien
             QTest::mousePress(canvas, Qt::LeftButton, {}, at(100, 100));
             QVERIFY(alpha(112, 100) == 255 && alpha(100, 86) == 0);
             for (int y = 105; y <= 200; y += 5) QTest::mouseMove(canvas, at(100, y));
