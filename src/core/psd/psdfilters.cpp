@@ -1940,8 +1940,117 @@ static std::optional<std::vector<std::string>> shearFields(const Descriptor& d)
     return std::vector<std::string>{"-", text, edges == "WrpA" ? "b:1" : "b:0", edges == "RptE" ? "b:1" : "b:0"};
 }
 
+// ---------- Réduction du bruit (évènement « denoise », PhotoCraft #31790) ----------
+//
+// channelDenoise = [ channelDenoiseParams { Chnl, Amnt long, EdgF long } … ], ClNs #Prc, Shrp #Prc, removeJPEGArtifact bool,
+// preset texte. Seuls les réglages de l'image entière se rejouent : tout le reste garde l'étape telle quelle.
+
+constexpr const char* kDenoise = "filter.noise.reduceNoise";
+
+// Chaque réglage, sous l'un de ses deux noms et une seule fois ; rien s'il s'en trouve un autre
+template <size_t N> static std::optional<std::array<const Value*, N>> onlyKeys(const Descriptor& d, const std::array<std::array<const char*, 2>, N>& names)
+{
+    std::array<const Value*, N> out{};
+    for (const auto& [key, v] : d.items) {
+        const auto at = std::ranges::find_if(names, [&](const auto& n) { return key == n[0] || key == n[1]; });
+        if (at == names.end() || std::exchange(out[static_cast<size_t>(at - names.begin())], &v)) return std::nullopt;
+    }
+    return out;
+}
+
+// 0 : l'image entière ; 1 à 3 : rouge, vert, bleu
+static std::optional<size_t> denoiseChannel(const Value& v)
+{
+    static constexpr std::array<std::array<const char*, 2>, 4> names = {{{"Cmps", "composite"}, {"Rd  ", "red"}, {"Grn ", "grain"}, {"Bl  ", "blue"}}};
+    if (v.type != Value::Type::Reference) return std::nullopt;
+    try {
+        Reader r(v.raw);
+        if (r.u32() != 1 || r.tag() != "Enmr") return std::nullopt;
+        readUnicode(r);
+        // Un nom de quatre lettres n'est pas le code des mêmes lettres : seul « blue » est un nom
+        const auto name = [&]() -> std::string {
+            const uint32_t n = r.u32();
+            const View v = r.bytes(n ? n : 4);
+            std::string id(v.begin(), v.end());
+            return id.size() != 4 || (n == 0) == (id != "blue") ? id : std::string();
+        };
+        for (int i = 0; i < 2; ++i)
+            if (const std::string id = name(); id != "Chnl" && id != "channel") return std::nullopt;
+        const std::string id = name();
+        const auto at = std::ranges::find_if(names, [&](const auto& n) { return id == n[0] || id == n[1]; });
+        return at == names.end() ? std::nullopt : std::optional(static_cast<size_t>(at - names.begin()));
+    } catch (const PsdError&) {
+        return std::nullopt;
+    }
+}
+
+static std::optional<std::vector<std::string>> denoiseFields(const Descriptor& d)
+{
+    using T = Value::Type;
+    const auto all = onlyKeys<5>(d, {{{"channelDenoise", "channelDenoise"}, {"ClNs", "colorNoise"}, {"Shrp", "sharpen"}, {"removeJPEGArtifact", "removeJPEGArtifact"}, {"preset", "preset"}}});
+    if (!all) return std::nullopt;
+    const auto [channels, color, sharpen, jpeg, preset] = *all;
+    const auto percent = [](const Value* v) { return v->type == T::Unit && v->text == "#Prc" && std::isfinite(v->number) && v->number <= 100; };
+    if (!color || !percent(color) || (sharpen && (!percent(sharpen) || sharpen->number < 0))) return std::nullopt;
+    if ((jpeg && jpeg->type != T::Boolean) || (preset && preset->type != T::Text) || (channels && channels->type != T::List)) return std::nullopt;
+    double strength = 6, details = 60;
+    std::array<bool, 4> seen{};
+    if (channels)
+        for (const Value& v : *d.list("channelDenoise")) {
+            const Descriptor* e = v.desc();
+            if (!e || e->classId != "channelDenoiseParams") return std::nullopt;
+            const auto entry = onlyKeys<3>(*e, {{{"Chnl", "channel"}, {"Amnt", "amount"}, {"EdgF", "edgeFidelity"}}});
+            if (!entry) return std::nullopt;
+            const auto [source, amount, edge] = *entry;
+            const auto at = source ? denoiseChannel(*source) : std::nullopt;
+            if (!at || !amount || amount->type != T::Integer || (edge && (edge->type != T::Integer || edge->number < 0))) return std::nullopt;
+            if (std::exchange(seen[*at], true) || (*at && amount->number > 0)) return std::nullopt;
+            if (!*at) strength = std::clamp(amount->number, 0., 10.), details = edge ? std::min(edge->number, 100.) : 60;
+        }
+    std::vector<std::string> out{"-", "b:1", "b:0"}; // Aperçu, De base
+    for (const double v : {strength, details, std::max(color->number, 0.), sharpen ? sharpen->number : 25}) {
+        out.push_back("s:" + numberText(v));
+        out.push_back("r:" + std::to_string(std::lround(v)));
+    }
+    out.push_back(jpeg && jpeg->number != 0 ? "b:1" : "b:0");
+    return out;
+}
+
+// Rien quand l'évènement ne peut pas le dire : le mode Avancé, ou une intensité et des détails à décimales
+static std::optional<Descriptor> denoiseDesc(const SmartFilter& f)
+{
+    std::array<double, 4> v{6, 60, 45, 25};
+    bool jpeg = false;
+    if (!f.values.empty()) { // sans réglage, le filtre s'applique avec ceux d'origine
+        Cursor c(f.values);
+        c.skip(); // Aperçu
+        const auto basic = c.number('b'), advanced = c.number('b');
+        if (!basic || !advanced || *advanced != 0) return std::nullopt;
+        for (size_t i = 0; i < 4; ++i) {
+            const auto n = c.number('s');
+            c.skip();
+            if (!n || *n < 0 || *n > (i ? 100 : 10) || (i < 2 && *n != std::floor(*n))) return std::nullopt;
+            v[i] = *n;
+        }
+        const auto on = c.number('b');
+        if (!on) return std::nullopt;
+        jpeg = *on != 0;
+    }
+    Descriptor entry("channelDenoiseParams"), d("null");
+    entry.with("Chnl", channelRef(0, Adjustment::ToneSpace::Rgb)).with("Amnt", Value::integer(static_cast<int32_t>(v[0]))).with("EdgF", Value::integer(static_cast<int32_t>(v[1])));
+    d.with("channelDenoise", Value::listOf({Value::obj(std::move(entry))})).with("ClNs", Value::unit("#Prc", v[2])).with("Shrp", Value::unit("#Prc", v[3]));
+    d.with("removeJPEGArtifact", Value::boolean(jpeg));
+    return d;
+}
+
 std::optional<FilterCommand> filterCommand(std::string_view classId, const Descriptor& d)
 {
+    if (classId == "denoise") {
+        auto values = denoiseFields(d);
+        return values ? std::optional(FilterCommand{kDenoise, std::move(*values), true}) : std::nullopt;
+    }
+    // Deux centres : lequel suivre ? L'étape reste telle quelle (PhotoCraft #30156)
+    if (classId == "RdlB" && std::ranges::count_if(d.items, [](const auto& item) { return item.first == "Cntr"; }) > 1) return std::nullopt;
     if (classId == "Shr ") {
         if (d.items.empty()) return FilterCommand{"filter.distort.shear", {}, true};
         auto values = shearFields(d);
@@ -2026,6 +2135,10 @@ std::optional<FilterEvent> filterEvent(const std::string& command, const std::ve
         if (name.ends_with("...")) name.resize(name.size() - 3);
         return name;
     };
+    if (command == kDenoise) {
+        auto d = denoiseDesc(f);
+        return d ? std::optional(FilterEvent{"denoise", "Reduce Noise", std::move(*d)}) : std::nullopt;
+    }
     if (command == kCustom.command) {
         auto d = customDesc(f);
         if (!d) return std::nullopt;
@@ -2046,6 +2159,9 @@ std::optional<FilterEvent> filterEvent(const std::string& command, const std::ve
         if (!d) return std::nullopt;
         // 359,6° serait écrit 360, que l'Estampage dessine comme 180 : l'étape n'est pas exportée (PhotoCraft #29756)
         if (k.classId == std::string_view("Embs") && std::abs(d->number("Angl").value_or(0)) == 360 && values.size() > 1 && values[1] != "s:360" && values[1] != "s:-360") return std::nullopt;
+        // La quantité du Flou radial y est un entier : arrondie, l'étape rejouerait un autre flou (PhotoCraft #30156)
+        if (k.classId == std::string_view("RdlB"))
+            if (Cursor c(values); c.skip(), std::fmod(c.number('s').value_or(0), 1) != 0) return std::nullopt;
         d->classId = "null";
         return FilterEvent{k.classId, named(k.name), std::move(*d)};
     }

@@ -5,6 +5,7 @@
 
 #include "core/color.h"
 #include "core/colormanage.h"
+#include "core/memory.h"
 #include "core/nativepixels.h"
 #include "core/parallel.h"
 #include "core/zip.h"
@@ -20,8 +21,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <exception>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <utility>
 
 namespace orafile {
 
@@ -320,20 +327,42 @@ void flatten(std::vector<Node>& nodes, int depth, std::vector<Node*>& out)
     }
 }
 
-// Une image PNG du calque : RVBA droit 0..1, en 8 ou 16 bits
-QByteArray pngOf(int w, int h, const std::vector<float>& px, bool sixteen)
+// Une rangée de RVBA droit 0..1 dans l'image, en 8 ou 16 bits
+void putRow(const float* s, int w, uchar* line, bool sixteen)
+{
+    if (sixteen) {
+        auto* o = reinterpret_cast<quint16*>(line);
+        for (int i = 0; i < w * 4; ++i) o[i] = static_cast<quint16>(std::clamp(s[i], 0.f, 1.f) * 65535.f + 0.5f);
+    } else {
+        for (int i = 0; i < w * 4; ++i) line[i] = static_cast<uchar>(std::clamp(s[i], 0.f, 1.f) * 255.f + 0.5f);
+    }
+}
+
+QImage emptyImage(int w, int h, bool sixteen)
 {
     QImage image(w, h, sixteen ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
-    for (int y = 0; y < h; ++y) {
-        const float* s = px.data() + static_cast<size_t>(y) * static_cast<size_t>(w) * 4;
-        if (sixteen) {
-            auto* o = reinterpret_cast<quint16*>(image.scanLine(y));
-            for (int i = 0; i < w * 4; ++i) o[i] = static_cast<quint16>(std::clamp(s[i], 0.f, 1.f) * 65535.f + 0.5f);
-        } else {
-            uchar* o = image.scanLine(y);
-            for (int i = 0; i < w * 4; ++i) o[i] = static_cast<uchar>(std::clamp(s[i], 0.f, 1.f) * 255.f + 0.5f);
+    if (image.isNull()) throw std::bad_alloc();
+    return image;
+}
+
+// fn(zone) pour les bandes de r, à la fois sur plusieurs fils : au plus 256 rangées, un million de pixels
+template <class F> void byBands(const img::Rect& r, F fn)
+{
+    const int rows = std::clamp((1 << 20) / std::max(r.w, 1), 1, img::kTile);
+    std::atomic<bool> full{false};
+    img::parallelFor(static_cast<size_t>((r.h + rows - 1) / rows), [&](size_t k) {
+        const int y = static_cast<int>(k) * rows;
+        try {
+            if (!full) fn(img::Rect{r.x, r.y + y, r.w, std::min(rows, r.h - y)});
+        } catch (const std::bad_alloc&) {
+            full = true;
         }
-    }
+    });
+    if (full) throw std::bad_alloc();
+}
+
+QByteArray pngOf(const QImage& image)
+{
     QByteArray out;
     QBuffer buffer(&out);
     buffer.open(QIODevice::WriteOnly);
@@ -350,8 +379,119 @@ struct Writer {
     Warnings warnings;
     bool sixteen = false, linear = false;
     bool dry = false; // les avertissements seulement
-    int next = 0;
     QString error;
+
+    // Un calque à écrire : son image, réduite aux pixels non transparents
+    struct Picture {
+        int layer;
+        int maskUse;
+        img::Rect box;
+        std::string src;
+    };
+    std::vector<Picture> pictures;
+
+    // Ses pixels dans r, masques et opacité du fond compris ; fn(rangée, y) pour chacune, les transparents mis à zéro
+    template <class F> void rowsOf(const Picture& p, const img::Rect& r, F fn) const
+    {
+        std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+        doc.layerNative(p.layer, r, px.data(), p.maskUse);
+        const float fill = doc.layer(p.layer).fillOpacity / 255.f;
+        for (int y = 0; y < r.h; ++y) {
+            float* row = px.data() + static_cast<size_t>(y) * static_cast<size_t>(r.w) * 4;
+            for (float* q = row; q != row + static_cast<size_t>(r.w) * 4; q += 4) {
+                q[3] *= fill;
+                if (!(q[3] > 0)) std::fill(q, q + 4, 0.f);
+            }
+            fn(row, r.y + y);
+        }
+    }
+
+    // Le cadre réduit aux pixels non transparents de r ; un pixel du coin du document s'il n'y en a pas
+    img::Rect tight(const Picture& p, const img::Rect& r) const
+    {
+        std::mutex lock;
+        int x0 = r.right(), y0 = r.bottom(), x1 = r.x, y1 = r.y;
+        byBands(r, [&](const img::Rect& band) {
+            int a = band.right(), b = band.bottom(), c = band.x, d = band.y;
+            rowsOf(p, band, [&](const float* row, int y) {
+                int from = 0, to = band.w;
+                while (from < to && !(row[from * 4 + 3] > 0)) ++from;
+                if (from == to) return;
+                while (!(row[(to - 1) * 4 + 3] > 0)) --to;
+                a = std::min(a, band.x + from), b = std::min(b, y), c = std::max(c, band.x + to), d = std::max(d, y + 1);
+            });
+            if (a >= c) return; // une bande vide
+            const std::lock_guard hold(lock);
+            x0 = std::min(x0, a), y0 = std::min(y0, b), x1 = std::max(x1, c), y1 = std::max(y1, d);
+        });
+        return x0 < x1 ? img::Rect{x0, y0, x1 - x0, y1 - y0} : img::Rect{0, 0, 1, 1};
+    }
+
+    QImage imageOf(const Picture& p) const
+    {
+        QImage image = emptyImage(p.box.w, p.box.h, sixteen);
+        uchar* const bits = image.bits();
+        byBands(p.box, [&](const img::Rect& band) {
+            std::vector<float> light;
+            rowsOf(p, band, [&](const float* row, int y) {
+                if (linear) {
+                    light.assign(row, row + static_cast<size_t>(band.w) * 4);
+                    for (size_t i = 0; i < light.size(); i += 4)
+                        if (light[i + 3] > 0)
+                            for (size_t c = 0; c < 3; ++c) light[i + c] = img::linearToSrgb(light[i + c]);
+                    row = light.data();
+                }
+                putRow(row, band.w, bits + image.bytesPerLine() * (y - p.box.y), sixteen);
+            });
+        });
+        return image;
+    }
+
+    // Les PNG des calques puis merged, celui de l'image fusionnée : plusieurs à la fois, tant que la mémoire libre suffit, et
+    // rangés dans l'archive dans l'ordre des calques. Rend le PNG de merged
+    QByteArray writePictures(QImage merged)
+    {
+        const size_t n = pictures.size() + 1; // le travail 0 : l'image fusionnée, la plus longue
+        double most = 1;
+        for (const Picture& p : pictures) most = std::max(most, static_cast<double>(p.box.w) * p.box.h * (sixteen ? 8 : 4) * 2);
+        const uint64_t free = img::measureMemory().available;
+        const auto room = static_cast<size_t>(std::clamp(static_cast<double>(free ? free : uint64_t{1} << 30) / 4 / most, 1., 1024.));
+        const int threads = static_cast<int>(std::min({n, img::threadCount(), room}));
+        const std::atomic<bool>* const cancel = img::detail::cancelFlag;
+        std::atomic<bool> stop{false};
+        std::atomic<size_t> next{0}, done{0};
+        std::mutex lock;
+        std::vector<QByteArray> ready(pictures.size());
+        size_t written = 0;
+        QByteArray last;
+        std::exception_ptr failed;
+        img::onThreads(threads, [&](int t) {
+            const img::CancelScope none(nullptr); // rien ne sort d'un fil par une exception
+            std::optional<img::SerialScope> alone;
+            if (threads > 1) alone.emplace();
+            try {
+                for (size_t k = next++; k < n && !stop && !(cancel && *cancel); k = next++) {
+                    if (k == 0) {
+                        last = pngOf(std::exchange(merged, {}));
+                    } else {
+                        QByteArray png = pngOf(imageOf(pictures[k - 1]));
+                        const std::lock_guard hold(lock);
+                        ready[k - 1] = std::move(png);
+                        for (; written < ready.size() && !ready[written].isNull(); ++written) zip.add(pictures[written].src, bytesOf(std::exchange(ready[written], {})), true);
+                    }
+                    ++done;
+                    if (t == 0) img::progress(0.1 + 0.85 * static_cast<double>(done) / static_cast<double>(n));
+                }
+            } catch (...) {
+                stop = true;
+                const std::lock_guard hold(lock);
+                failed = std::current_exception();
+            }
+        });
+        if (failed) std::rethrow_exception(failed);
+        img::cancellationPoint();
+        return last;
+    }
 
     void documentNotes()
     {
@@ -437,42 +577,20 @@ struct Writer {
             // Les pixels du calque, masques compris, sur leur cadre (le document pour un calque sans pixels)
             img::Rect r = l.hasPixels() ? l.pixels.bounds() : doc.bounds();
             if (!l.hasPixels() || l.pixels.fillValue().a != 0) r = r.united(doc.bounds());
-            if (static_cast<double>(r.w) * r.h * 16 > 1.5 * static_cast<double>(kMaxEntry)) {
-                error = tr("un calque de %1 × %2 est trop grand pour OpenRaster").arg(r.w).arg(r.h);
+            Picture p{i, l.mask && l.mask->shown() ? 3 : 2, {0, 0, 1, 1}, "data/layer" + std::to_string(pictures.size()) + ".png"};
+            const auto tooLarge = [&](const img::Rect& b, double limit) { return static_cast<double>(b.w) * b.h * 8 > limit; };
+            if (tooLarge(r, 16. * static_cast<double>(kMaxEntry))) p.box = r; // des pixels très loin les uns des autres : inutile de tout parcourir
+            else if (!r.empty()) p.box = tight(p, r);
+            // Relu à 8 octets par pixel : ce que le lecteur accepte pour une image (PhotoCraft admit_streamed_layer)
+            if (tooLarge(p.box, static_cast<double>(kMaxEntry))) {
+                error = tr("un calque de %1 × %2 est trop grand pour OpenRaster").arg(p.box.w).arg(p.box.h);
                 return false;
             }
-            std::vector<float> px(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)) * 4);
-            if (!r.empty()) doc.layerNative(i, r, px.data(), l.mask && l.mask->shown() ? 3 : 2);
-            // Le cadre réduit aux pixels non transparents, les transparents mis à zéro
-            int x0 = r.w, y0 = r.h, x1 = 0, y1 = 0;
-            const float fill = l.fillOpacity / 255.f;
-            for (int y = 0; y < r.h; ++y)
-                for (int xx = 0; xx < r.w; ++xx) {
-                    float* p = &px[(static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(xx)) * 4];
-                    p[3] *= fill;
-                    if (!(p[3] > 0)) {
-                        std::fill(p, p + 4, 0.f);
-                        continue;
-                    }
-                    if (linear)
-                        for (int c = 0; c < 3; ++c) p[c] = img::linearToSrgb(p[c]);
-                    x0 = std::min(x0, xx), y0 = std::min(y0, y), x1 = std::max(x1, xx + 1), y1 = std::max(y1, y + 1);
-                }
-            img::Rect box{0, 0, 1, 1};
-            std::vector<float> out(4, 0.f);
-            if (x0 < x1) {
-                box = {r.x + x0, r.y + y0, x1 - x0, y1 - y0};
-                out.resize(static_cast<size_t>(box.w) * static_cast<size_t>(box.h) * 4);
-                for (int y = 0; y < box.h; ++y)
-                    std::copy_n(&px[(static_cast<size_t>(y + y0) * static_cast<size_t>(r.w) + static_cast<size_t>(x0)) * 4], static_cast<size_t>(box.w) * 4,
-                                &out[static_cast<size_t>(y) * static_cast<size_t>(box.w) * 4]);
-            }
-            const QString src = QStringLiteral("data/layer%1.png").arg(next++);
-            zip.add(src.toStdString(), bytesOf(pngOf(box.w, box.h, out, sixteen)), true);
-            x.writeAttribute(QStringLiteral("x"), QString::number(box.x));
-            x.writeAttribute(QStringLiteral("y"), QString::number(box.y));
-            x.writeAttribute(QStringLiteral("src"), src);
-            img::progress(0.8 * next / std::max(1, doc.layerCount()));
+            x.writeAttribute(QStringLiteral("x"), QString::number(p.box.x));
+            x.writeAttribute(QStringLiteral("y"), QString::number(p.box.y));
+            x.writeAttribute(QStringLiteral("src"), QString::fromStdString(p.src));
+            pictures.push_back(std::move(p));
+            img::progress(0.1 * static_cast<double>(pictures.size()) / std::max(1, doc.layerCount()));
             x.writeEndElement();
         }
         return true;
@@ -607,27 +725,34 @@ QByteArray encode(const img::Document& doc, QString& error, QStringList* warning
     x.writeEndElement();
     x.writeEndElement();
     x.writeEndDocument();
-    w.zip.add("stack.xml", bytesOf(xml));
 
     // L'image fusionnée, et sa vignette de 256 pixels au plus
     const img::Rect all = doc.bounds();
-    std::vector<float> merged(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
-    doc.compositeNative(all, merged.data());
-    if (w.linear)
-        for (size_t i = 0; i < merged.size(); i += 4)
-            for (int c = 0; c < 3; ++c) merged[i + static_cast<size_t>(c)] = img::linearToSrgb(merged[i + static_cast<size_t>(c)]);
-    w.zip.add("mergedimage.png", bytesOf(pngOf(all.w, all.h, merged, w.sixteen)), true);
-    QImage full(all.w, all.h, QImage::Format_RGBA8888);
-    for (int y = 0; y < all.h; ++y) {
-        uchar* o = full.scanLine(y);
-        const float* s = merged.data() + static_cast<size_t>(y) * static_cast<size_t>(all.w) * 4;
-        for (int i = 0; i < all.w * 4; ++i) o[i] = static_cast<uchar>(std::clamp(s[i], 0.f, 1.f) * 255.f + 0.5f);
-    }
+    QImage merged = emptyImage(all.w, all.h, w.sixteen), full = w.sixteen ? emptyImage(all.w, all.h, false) : QImage();
+    uchar* const bits = merged.bits();
+    uchar* const eight = w.sixteen ? full.bits() : nullptr;
+    byBands(all, [&](const img::Rect& band) {
+        std::vector<float> px(static_cast<size_t>(band.w) * static_cast<size_t>(band.h) * 4);
+        doc.compositeNative(band, px.data());
+        if (w.linear)
+            for (size_t i = 0; i < px.size(); i += 4)
+                for (size_t c = 0; c < 3; ++c) px[i + c] = img::linearToSrgb(px[i + c]);
+        for (int y = 0; y < band.h; ++y) {
+            const float* s = px.data() + static_cast<size_t>(y) * static_cast<size_t>(band.w) * 4;
+            putRow(s, band.w, bits + merged.bytesPerLine() * (band.y + y), w.sixteen);
+            if (eight) putRow(s, band.w, eight + full.bytesPerLine() * (band.y + y), false);
+        }
+    });
+    if (!w.sixteen) full = merged;
     const QImage thumb = all.w > kThumbnailSide || all.h > kThumbnailSide ? full.scaled(kThumbnailSide, kThumbnailSide, Qt::KeepAspectRatio, Qt::SmoothTransformation) : full;
     QByteArray thumbPng;
     QBuffer tb(&thumbPng);
     tb.open(QIODevice::WriteOnly);
     thumb.save(&tb, "PNG");
+    full = {};
+    const QByteArray mergedPng = w.writePictures(std::exchange(merged, {}));
+    w.zip.add("stack.xml", bytesOf(xml));
+    w.zip.add("mergedimage.png", bytesOf(mergedPng), true);
     w.zip.add("Thumbnails/thumbnail.png", bytesOf(thumbPng), true);
     const std::vector<uint8_t> bytes = w.zip.finish();
     if (warningsOut) *warningsOut = w.warnings.finish();

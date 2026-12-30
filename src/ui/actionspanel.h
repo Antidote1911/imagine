@@ -154,6 +154,7 @@ public:
     // Pose une valeur enregistrée. Un champ qui porte kRecordedLimit s'ouvre jusque-là pour la garder telle quelle
     static constexpr const char* kRecordedLimit = "recordedLimit";
     static constexpr const char* kRecordedValue = "recordedValue";
+    static constexpr const char* kRecordedDecimals = "recordedDecimals"; // les décimales qu'une valeur enregistrée peut montrer
     static void setRecorded(QSpinBox* field, int value);
     static void accept(QDialog* d); // le bouton OK de la boîte, sinon accept()
 

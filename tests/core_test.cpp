@@ -29282,6 +29282,251 @@ static void testKeptMetadata()
     CHECK(!has(nowhere, "Brest") && !has(nowhere, "GPS") && has(nowhere, "crs:") && !tag(nowhere, 1) && tag(nowhere, 271));
 }
 
+// L'image fusionnée d'un PSD, composée sur plusieurs fils : les octets d'un seul
+static void testPsdOnSeveralThreads()
+{
+    for (const SampleType sample : {SampleType::U8, SampleType::U16}) {
+        Document doc(500, 1100);
+        doc.color.format.sample = sample;
+        for (int k = 0; k < 3; ++k) {
+            Layer& l = doc.layer(doc.addLayer("Calque " + std::to_string(k)));
+            std::vector<float> px(size_t(400) * 900 * 4);
+            for (size_t i = 0; i < px.size() / 4; ++i)
+                for (size_t c = 0; c < 4; ++c) px[i * 4 + c] = float((i % 400 * (c + 2) + i / 400 * size_t(k + 1)) % 101) / 100;
+            writeRgba(l.pixels, sample == SampleType::U8 ? nullptr : &doc.color, {30 * k, 70 * k, 400, 900}, px.data());
+            l.blend = k ? BlendMode::Multiply : BlendMode::Normal;
+            l.opacity = uint8_t(255 - 50 * k);
+        }
+        std::vector<uint8_t> one;
+        std::string error;
+        const auto several = writePsd(doc, error);
+        {
+            const SerialScope alone;
+            one = writePsd(doc, error);
+        }
+        CHECK(several.size() > 100000 && several == one);
+    }
+}
+
+// Les étapes d'un .atn d'une seule action, chacune donnée par son évènement et son descripteur déjà écrit
+static std::vector<uint8_t> eventFile(const std::string& event, const std::vector<psd::Bytes>& descriptors)
+{
+    psd::Writer w;
+    w.u32(16);
+    psd::writeUnicode(w, "Jeu", true);
+    w.u8(1);
+    w.u32(1);
+    w.u16(0);
+    w.u8(0);
+    w.u8(0);
+    w.u16(0);
+    psd::writeUnicode(w, "Essai", true);
+    w.u8(0);
+    w.u32(static_cast<uint32_t>(descriptors.size()));
+    for (const psd::Bytes& d : descriptors) {
+        for (const int mark : {0, 1, 0, 0}) w.u8(static_cast<uint8_t>(mark));
+        if (event.size() == 4) w.tag("long");
+        else w.tag("TEXT"), w.u32(static_cast<uint32_t>(event.size()));
+        w.tag(event);
+        w.u32(0);
+        w.i32(-1);
+        w.bytes(d);
+    }
+    return w.out;
+}
+static psd::Bytes descriptorBytes(const psd::Descriptor& d)
+{
+    psd::Writer w;
+    psd::writeDescriptor(w, d);
+    return w.out;
+}
+// L'étape relue, réécrite à l'octet près
+static ActionStep eventStep(const std::string& event, const psd::Bytes& descriptor)
+{
+    const auto bytes = eventFile(event, {descriptor});
+    atn::Report in, out;
+    const auto sets = atn::read(bytes, in);
+    CHECK(sets.size() == 1 && sets[0].actions.size() == 1 && sets[0].actions[0].steps.size() == 1);
+    if (sets.size() != 1 || sets[0].actions.empty() || sets[0].actions[0].steps.empty()) return {};
+    CHECK(atn::write(sets, out) == bytes && out.own.empty());
+    return sets[0].actions[0].steps[0];
+}
+// Une étape d'Imagine écrite puis relue ; own : le fichier la garde en étape propre à Imagine
+static ActionStep throughFile(const std::string& command, const std::vector<std::string>& values, bool& own)
+{
+    Action action;
+    action.name = "Essai";
+    ActionStep step;
+    step.command = command;
+    step.values = values;
+    action.steps = {step};
+    atn::Report in, out;
+    const auto sets = atn::read(atn::write({ActionSet{"Jeu", {action}}}, out), in);
+    own = !out.own.empty();
+    return sets.size() == 1 && sets[0].actions.size() == 1 && sets[0].actions[0].steps.size() == 1 ? sets[0].actions[0].steps[0] : ActionStep{};
+}
+
+// Réduction du bruit : l'évènement « denoise » (PhotoCraft #31790)
+static void testDenoiseEvent()
+{
+    using psd::Descriptor;
+    using psd::Value;
+    const char* const command = "filter.noise.reduceNoise";
+    const auto pct = [](double v) { return Value::unit("#Prc", v); };
+    // Une référence de couche ; un nom de quatre lettres s'écrit en code, sauf « = » devant
+    const auto channel = [](std::array<std::string, 3> ids) {
+        psd::Writer w;
+        w.u32(1);
+        w.tag("Enmr");
+        psd::writeUnicode(w, "", true);
+        for (const std::string& id : ids) {
+            const bool text = id[0] == '=' || id.size() != 4;
+            const std::string name = id[0] == '=' ? id.substr(1) : id;
+            w.u32(text ? static_cast<uint32_t>(name.size()) : 0), w.tag(name);
+        }
+        Value v;
+        v.type = Value::Type::Reference;
+        v.raw = w.out;
+        return v;
+    };
+    const auto entry = [&](const char* id, Value amount) { return std::move(Descriptor("channelDenoiseParams").with("Chnl", channel({"Chnl", "Chnl", id})).with("Amnt", std::move(amount))); };
+    const auto of = [&](const Descriptor& d) { return eventStep("denoise", descriptorBytes(d)); };
+    const auto color = [&] { return std::move(Descriptor("null").with("ClNs", pct(12))); };
+    const auto list = [](std::vector<Descriptor> each) {
+        std::vector<Value> out;
+        for (Descriptor& d : each) out.push_back(Value::obj(std::move(d)));
+        return Value::listOf(std::move(out));
+    };
+    const auto whole = [](int v) { return Value::integer(v); };
+    const auto values = [](const char* strength, const char* details, const char* noise, const char* sharpen, const char* rounded, const char* jpeg) {
+        return std::vector<std::string>{"-", "b:1", "b:0", std::string("s:") + strength, std::string("r:") + strength, std::string("s:") + details, std::string("r:") + details,
+                                        std::string("s:") + noise, std::string("r:") + noise, std::string("s:") + sharpen, std::string("r:") + rounded, jpeg};
+    };
+
+    // Bornes ramenées, couches sans effet, préréglage sans suite
+    const Descriptor full = std::move(Descriptor("null")
+                                          .with("channelDenoise", list({entry("Rd  ", whole(0)), std::move(entry("Cmps", whole(99)).with("EdgF", whole(300))), entry("Grn ", whole(0)), entry("Bl  ", whole(0))}))
+                                          .with("preset", Value::str("Absent"))
+                                          .with("ClNs", pct(-20))
+                                          .with("Shrp", pct(36.5))
+                                          .with("removeJPEGArtifact", Value::boolean(true)));
+    ActionStep step = of(full);
+    CHECK(step.command == command && step.hasDialog && !step.dialog && step.values == values("10", "100", "0", "36.5", "37", "b:1"));
+    // Les clés absentes, les noms longs, une intensité négative
+    step = of(std::move(Descriptor("null").with("colorNoise", pct(37))));
+    CHECK(step.command == command && step.values == values("6", "60", "37", "25", "25", "b:0"));
+    step = of(std::move(color().with("channelDenoise", list({entry("composite", whole(-5)), entry("grain", whole(0)),
+                                                             std::move(Descriptor("channelDenoiseParams").with("Chnl", channel({"channel", "channel", "=blue"})).with("Amnt", whole(0)))}))));
+    CHECK(step.command == command && step.values == values("0", "60", "12", "25", "25", "b:0"));
+
+    // Tout ce que le filtre ne sait pas rejouer garde l'étape entière
+    const auto one = [&](Descriptor e) { return std::move(color().with("channelDenoise", list({std::move(e)}))); };
+    const auto twice = [](Descriptor d, const char* key, Value v) {
+        d.items.emplace_back(key, std::move(v));
+        return d;
+    };
+    const auto from = [&](std::array<std::string, 3> ids) { return one(std::move(Descriptor("channelDenoiseParams").with("Chnl", channel(std::move(ids))).with("Amnt", whole(0)))); };
+    for (const Descriptor& d : {
+             Descriptor("null"),
+             std::move(Descriptor("null").with("Shrp", pct(13))),
+             std::move(Descriptor("null").with("ClNs", pct(300))),
+             std::move(Descriptor("null").with("ClNs", Value::unit("#Pxl", 20))),
+             std::move(Descriptor("null").with("ClNs", pct(std::numeric_limits<double>::quiet_NaN()))),
+             std::move(color().with("Shrp", pct(-1))),
+             std::move(color().with("Shrp", pct(300))),
+             std::move(color().with("removeJPEGArtifact", whole(1))),
+             std::move(color().with("preset", Value::boolean(false))),
+             std::move(color().with("colorNoise", pct(30))),
+             std::move(color().with("extra", Value::boolean(true))),
+             std::move(color().with("channelDenoise", Value::listOf({whole(0)}))),
+             std::move(color().with("channelDenoise", whole(0))),
+             one(entry("Rd  ", whole(1))),
+             one(std::move(entry("Cmps", whole(9)).with("EdgF", whole(-1)))),
+             one(std::move(entry("Cmps", whole(4)).with("EdgF", pct(55)))),
+             one(std::move(entry("Cmps", whole(3)).with("extra", Value::boolean(true)))),
+             one(entry("Msk ", whole(0))),
+             one(entry("Cmps", Value::dbl(3))),
+             one(std::move(Descriptor("cdPr").with("Chnl", channel({"Chnl", "Chnl", "Cmps"})).with("Amnt", whole(0)))),
+             std::move(color().with("channelDenoise", list({entry("composite", whole(5)), entry("Cmps", whole(3))}))),
+             twice(color(), "ClNs", pct(12)),
+             one(twice(entry("Cmps", whole(0)), "Amnt", whole(0))),
+             from({"=Chnl", "Chnl", "Cmps"}),
+             from({"Chnl", "=Chnl", "Cmps"}),
+             from({"Chnl", "Chnl", "=Cmps"}),
+             from({"Chnl", "Chnl", "blue"}),
+         })
+        CHECK(of(d).command == kActionPhotoshopStep);
+    // Un nom de quatre lettres n'est pas le code des mêmes lettres : « ClNs » écrit en toutes lettres
+    psd::Bytes spelled = descriptorBytes(color());
+    const std::string code = std::string(4, '\0') + "ClNs";
+    const auto at = std::ranges::search(spelled, code).begin();
+    CHECK(at != spelled.end());
+    if (at != spelled.end()) at[3] = 4;
+    CHECK(eventStep("denoise", spelled).command == kActionPhotoshopStep);
+
+    // Écriture : les réglages de l'image entière ; sans réglage, ceux d'origine
+    bool own = true;
+    const auto params = values("0", "37", "2", "75", "75", "b:1");
+    CHECK(throughFile(command, params, own).values == params && !own);
+    auto more = params;
+    more.insert(more.end(), {"s:0", "s:60", "s:0", "s:60", "s:0", "s:60"}); // les champs par couche, sans effet en mode De base
+    CHECK(throughFile(command, more, own).values == params && !own);
+    CHECK(throughFile(command, {}, own).values == values("6", "60", "45", "25", "25", "b:0") && !own);
+    // Ce que l'évènement ne peut pas dire reste une étape d'Imagine, entière
+    const auto kept = [&](size_t i, const char* v) {
+        auto bad = more;
+        bad[i] = v;
+        return throughFile(command, bad, own).values == bad && own;
+    };
+    CHECK(kept(3, "s:1.5") && kept(5, "s:76.5") && kept(9, "s:101") && kept(11, "s:1"));
+    more[1] = "b:0", more[2] = "b:1", more[12] = "s:5"; // Avancé
+    CHECK(throughFile(command, more, own).values == more && own);
+}
+
+// Le centre du Flou radial dans un .atn (PhotoCraft #30156)
+static void testRadialBlurEvent()
+{
+    using psd::Descriptor;
+    using psd::Value;
+    const char* const command = "filter.blur.radialBlur";
+    const auto point = [](double x, double y) { return std::move(Descriptor("Pnt ").with("Hrzn", Value::dbl(x)).with("Vrtc", Value::dbl(y))); };
+    const auto radial = [](std::vector<Descriptor> centers) {
+        Descriptor d("null");
+        d.with("Amnt", Value::integer(37)).with("BlrM", Value::enumeration("BlrM", "Zm  ")).with("BlrQ", Value::enumeration("BlrQ", "Bst "));
+        for (Descriptor& c : centers) d.items.emplace_back("Cntr", Value::obj(std::move(c)));
+        return descriptorBytes(d);
+    };
+    const std::vector<std::string> base = {"-", "s:37", "r:37", "b:0", "b:1", "b:0", "b:0", "b:1"};
+    const auto at = [&](const char* center) {
+        auto v = base;
+        v.push_back(center);
+        return v;
+    };
+    ActionStep step = eventStep("RdlB", radial({point(0.1015625, 0.0625)}));
+    CHECK(step.command == command && step.values == at("l:[0.1015625,0.0625]"));
+    CHECK(eventStep("RdlB", radial({})).values == base);
+    step = eventStep("RdlB", radial({point(-0.2, 1.0078125)})); // hors de l'image : ramené au bord
+    CHECK(step.command == command && step.values == at("l:[0,1]"));
+    const double inf = std::numeric_limits<double>::infinity();
+    for (const auto& centers : std::vector<std::vector<Descriptor>>{
+             {std::move(Descriptor("Pnt ").with("Hrzn", Value::dbl(0.4)))},
+             {std::move(point(0.2, 0.4).with("Extr", Value::boolean(true)))},
+             {std::move(Descriptor("Pnt ").with("Hrzn", Value::integer(1)).with("Vrtc", Value::dbl(0.2)))},
+             {std::move(Descriptor("null").with("Hrzn", Value::dbl(0.2)).with("Vrtc", Value::dbl(0.4)))},
+             {point(std::numeric_limits<double>::quiet_NaN(), 0.5)},
+             {point(0.5, inf)},
+             {point(0.5, 0.5), point(0.2, 0.2)}})
+        CHECK(eventStep("RdlB", radial(centers)).command == kActionPhotoshopStep);
+
+    bool own = true;
+    for (const char* center : {"l:[0.1,0.2]", "l:[0,1]", "l:[1,0.5]"}) CHECK(throughFile(command, at(center), own).values == at(center) && !own);
+    CHECK(throughFile(command, base, own).values == base && !own);
+    // Un centre au-delà des bords ou une quantité à décimales : l'étape d'Imagine, entière
+    auto half = at("l:[0.25,0.5]");
+    half[1] = "s:37.5";
+    for (const auto& v : {at("l:[1.5,0.5]"), at("l:[0.5,-0.001]"), at("l:[1.0000001,0.5]"), at("l:[\"0.25\",0.5]"), half}) CHECK(throughFile(command, v, own).values == v && own);
+}
+
 // Actions Photoshop (.atn) : lecture des versions 12 et 16, évènements traduits, étapes gardées à l'identique
 static void testActionsAtn()
 {
@@ -42189,14 +42434,18 @@ static void testJp2Files()
                           next += band.height;
                           return true;
                       }};
-    CHECK(decodeJp2(file, to, error) && same && next == 4500);
+    // Par morceaux quand la mémoire manque, d'un coup sinon : les mêmes octets
+    CHECK(decodeJp2(file, to, error, 1) && same && next == 4500);
+    next = 0;
+    CHECK(decodeJp2(file, to, error, uint64_t(64) << 30) && same && next == 4500);
+    CHECK(!decodeJp2(std::span(file).first(file.size() / 2), to, error, 1));
     CHECK(!decodeJp2(std::span(file).first(file.size() / 2), to, error));
     // Un calcul abandonné s'arrête entre deux morceaux
     const std::atomic<bool> stop{true};
     bool stopped = false;
     try {
         const CancelScope scope(&stop);
-        decodeJp2(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) { return true; }}, error);
+        decodeJp2(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) { return true; }}, error, 1);
     } catch (const Cancelled&) {
         stopped = true;
     }
@@ -42338,6 +42587,23 @@ static void testJxlLossy()
         double off = 0;
         for (size_t i = 0; i < f.px.size(); ++i) off += std::abs(int(f.px[i]) - int(back.px[i]));
         CHECK(off / double(f.pixels() * 3) < 1.5);
+    }
+    // À qualité 80 et avec du grain : un écart type de l'erreur sous 3,2 niveaux (6,0 avec la distance d'origine)
+    {
+        FlatImage grain;
+        CHECK(grain.allocate(512, 512, {ColorMode::Rgb, SampleType::U8}));
+        std::mt19937 dice(7);
+        for (size_t i = 0; i < grain.pixels(); ++i) {
+            const int base = 90 + int(i % 512) / 6, n = int(dice() % 25) - 12;
+            for (int c = 0; c < 3; ++c) grain.at(i)[c] = uint8_t(base + n);
+            grain.at(i)[3] = 255;
+        }
+        grain.icc = IccProfile::builtin("srgb")->bytes();
+        CHECK(decodeJxl(encodeJxl(grain, 80, error), back, error) && back.px.size() == grain.px.size());
+        double sum = 0;
+        if (back.px.size() == grain.px.size())
+            for (size_t i = 0; i < grain.pixels(); ++i) sum += std::pow(int(grain.at(i)[1]) - int(back.at(i)[1]), 2);
+        CHECK(std::sqrt(sum / double(grain.pixels())) < 3.2);
     }
     // Un gris à table de courbe (gain de point), et un gris simple
     for (const char* id : {"dot-gain-10-approx", "gray-gamma-2.2"}) {
@@ -61292,6 +61558,9 @@ static void testEllipseEdge()
     X(testLayerStyleMeasures) \
     X(testStyleTiles) \
     X(testActionsModel) \
+    X(testPsdOnSeveralThreads) \
+    X(testDenoiseEvent) \
+    X(testRadialBlurEvent) \
     X(testActionsAtn) \
     X(testKeptMetadata) \
     X(testSwatchAcb) \

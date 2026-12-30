@@ -3381,6 +3381,12 @@ Mapped map(const Item& it)
         return s ? Mapped{stepOf("image.canvasSize", {value(*s)}, true)} : Mapped{};
     }
     if (code == "decoRenderFlame") return {flameStep(d)};
+    // Un code de quatre lettres et un nom des mêmes lettres sont deux choses pour Photoshop : l'étape doit se réécrire telle quelle
+    if (code == "denoise") {
+        Writer w;
+        if (it.descriptor) writeDescriptor(w, d);
+        if (w.out.empty() || it.raw.size() < w.out.size() || !std::equal(w.out.begin(), w.out.end(), it.raw.end() - static_cast<std::ptrdiff_t>(w.out.size()))) return {};
+    }
     if (auto f = filterCommand(code, d)) {
         const bool ask = f->dialog && f->values.empty(); // choisi dans le menu sans réglage : sa boîte s'ouvre
         ActionStep s = stepOf(std::move(f->command), std::move(f->values), f->dialog);
