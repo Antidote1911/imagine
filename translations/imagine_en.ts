@@ -41232,7 +41232,7 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
 </context>
 <context>
-    <name>krafile</name>
+    <name>Krita</name>
     <message>
         <source>en-tête de fichier de tuiles abîmé</source>
         <translation>damaged tile file header</translation>
@@ -41361,9 +41361,6 @@ Data points must be set before measurements can be recorded.</translation>
         <source>les assistants de dessin et les images de référence ont été laissés de côté</source>
         <translation>drawing assistants and reference images were left out</translation>
     </message>
-</context>
-<context>
-    <name>krafile::Reader</name>
     <message>
         <source>%1 : taille de pixel %2 qui ne correspond pas à son espace de couleurs</source>
         <translation>%1: pixel size %2 does not match its color space</translation>
@@ -41431,10 +41428,6 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>groupes trop imbriqués</source>
         <translation type="unfinished">groups nested too deeply</translation>
-    </message>
-    <message>
-        <source>plus de %1 calques</source>
-        <translation>more than %1 layers</translation>
     </message>
     <message>
         <source>les calques dans l&apos;espace de couleurs %1 de Krita ne sont pas pris en charge et ont été laissés de côté</source>
