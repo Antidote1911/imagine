@@ -88,6 +88,57 @@ private slots:
             s->setUnsaved(false);
         }
     }
+
+    // Une rangée ou une ellipse croisée avec une sélection pâle le dit, même sans contour progressif (PhotoCraft #33069)
+    void faintMarqueeTells_data()
+    {
+        QTest::addColumn<int>("tool");
+        QTest::addColumn<bool>("tells");
+        QTest::newRow("rangée") << int(Tool::SingleRowMarquee) << true;
+        QTest::newRow("colonne") << int(Tool::SingleColumnMarquee) << true;
+        QTest::newRow("ellipse") << int(Tool::EllipseMarquee) << true;
+        QTest::newRow("rectangle") << int(Tool::RectMarquee) << false;
+    }
+    void faintMarqueeTells()
+    {
+        QFETCH(const int, tool);
+        QFETCH(const bool, tells);
+        MainWindow w;
+        w.resize(1200, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(200, 200, true);
+        Session* s = canvas->session();
+        QTRY_VERIFY(canvas->width() > 300);
+        canvas->zoomTo(1., QRectF(canvas->rect()).center());
+        const std::vector<uint8_t> faint(200 * 200, 90);
+        const img::Mask pale = img::Mask::fromBytes(200, 200, faint.data(), 200);
+        s->combineSelection(pale, img::Mask::Op::Replace, QStringLiteral("Pâle"));
+        w.setTool(Tool(tool));
+        w.tools().selectionSettings().feather = 0;
+        const auto at = [&](double x, double y) { return canvas->fromDoc(QPointF(x, y)).toPoint(); };
+        QString said;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &w, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) said = box->text(), box->accept();
+        });
+        poll.start(10);
+        const auto both = Qt::ShiftModifier | Qt::AltModifier;
+        QTest::mousePress(canvas, Qt::LeftButton, both, at(60, 60));
+        drive(canvas, at(100, 100), both);
+        QTest::mouseRelease(canvas, Qt::LeftButton, both, at(140, 140));
+        QTest::qWait(50);
+        QVERIFY(s->doc().hasSelection());
+        QCOMPARE(said.contains(QStringLiteral("50 %")), tells);
+        s->setUnsaved(false);
+    }
+
+private:
+    static void drive(QWidget* to, QPoint at, Qt::KeyboardModifiers mods)
+    {
+        QMouseEvent move(QEvent::MouseMove, at, to->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, mods);
+        QApplication::sendEvent(to, &move);
+    }
 };
 
 static const UiTestsIn<UiTest484ObjetsB> registered;
