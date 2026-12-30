@@ -1,4 +1,5 @@
 #include "stroke.h"
+#include "effects.h"
 #include "filllayer.h"
 #include "layer.h"
 #include "pathoutline.h"
@@ -310,6 +311,38 @@ std::optional<VectorMask> alignedShapeMask(const Layer& layer)
         for (auto& knot : sp.knots)
             for (auto* pt : {&knot.anchor, &knot.in, &knot.out}) *pt = {pt->x * sx + dx, pt->y * sy + dy};
     return result;
+}
+
+EffectShape effectShape(const Layer& l, Rect canvas)
+{
+    if (!l.advanced.transparencyShapes) return EffectShape::Layer;
+    if (!l.shape || !l.fill || !l.vmask || !l.vmask->enabled || l.vmask->path.empty()) return EffectShape::Content;
+    if (l.unfilled() || l.vmask->density < 1 || l.vmask->feather > 0 || (l.stroke && l.stroke->width > 0 && l.stroke->align != StrokeAlign::Inside)) return EffectShape::Line;
+    if (l.vmask->inverted) return EffectShape::Content;
+    if (l.fill->kind != FillContent::Kind::Solid) return EffectShape::Path;
+    // Un fond uni couvre tout son tracé : ses pixels disent la même chose, sauf hors du document
+    const auto box = l.vmask->path.curveBounds();
+    const bool within = !box || ((*box)[0] >= canvas.x && (*box)[1] >= canvas.y && (*box)[2] <= canvas.right() && (*box)[3] <= canvas.bottom());
+    return within ? EffectShape::Content : EffectShape::Path;
+}
+
+std::vector<float> pathEffectShape(const Layer& l, Rect r, Rect canvas, const std::vector<float>& alpha)
+{
+    const auto aligned = alignedShapeMask(l);
+    std::vector<float> out = vectorMaskCoverageExact(aligned ? *aligned : *l.vmask, r, canvas);
+    const size_t w = static_cast<size_t>(r.w), wide = w + 2;
+    for (size_t y = 0; y < static_cast<size_t>(r.h); ++y)
+        for (size_t x = 0; x < w; ++x) {
+            float& v = out[y * w + x];
+            if (v >= 1 - 1e-3f) {
+                v = 1;
+                continue;
+            }
+            float most = 0; // l'opacité du fond, sans la couverture du bord
+            for (size_t k = 0; k < 9; ++k) most = std::max(most, alpha[(y + k / 3) * wide + x + k % 3]);
+            v = std::clamp(alpha[(y + 1) * wide + x + 1] + (1 - std::min(most, 1.f)) * v, 0.f, 1.f);
+        }
+    return out;
 }
 
 // Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé ; un tracé ouvert n'a pas

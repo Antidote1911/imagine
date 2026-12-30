@@ -1217,12 +1217,21 @@ private:
             clip(clipped, *own);
             return std::move(*own);
         };
-        const bool whole = !l.advanced.transparencyShapes;
+        const EffectShape outline = hidden & 2 && l.advanced.transparencyShapes ? EffectShape::Content : effectShape(l, doc_.bounds());
+        const bool whole = outline == EffectShape::Layer;
         const EffectPaint exact{space_, quantum_, [this](const Rgb& c, const ExactInks* held) { return paint(c, held); }, &c_, textGamma(l)};
         const auto shapeOf = [&](Rect area, float* shape) {
             if (whole) {
                 if (const std::vector<float> m = maskValues(l, area, use); !m.empty()) std::copy(m.begin(), m.end(), shape);
                 else std::fill_n(shape, static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 1.f);
+                return;
+            }
+            if (outline == EffectShape::Path) {
+                const Buf wide = *content(i, {area.x - 1, area.y - 1, area.w + 2, area.h + 2}, 2, false);
+                std::vector<float> alpha(wide.px.size() / static_cast<size_t>(halves_));
+                for (size_t p = 0; p < alpha.size(); ++p) alpha[p] = wide.px[p][3];
+                const std::vector<float> all = pathEffectShape(l, area, doc_.bounds(), alpha), m = maskValues(l, area, 1 & use);
+                for (size_t p = 0; p < all.size(); ++p) shape[p] = all[p] * at(m, p);
                 return;
             }
             const std::optional<Buf> own = content(i, area, use, false); // les calques écrêtés ne changent pas la forme
@@ -1258,8 +1267,8 @@ private:
                     vstroke[p * 4 + 3] = v[3] * at(m, p);
                 }
             }
-            paintEffects(*cropEffectMaps(*maps, r), *l.style, l.blend, opacity(l), fill(l), own->row(rows), frame, doc_.bounds(), b.row(rows), r, whole, l.advanced.blendInterior,
-                         doc_.styleGradientBox(i), exact, vstroke.empty() ? nullptr : vstroke.data(), doc_.strokeOnCanvas(i));
+            paintEffects(*cropEffectMaps(*maps, r, outline, softEdge(l)), *l.style, l.blend, opacity(l), fill(l), own->row(rows), frame, doc_.bounds(), b.row(rows), r,
+                         outline, l.advanced.blendInterior, doc_.styleGradientBox(i), exact, vstroke.empty() ? nullptr : vstroke.data(), doc_.strokeOnCanvas(i));
         });
         if (!hidden) return;
         const std::vector<float> m = masks(l, r, hidden);
