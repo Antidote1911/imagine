@@ -41805,6 +41805,45 @@ static void testJxlBands()
     }
 }
 
+// Avec perte, dans l'espace de libjxl : lu par morceaux, fidèle, et le profil revient ; un profil que libjxl ne sait pas décrire est
+// gardé tel quel
+static void testJxlLossy()
+{
+    FlatImage f;
+    CHECK(f.allocate(2100, 4200, {ColorMode::Rgb, SampleType::U8}));
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        const double x = double(i % 2100), y = double(i / 2100);
+        uint8_t* p = f.at(i);
+        p[0] = uint8_t(128 + 100 * std::sin(x / 37) * std::cos(y / 53));
+        p[1] = uint8_t(128 + 90 * std::sin((x + y) / 71));
+        p[2] = uint8_t(128 + 110 * std::cos(x / 91 - y / 43));
+        p[3] = 255;
+    }
+    f.icc = IccProfile::builtin("display-p3")->bytes();
+    int asked = 0;
+    const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                               asked = std::max(asked, n);
+                               return bandsOf(f).rows(y, n, out);
+                           }};
+    std::string error;
+    FlatImage back;
+    const auto file = encodeJxlBands(source, 95, error);
+    CHECK(decodeJxl(file, back, error) && back.px.size() == f.px.size() && back.icc == f.icc && asked < 4200);
+    if (back.px.size() == f.px.size()) {
+        double off = 0;
+        for (size_t i = 0; i < f.px.size(); ++i) off += std::abs(int(f.px[i]) - int(back.px[i]));
+        CHECK(off / double(f.pixels() * 3) < 1.5);
+    }
+    // Un gris à table de courbe (gain de point), et un gris simple
+    for (const char* id : {"dot-gain-10-approx", "gray-gamma-2.2"}) {
+        FlatImage gray;
+        CHECK(gray.allocate(40, 30, {ColorMode::Grayscale, SampleType::U8}));
+        for (size_t i = 0; i < gray.pixels(); ++i) gray.at(i)[0] = uint8_t(60 + i % 40), gray.at(i)[1] = 255;
+        gray.icc = IccProfile::builtin(id)->bytes();
+        CHECK(decodeJxl(encodeJxl(gray, 95, error), back, error) && back.icc == gray.icc && std::abs(int(back.at(620)[0]) - int(gray.at(620)[0])) <= 3);
+    }
+}
+
 // Bandes complétées dans le désordre, comme les tuiles d'un OpenEXR
 static void testFlatRows()
 {
@@ -60324,7 +60363,7 @@ static void testEllipseEdge()
     X(testFlatImageFiles) \
     X(testHeifFiles) X(testHeifGrids) \
     X(testJp2Files) \
-    X(testJxlFiles) X(testJxlBands) \
+    X(testJxlFiles) X(testJxlBands) X(testJxlLossy) \
     X(testLayeredTiff) \
     X(testIntelBlocks) \
     X(testIntelUnknownBlocks) \
