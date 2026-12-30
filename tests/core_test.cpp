@@ -41378,7 +41378,7 @@ struct CurveOracle {
 static void testCurvesLightAndSumsCostTheirArea()
 {
     using K = FilterLayer::Kind;
-    enum What { CurvedPixels, CurvedGroup, CurvedFill, CurvedAdjustment, ComparedAdjustment, Exposure, Highlights, Sums, CurvedFilter, ComparedSums, CurvedMultiply, Count };
+    enum What { CurvedPixels, CurvedGroup, CurvedFill, CurvedAdjustment, ComparedAdjustment, Exposure, Highlights, Sums, CurvedFilter, ComparedSums, CurvedMultiply, Count, FilterOverCurve = Count + 1, FilterOverCompared };
     const auto scene = [](int w, int h, ColorMode mode, int ground, int count, int only, bool everywhere) {
         Document d(w, h);
         std::vector<Layer> out;
@@ -41407,7 +41407,7 @@ static void testCurvesLightAndSumsCostTheirArea()
         };
         for (int k = 0; k < count; ++k) {
             const int what = only >= 0 ? only : k % Count;
-            const size_t side = static_cast<size_t>(k / Count) % 2;
+            const size_t side = what > Count ? 1 : static_cast<size_t>(k / Count) % 2;
             Layer l;
             l.vmask = shape(k);
             const auto curve = [&] { l.advanced.curves = curveOn(mode, 0, side, {{0, .2f}, {.5f, .9f}, {1, .4f}}); };
@@ -41457,6 +41457,9 @@ static void testCurvesLightAndSumsCostTheirArea()
             if (what == Sums || what == ComparedSums) sums(k / Count + (what == ComparedSums ? 3 : 0));
             if (what == ComparedSums) l.advanced.blendIf[0][side].white[0] = 160;
             if (what == CurvedFilter) sums(k / Count + 1), curve();
+            // Ce qui est dessous est seul comparé
+            if (what == FilterOverCurve) sums(k), curve();
+            if (what == FilterOverCompared) sums(k), l.advanced.blendIf[0][1].black[1] = 130;
             out.push_back(l);
         }
         d.restore(std::move(out), 0);
@@ -41464,8 +41467,9 @@ static void testCurvesLightAndSumsCostTheirArea()
     };
     for (const int ground : {0, 1, 2})
         for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}})
-            for (int only = -1; only < Count; ++only) {
-                if (only >= 0 && (mode != ColorMode::Rgb || depth == SampleType::U8) && only != CurvedPixels && (mode != ColorMode::Lab || (only != CurvedAdjustment && only != ComparedAdjustment))) continue;
+            for (int only = -1; only <= FilterOverCompared; ++only) {
+                if (only == Count) continue;
+                if (only >= 0 && only < Count && (mode != ColorMode::Rgb || depth == SampleType::U8) && only != CurvedPixels && (mode != ColorMode::Lab || (only != CurvedAdjustment && only != ComparedAdjustment))) continue;
                 const int count = only < 0 ? 2 * Count : 3;
                 Document quick = scene(420, 300, mode, ground, count, only, false), whole = scene(420, 300, mode, ground, count, only, true);
                 for (Document* d : {&quick, &whole}) {
@@ -41518,7 +41522,7 @@ static void testCurvesLightAndSumsCostTheirArea()
     // Le temps de calcul (processeur) suit la surface. Moins pour un réglage sur un fond à demi transparent : sa couleur compte partout
     for (const auto& [only, mode, ground] : {std::tuple{CurvedPixels, ColorMode::Rgb, 0}, {CurvedAdjustment, ColorMode::Rgb, 0}, {ComparedAdjustment, ColorMode::Rgb, 0}, {Exposure, ColorMode::Rgb, 0},
                                              {Sums, ColorMode::Rgb, 0}, {CurvedPixels, ColorMode::Rgb, 1}, {CurvedGroup, ColorMode::Rgb, 1}, {CurvedPixels, ColorMode::Lab, 0},
-                                             {CurvedPixels, ColorMode::Lab, 1}}) {
+                                             {CurvedPixels, ColorMode::Lab, 1}, {FilterOverCurve, ColorMode::Rgb, 1}, {FilterOverCompared, ColorMode::Rgb, 1}}) {
         const auto best = [&](bool everywhere) {
             Document d = scene(1500, 1000, ColorMode::Rgb, ground, 4, only, everywhere);
             if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));

@@ -1091,28 +1091,35 @@ private:
     {
         const Layer& l = layer(i);
         // Un filtre masqué ne se calcule qu'autour de ce qu'il montre, quand le résultat y est le même au bit près. Fusionner si
-        // touche aussi les pixels à demi transparents du reste : seulement s'il n'y en a pas
+        // touche aussi les pixels à demi transparents du reste : foldAround s'en charge, sauf si le filtre doit y être comparé
         if (halves_ == 1 && b.rect.x >= 0 && !probe_) {
             const Rect part = doc_.shownReach(l, b.rect, true);
-            const bool aside = !conditional(l) || settledAround(b, part);
+            const bool aside = !conditional(l) || settledAround(b, part), folds = !aside && !part.empty() && !comparesItself(l);
             if (part.empty() && aside) return;
-            if (aside && part != b.rect && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
+            if ((aside || folds) && part != b.rect && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
                 const Rect wide = l.filterLayer->source(part, b.rect);
                 Buf in = cut(b, part);
-                if (wide == b.rect) filterOn(i, clipped, b, in);
-                else filterOn(i, clipped, cut(b, wide), in, b.rect);
+                const bool acts = wide == b.rect ? filterOn(i, clipped, b, in) : filterOn(i, clipped, cut(b, wide), in, b.rect);
+                if (!acts) return;
+                if (folds) foldAround(l, b, part);
                 putBack(in, b);
                 return;
             }
         }
         filterOn(i, clipped, b, b);
     }
-    // source : ce que lit le filtre, au moins aussi grand que b ; whole : le rectangle dont il est une partie
-    void filterOn(int i, const std::vector<int>& clipped, const Buf& source, Buf& b, Rect whole = {})
+    // Fusionner si compare-t-il le résultat même du calque, et pas seulement ce qui est dessous ?
+    bool comparesItself(const Layer& l) const
+    {
+        const auto& ranges = l.advanced.blendIf;
+        return CurveWeight(l, c_, 0).any() || (blendIf(l) && !std::ranges::all_of(ranges, [](const auto& r) { return r[0].full(); }));
+    }
+    // source : ce que lit le filtre, au moins aussi grand que b ; whole : le rectangle dont il est une partie. Faux : tout est masqué
+    bool filterOn(int i, const std::vector<int>& clipped, const Buf& source, Buf& b, Rect whole = {})
     {
         const Layer& l = layer(i);
         const std::vector<float> m = masks(l, b.rect);
-        if (!m.empty() && std::all_of(m.begin(), m.end(), [](float v) { return v <= 0.f; })) return;
+        if (!m.empty() && std::all_of(m.begin(), m.end(), [](float v) { return v <= 0.f; })) return false;
         Buf result(b.rect);
         {
             static_assert(sizeof(PxF) == sizeof(float) * 4);
@@ -1132,6 +1139,7 @@ private:
         clip(clipped, result);
         blendBack(l, result, m, b);
         if (before) finish(i, *before, b, own ? &*own : &result);
+        return true;
     }
 
     void blendBack(const Layer& l, const Buf& adjusted, const std::vector<float>& m, Buf& b) const
