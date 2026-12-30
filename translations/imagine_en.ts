@@ -12591,6 +12591,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Aplatir les calques ?</source>
+        <translation>Flatten the layers?</translation>
+    </message>
+    <message>
+        <source>Le document a changé. Choisissez de nouveau « Fusionner la couche de ton direct ».</source>
+        <translation>The document changed. Choose “Merge Spot Channel” again.</translation>
+    </message>
+    <message>
         <source>ce SVG se répète trop de fois : l&apos;ouvrir bloquerait Imagine</source>
         <translation>this SVG repeats itself too many times: opening it would freeze Imagine</translation>
     </message>
