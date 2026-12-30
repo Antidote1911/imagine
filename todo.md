@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.49.0
 
+- [x] Contracter part du vrai contour, même hors de l'image (#26970) ; aides du panneau Informations pendant l'Échelle basée sur
+      le contenu (#30956) ; Échap rend la boîte de transformation à sa place d'avant le glisser. Série 457
+      (`test_493_objetsb.cpp`).
+- [x] Contours des formes, série 457 : tiret d'une pièce au point de départ d'un tracé fermé, biseau et limite d'onglet sans effet
+      le long d'une courbe, bords d'une forme percée traités séparément. L'écart avec Photoshop reste à mesurer : ses rendus de
+      référence (séries 40 et 133) ne sont plus sur la machine.
 - [ ] Première empreinte orientée selon la direction (#35266) : reste à faire pour les retouches sans lissage, le Remplacement de
       couleur et la Gomme d'arrière-plan.
 - [x] Première empreinte d'un trait orientée selon sa direction (#35266) : Pinceau, Crayon, Gomme, Tampon et Pinceau mélangeur,

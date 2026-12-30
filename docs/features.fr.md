@@ -2814,6 +2814,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Quand l'**angle de la forme** suit la direction, la première empreinte du trait la suit aussi.
 - Les aperçus de **Camera Raw**, de **Correction de l'objectif**, de **Grand angle adaptatif** et de **Point de fuite**
   sont lissés entre 100 et 200 %.
+- **Contracter** une sélection qui dépasse de l'image part de son vrai contour, sans retrait au bord de l'image.
+- **Échap** abandonne un glisser de la boîte de transformation sans la fermer.
+- Le panneau **Informations** guide pendant l'**Échelle basée sur le contenu**.
+- Les **tirets** d'une forme fermée ne sont plus coupés à son point de départ.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
