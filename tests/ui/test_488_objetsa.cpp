@@ -244,6 +244,19 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Vu à l'écran : l'esperluette d'un calque ou d'un fichier soulignait la lettre suivante au lieu de se montrer
+    void tabTitleAmpersand488()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        addText(c->session(), content("Noir & blanc", 40));
+        auto* tabs = w.documentArea()->tabs();
+        QTRY_VERIFY(tabs->tabText(0).contains(QStringLiteral("Noir && blanc")));
+        QVERIFY(tabs->tabToolTip(0).contains(QStringLiteral("Noir & blanc")));
+        c->session()->setUnsaved(false);
+    }
+
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
     void statusArrowUnderMessage488()
     {
