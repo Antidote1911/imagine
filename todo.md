@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Fenêtre flottante : l'image disparaissait avec l'affichage OpenGL, dont les programmes ne se refont pas dans un nouveau
+      contexte.
+      Vu sous X11 (Xvfb et openbox), pas couvert par un essai : l'écran des essais n'a pas d'OpenGL, série 453.
+- [x] Document flottant rendu à la barre d'onglets : un autre document restait affiché à sa place, série 453
+      (`dockedDocumentIsShown`).
 - [ ] F12 sur un document sans modification dont le fichier a disparu : Imagine ne dit rien, PhotoCraft nomme le fichier. À
       décider.
 - [ ] JPEG 2000 en tuiles : à ouvrir dans un autre logiciel ; avec perte, un léger raccord entre tuiles est possible.

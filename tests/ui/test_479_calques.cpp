@@ -360,6 +360,37 @@ private slots:
         QCOMPARE(b->window(), &w);
         QCOMPARE(area->floatingCount(), 0);
     }
+
+    // Rendu à la barre d'onglets, le document flottant se montre : celui d'à côté ne reste pas devant lui
+    void dockedDocumentIsShown()
+    {
+        MainWindow w;
+        w.resize(900, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        DocumentArea* area = w.documentArea();
+        CanvasWidget *a = w.newDocument(300, 200, true), *b = w.newDocument(200, 200, true);
+        w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
+        QApplication::processEvents();
+        QWidget* frame = area->floatingFrame(b);
+        QVERIFY(frame && a->isVisible());
+        const QPoint grip(30, 8);
+        QWidget* on = frame->childAt(grip);
+        const QPoint from = frame->mapToGlobal(grip), to = area->tabs()->tabBar()->mapToGlobal(area->tabs()->tabBar()->tabRect(area->indexOf(a)).center());
+        const auto send = [&](QEvent::Type type, QPoint at) {
+            QMouseEvent e(type, on->mapFromGlobal(at), at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(on, &e);
+        };
+        send(QEvent::MouseButtonPress, from);
+        for (int i = 1; i <= 5; ++i) send(QEvent::MouseMove, from + (to - from) * i / 5);
+        send(QEvent::MouseButtonRelease, to);
+        QApplication::processEvents();
+        QCOMPARE(area->floatingCount(), 0);
+        QCOMPARE(w.currentCanvas(), b);
+        QVERIFY(b->isVisible());
+        QVERIFY(!a->isVisible());
+    }
 };
 
 static const UiTestsIn<UiTest479Calques> registered;

@@ -1294,11 +1294,8 @@ void DocumentArea::showBehindFloat()
 {
     if (rebuilding_ || !panes_.empty()) return;
     QWidget* front = frontTab();
-    if (front && front == documentAt(tabs_->currentIndex())) {
-        behind_ = front;
-        return;
-    }
-    // La pile seule : l'onglet courant reste celui du document actif
+    if (front && front == documentAt(tabs_->currentIndex())) behind_ = front;
+    // La pile seule : l'onglet courant reste celui du document actif. Aussi quand il revient en onglet : l'autre était devant
     auto* pages = tabs_->findChild<QStackedWidget*>(QString(), Qt::FindDirectChildrenOnly);
     if (front && pages) pages->setCurrentWidget(tabs_->widget(indexOf(front)));
 }
