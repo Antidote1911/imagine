@@ -8661,6 +8661,106 @@ static void testSmoothingPerSampleAndCorners()
     CHECK(!s.waiting() && out.back().y == 50);
 }
 
+// Aérographe et angles arrondis : un pinceau que le lissage retient ne refait pas l'arc qui l'y mène (PhotoCraft a13686a54f)
+static void testHeldBrushKeepsItsArc476()
+{
+    for (const double every : {4.0, 16.0, 40.0})
+        for (const bool curved : {false, true})
+            for (const bool catchUp : {false, true}) {
+                Plane layer;
+                BrushSettings b;
+                b.size = 2;
+                b.spacing = 1;
+                b.pressureSize = false;
+                b.buildUp = true;
+                b.buildUpRate = 60;
+                BrushStroke stroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 300, 300});
+                std::vector<std::pair<float, float>> dabs;
+                stroke.setDabColor([&](float x, float y) {
+                    dabs.emplace_back(x, y);
+                    return Rgba8{0, 0, 0, 255};
+                });
+                const auto at = [&](int i) {
+                    const double a = std::min(i, 12) * std::numbers::pi / 24;
+                    return curved ? SmoothPoint{10 + 150 * std::sin(a), 160 - 150 * std::cos(a), 1, i * every} : SmoothPoint{10.0 + std::min(i, 12) * 12, 30, 1, i * every};
+                };
+                StrokeSmoother smoother({.amount = 0.5f, .catchUp = catchUp}, 1);
+                std::vector<SmoothPoint> out;
+                const auto draw = [&](double ms) {
+                    for (const SmoothPoint& p : out) stroke.lineTo(float(p.x), float(p.y), p.pressure);
+                    out.clear();
+                    stroke.advanceTime(ms);
+                };
+                smoother.push(at(0), out);
+                stroke.begin(float(out[0].x), float(out[0].y), 1);
+                out.clear();
+                for (int i = 1; i < 40; ++i) smoother.push(at(i), out), draw(i * every); // les derniers points au même endroit
+                smoother.finish(out);
+                draw(40 * every);
+                // Droit ou en quart de tour, le trait n'avance que vers la droite ; l'attente répète la place du dernier tampon
+                float back = 0;
+                size_t held = 0;
+                for (size_t i = 1; i < dabs.size(); ++i) {
+                    back = std::max(back, dabs[i - 1].first - dabs[i].first);
+                    held += dabs[i] == dabs[i - 1];
+                }
+                CHECK(dabs.size() > 8 && held > 4);
+                CHECK(back < 1e-3f);
+            }
+}
+
+// Filtres et réglages d'une copie du document, calculés dans un autre fil pendant que l'interface peint, compose et change les
+// réglages de couleur : le résultat de l'appel (à jouer aussi avec ThreadSanitizer)
+static void testFiltersApart476()
+{
+    ColorSettings& colors = colorSettings();
+    const ColorSettings was = colors;
+    Adjustment hue{.kind = Adjustment::Kind::HueSaturation};
+    hue.hue = 40, hue.saturation = 30;
+    using Filter = std::function<Rect(Plane&, const Rect&, const Mask&)>;
+    const Filter filters[] = {
+        [](Plane& p, const Rect& doc, const Mask& sel) { return applyFilter(p, doc, sel, false, [](FloatImage& px, int w, int h, int, int) { gaussianBlur(px, w, h, 5); }, false, FilterReach::Layer); },
+        [hue](Plane& p, const Rect& doc, const Mask& sel) { return applyAdjustment(p, doc, hue, sel); },
+        [](Plane& p, const Rect& doc, const Mask& sel) { return equalize(p, doc, sel, false); },
+    };
+    for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Cmyk}) {
+        Document doc(700, 500);
+        if (!doc.layerCount()) doc.addLayer("Calque");
+        for (int y = 0; y < 500; y += 5)
+            for (int x = 0; x < 700; x += 7) doc.layer(0).pixels.fillRect({x, y, 7, 5}, {uint8_t(x * 3 + y), uint8_t(y / 2), uint8_t(x * y % 251), uint8_t(x < 600 ? 255 : 130)});
+        if (mode == ColorMode::Cmyk) CHECK(convertMode(doc, ColorMode::Cmyk, false, "Fond"));
+        doc.setSelection(Mask::rect(700, 500, {40, 30, 500, 400}));
+        const auto pixels = [](const Plane& p) {
+            std::vector<uint8_t> px(700 * 500 * 4);
+            p.pixels.readRect({0, 0, 700, 500}, px.data(), 700 * 4);
+            return px;
+        };
+        for (const Filter& filter : filters) {
+            colors = was;
+            Document direct = doc;
+            const Rect changed = filter(direct.layer(0), direct.bounds(), direct.selection());
+            CHECK(!changed.empty());
+            Document made = doc, shown = doc;
+            Rect apart;
+            std::atomic<bool> done = false;
+            std::thread worker(withColorSettings([&] {
+                apart = filter(made.layer(0), made.bounds(), made.selection());
+                done.store(true, std::memory_order_relaxed); // ne synchronise rien
+            }));
+            for (int i = 0; i < 4 || !done.load(std::memory_order_relaxed); ++i) {
+                colors.rgb = i % 2 ? "display-p3" : "adobe-rgb-compat";
+                colors.blackPoint = i % 2;
+                shown.layer(0).pixels.fillRect({(i * 37) % 600, (i * 53) % 400, 60, 60}, {uint8_t(i), 20, 30, 255});
+                std::vector<uint8_t> view(200 * 200 * 4);
+                shown.composite({(i * 91) % 500, (i * 31) % 300, 200, 200}, view.data(), 200 * 4);
+            }
+            worker.join();
+            CHECK(apart == changed && pixels(made.layer(0)) == pixels(direct.layer(0)));
+        }
+    }
+    colors = was;
+}
+
 // Tracé de pixels peints d'un clic du Crayon en (99,4 ; 99,4), lignes séparées par « / » (masques de PhotoCraft)
 static std::string pencilMask(float size, float angle, float roundness)
 {
@@ -61479,6 +61579,8 @@ static void testEllipseEdge()
     X(testBrushTextureDualPose) \
     X(testSmoothing) \
     X(testSmoothingPerSampleAndCorners) \
+    X(testHeldBrushKeepsItsArc476) \
+    X(testFiltersApart476) \
     X(testAbr) \
     X(testStrokeTail) \
     X(testSharedDabs) \

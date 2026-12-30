@@ -13737,7 +13737,20 @@ bool Session::changeTarget(const Filter& filter, const QString& label)
     };
     const auto made = std::make_shared<Made>();
     const auto kept = std::make_shared<bool>(false);
-    changeWhole(label, [made, filter, channel = alphaTarget(), mask = editingMask(), color = img::coverageColor(doc_.color.format.sample)](img::Document& doc) {
+    // Le calque de la commande, même si un autre devient actif d'ici là ; ses réglages de couleur, même si le calcul est à refaire
+    const uint64_t uid = doc_.activeLayer()->uid;
+    const int channel = alphaTarget();
+    const bool mask = editingMask();
+    const auto indexOf = [uid](const img::Document& doc) {
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.layer(i).uid == uid) return i;
+        return -1;
+    };
+    changeWhole(label, [made, filter, indexOf, channel, mask, color = img::coverageColor(doc_.color.format.sample), colors = img::colorSettings()](img::Document& doc) {
+        const img::ColorSettingsScope scope(colors);
+        const int layerAt = indexOf(doc);
+        if (layerAt < 0) return false;
+        if (layerAt != doc.activeOrNone()) doc.setActive(layerAt);
         img::Plane* target = nullptr;
         if (channel >= 0) {
             if (channel < static_cast<int>(doc.channels.size())) target = &doc.channels[static_cast<size_t>(channel)].plane;
@@ -13749,7 +13762,11 @@ bool Session::changeTarget(const Filter& filter, const QString& label)
         made->changed = filter(*target, doc.bounds(), doc.selection());
         made->plane = *target;
         return !made->changed.empty();
-    }, [this, made, kept, label](const img::Document&) {
+    }, [this, made, kept, label, indexOf, channel, mask](const img::Document&) {
+        if (const int layerAt = indexOf(doc_); layerAt < 0) return;
+        else if (layerAt != doc_.activeOrNone()) setActiveLayer(layerAt);
+        if (channel != alphaTarget()) selectChannel(channel < 0 ? -1 : img::alphaBase(doc_) + channel, false);
+        if (channel < 0 && mask != editingMask()) setEditingMask(mask);
         img::Plane* target = paintTarget();
         if (!target) return;
         *target = std::move(made->plane);
