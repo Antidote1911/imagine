@@ -70,7 +70,8 @@ QString unescaped(const QString& css)
         else out += m.capturedView(2);
         from = m.capturedEnd();
     }
-    return out + QStringView(css).mid(from);
+    out += QStringView(css).mid(from); // « + » avec une vue : Qt 6.9 seulement
+    return out;
 }
 
 // Les url(#id) d'un attribut ou d'une règle ; un repère du milieu se dessine à chaque sommet
