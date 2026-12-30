@@ -437,10 +437,19 @@ static bool ownClip(const QMimeData* data)
     return origin.size() == 3 && origin[2] == clipTag();
 }
 static bool unsharedClip(const QMimeData* data) { return !exactClip().unshared.isNull() && ownClip(data); }
+// L'image d'un autre logiciel. Qt décode aussi un SVG offert comme image
+static QImage systemImage()
+{
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    if (!data || !data->hasImage()) return {};
+    for (const char* type : {"image/svg", "image/svgz"})
+        if (data->hasFormat(QLatin1String(type)) && !imageio::svgTrap(data->data(QLatin1String(type))).isEmpty()) return {};
+    return QApplication::clipboard()->image();
+}
 QImage mainwindow::copiedImage()
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
-    return unsharedClip(data) ? exactClip().unshared : data && data->hasImage() ? QApplication::clipboard()->image() : QImage();
+    return unsharedClip(data) ? exactClip().unshared : data && data->hasImage() ? systemImage() : QImage();
 }
 bool mainwindow::clipboardHasImage(const QMimeData* data)
 {
@@ -452,7 +461,7 @@ static QImage clipboardImage(const QMimeData* data, QString* why = nullptr)
     if (unsharedClip(data)) return exactClip().unshared;
     if (const QImage file = copiedFileImage(data, why); !file.isNull()) return file; // avant l'icône que le gestionnaire y joint
     if (data->hasImage())
-        if (const QImage image = QApplication::clipboard()->image(); !image.isNull()) return image;
+        if (const QImage image = systemImage(); !image.isNull()) return image;
     return clipsvg::pixels(clipsvg::copied(data).svg);
 }
 bool mainwindow::clipboardIsLayer()
@@ -635,7 +644,7 @@ bool MainWindow::pasteVector(int form, QString* error)
         if (!land(*shape)) return false;
     } else {
         // L'image de l'autre application, quand Qt peut mal rendre le dessin
-        QImage image = clipsvg::masked(drawing.svg) && data->hasImage() ? QApplication::clipboard()->image() : QImage();
+        QImage image = clipsvg::masked(drawing.svg) && data->hasImage() ? systemImage() : QImage();
         if (image.isNull()) image = clipsvg::pixels(drawing.svg);
         if (image.isNull()) {
             *error = tr("Ce dessin ne peut pas être lu, ou il est trop grand.");

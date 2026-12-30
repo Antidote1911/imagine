@@ -36980,6 +36980,81 @@ static void testMatting()
     CHECK(p.b == 255 && p.r == 0);
 }
 
+// Les effets d'une forme remplie partent de son tracé : le contour suit un dégradé qui s'efface, et sort du document avec le tracé
+static void testEffectsFollowPath()
+{
+    for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+        // rect : le tracé ; faded : un dégradé de plein à transparent, de gauche à droite
+        const auto drawn = [&](Rect rect, bool faded, StrokePosition position, const std::function<void(Layer&)>& change = {}) {
+            Document d(100, 60);
+            const int i = d.addLayer("Forme");
+            Layer& l = d.layer(i);
+            l.shape = true;
+            FillContent f;
+            f.color = {0, 0, 1};
+            if (faded) {
+                f.kind = FillContent::Kind::Gradient;
+                f.angle = 0;
+                f.stops = {{0.f, {0, 0, 1}}, {1.f, {0, 0, 1}}};
+                f.opacity = {{0.f, 1.f}, {0.5f, 0.f}, {1.f, 0.f}};
+            }
+            l.fill = std::make_shared<const FillContent>(f);
+            l.vmask = VectorMask{};
+            Subpath sp;
+            sp.closed = true;
+            for (const auto& [x, y] : {std::pair{rect.x, rect.y}, {rect.right(), rect.y}, {rect.right(), rect.bottom()}, {rect.x, rect.bottom()}}) sp.knots.push_back(Knot::corner(x, y));
+            l.vmask->path.subpaths = {sp};
+            Effect st = defaultEffect(FxKind::Stroke);
+            st.size = 4;
+            st.position = position;
+            st.color = {1, 0, 0};
+            l.style = std::make_shared<const LayerStyle>(LayerStyle{true, {st}});
+            if (change) change(l);
+            d.color.format = {ColorMode::Rgb, depth};
+            std::vector<uint8_t> px(100 * 60 * 4);
+            d.composite({0, 0, 100, 60}, px.data(), 400);
+            return px;
+        };
+        const auto at = [](const std::vector<uint8_t>& px, int x, int y) { return std::array{px[size_t(y * 400 + x * 4)], px[size_t(y * 400 + x * 4 + 1)], px[size_t(y * 400 + x * 4 + 2)], px[size_t(y * 400 + x * 4 + 3)]}; };
+        const std::array<uint8_t, 4> red{255, 0, 0, 255}, blue{0, 0, 255, 255}, none{};
+        const Rect box{20, 20, 60, 20};
+        std::vector<uint8_t> px = drawn(box, true, StrokePosition::Outside);
+        CHECK(at(px, 82, 30) == red && at(px, 18, 30) == red && at(px, 70, 18) == red && at(px, 70, 42) == red); // du côté effacé aussi
+        CHECK(at(px, 70, 30) == none && at(px, 86, 30) == none); // sans rien dedans
+        px = drawn(box, true, StrokePosition::Inside);
+        CHECK(at(px, 78, 30) == red && at(px, 70, 22) == red && at(px, 82, 30) == none && at(px, 70, 30) == none);
+        // Le masque de fusion reste une couverture ; un tracé adouci garde la forme de ses pixels
+        px = drawn(box, true, StrokePosition::Outside, [](Layer& l) { l.mask = maskFromSelection(Mask::rect(100, 60, {0, 0, 60, 60}), true); });
+        CHECK(at(px, 82, 30) == none && at(px, 62, 30) == red && at(px, 70, 18) == none);
+        px = drawn(box, true, StrokePosition::Outside, [](Layer& l) { l.vmask->density = 0.5f; });
+        CHECK(at(px, 82, 30)[3] < 255);
+        // Hors du document : le bord de l'image n'est pas celui du tracé
+        px = drawn({60, -20, 80, 100}, false, StrokePosition::Inside);
+        CHECK(at(px, 61, 30) == red && at(px, 98, 30) == blue && at(px, 80, 1) == blue && at(px, 80, 58) == blue);
+        px = drawn({60, 10, 30, 30}, false, StrokePosition::Inside);
+        CHECK(at(px, 61, 30) == red && at(px, 88, 30) == red && at(px, 75, 25) == blue);
+        // Une forme sans fond au trait à demi transparent : l'effet Contour l'entoure sans se voir à travers lui
+        const auto line = [&](Layer& l) {
+            l.fillOpacity = 0;
+            l.noFill = true;
+            l.stroke = ShapeStroke{};
+            l.stroke->width = 6;
+            l.stroke->color = {0, 0, 1};
+            l.stroke->opacity = 0.5f;
+        };
+        px = drawn(box, false, StrokePosition::Outside, line);
+        CHECK(at(px, 23, 30)[0] == 0 && std::abs(at(px, 23, 30)[3] - 128) <= 1 && at(px, 18, 30) == red && at(px, 28, 30) == red);
+        px = drawn(box, false, StrokePosition::Outside, [&](Layer& l) { line(l), l.blend = BlendMode::Multiply; });
+        CHECK(at(px, 23, 30)[0] == 0 && at(px, 18, 30) == red);
+        // Son bord lissé n'a pas de jour entre le trait et l'effet
+        px = drawn(box, false, StrokePosition::Outside, [&](Layer& l) {
+            line(l), l.stroke->opacity = 1;
+            for (Knot& k : l.vmask->path.subpaths[0].knots) k.anchor.x += 0.5, k.in.x += 0.5, k.out.x += 0.5;
+        });
+        CHECK(at(px, 20, 30)[3] >= 254);
+    }
+}
+
 static void testStrokeBand()
 {
     // Carré 20..40 : Intérieur 3 px, Extérieur 3 px, Centre 4 px (2 dehors, 2 dedans), le bord du document
@@ -61470,6 +61545,7 @@ static void testEllipseEdge()
     X(testAdjustmentPresets) \
     X(testLevelsFiles) \
     X(testAutoLevels) \
+    X(testEffectsFollowPath) \
     X(testStrokeBand) \
     X(testMatting) \
     X(testDeselectLayers) \
