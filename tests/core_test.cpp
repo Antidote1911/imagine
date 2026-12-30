@@ -46189,6 +46189,69 @@ static void testPsdFilterMaskOfEmptyObject()
     }
 }
 
+// Une déformation de beaucoup de carreaux revient d'un PSD (16 par côté au plus jusque-là, PhotoCraft #6913), même au-delà de ce
+// qui s'y lit ; deux déformations de suite y tiennent au huitième de pixel
+static void testPsdWarpOfManyPatches()
+{
+    using namespace img;
+    const auto object = [] {
+        Document d(300, 220);
+        d.addLayer("Objet");
+        for (int k = 0; k < 40; ++k) d.activeLayer()->pixels.fillRect({40 + k * 5, 40 + k % 7 * 10, 5, 60}, {uint8_t(k * 6), uint8_t(250 - k * 5), 90, 255});
+        CHECK(convertToSmartObject(d));
+        return d;
+    };
+    const auto waves = [](const Layer& l, size_t cols, size_t rows) {
+        const Rect b = l.bounds();
+        Warp flat;
+        flat.bounds = {double(b.x), double(b.y), double(b.right()), double(b.bottom())};
+        flat.mesh = flat.toMesh();
+        Warp w = resizeWarp(flat, cols, rows);
+        for (size_t k = 0; k < w.mesh->points.size(); ++k) w.mesh->points[k][1] += 6 * std::sin(w.mesh->points[k][0] / 9);
+        return w;
+    };
+    std::string error;
+    for (const auto& [cols, rows, extra] : {std::tuple<size_t, size_t, bool>{16, 3, false}, {20, 2, false}, {50, 50, false}, {64, 1, false}, {64, 1, true}}) {
+        Document d = object();
+        Layer& l = *d.activeLayer();
+        Warp w = waves(l, cols, rows);
+        if (extra) CHECK(w.mesh->splitU(.005) && w.mesh->us.size() == 66);
+        CHECK(warpSmartObject(l, w));
+        const std::vector<uint8_t> file = strictPsd(d, error);
+        Document back;
+        CHECK(!file.empty() && readPsd(file, back, error) && back.layerCount() == 1 && back.layer(0).smart);
+        Layer again = back.layer(0);
+        int warps = 0;
+        for (const auto& step : again.smart->steps)
+            if (const auto* got = std::get_if<Warp>(&step)) {
+                ++warps;
+                CHECK(got->mesh && (extra ? got->mesh->us.size() <= 65 : got->mesh->us.size() == cols + 1));
+            }
+        CHECK(warps == 1);
+        renderSmartObject(again); // d'après ce que dit le fichier, non les pixels qu'il garde
+        const Rect a = contentBounds(l), b = contentBounds(again);
+        CHECK(std::abs(a.x - b.x) <= 1 && std::abs(a.y - b.y) <= 1 && std::abs(a.right() - b.right()) <= 1 && std::abs(a.bottom() - b.bottom()) <= 1);
+        double sum = 0;
+        for (int y = 0; y < 220; ++y)
+            for (int x = 0; x < 300; ++x) sum += std::abs(l.pixelAt(x, y).g - again.pixelAt(x, y).g);
+        CHECK(sum / (300 * 220) < .5);
+        if (warps != 1 || sum / (300 * 220) >= .5) std::fprintf(stderr, "  %zu × %zu : %d déformations, écart moyen %.3f\n", cols, rows, warps, sum / (300 * 220));
+    }
+    // Deux déformations de suite
+    Document d = object();
+    Layer& l = *d.activeLayer();
+    CHECK(warpSmartObject(l, waves(l, 20, 1)));
+    CHECK(warpSmartObject(l, Warp{.style = WarpStyle::Flag, .bend = 70, .bounds = {40, 34, 240, 166}}));
+    Document back;
+    CHECK(readPsd(strictPsd(d, error), back, error) && back.layer(0).smart);
+    Layer again = back.layer(0);
+    renderSmartObject(again);
+    double sum = 0;
+    for (int y = 0; y < 220; ++y)
+        for (int x = 0; x < 300; ++x) sum += std::abs(l.pixelAt(x, y).g - again.pixelAt(x, y).g);
+    CHECK(sum / (300 * 220) < 1);
+}
+
 static void testStoredHistory()
 {
     using namespace img;
@@ -60977,6 +61040,7 @@ static void testEllipseEdge()
     X(testDevelopLayerTiles) \
     X(testDevelopLayerFile) \
     X(testPsdFilterMaskOfEmptyObject) \
+    X(testPsdWarpOfManyPatches) \
     X(testFilterLayers) \
     X(testSpecialLayerFill) \
     X(testShapeStroke) \

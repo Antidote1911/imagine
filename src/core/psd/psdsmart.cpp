@@ -28,7 +28,7 @@ SmartSource cachedSmartSource(const Layer& l)
 namespace {
 
 constexpr int kMaxNesting = 8;
-constexpr size_t kMaxPatches = 16; // carreaux d'une déformation, par côté (PhotoCraft)
+constexpr size_t kMaxPatches = 64; // carreaux d'une déformation, par côté (PhotoCraft #6913) ; Photoshop en propose 50
 constexpr uint32_t kMaxSlots = 64;
 constexpr std::string_view kLinkKeys[] = {"lnk2", "lnk3", "lnkD", "lnkE"};
 constexpr std::string_view kEffectKeys[] = {"FEid", "FXid"};
@@ -659,7 +659,10 @@ std::optional<Pose> poseOf(const std::vector<std::variant<Homography, Warp>>& st
     }
     if (!warps) return p;
     const auto& b = before.m;
-    if (warps == 1 && affine(before) && b[1] == 0 && b[3] == 0 && b[0] > 0 && b[4] > 0) {
+    // Une grille de plus de carreaux ne se relirait pas : elle est réajustée
+    const auto& grid = p.warp->mesh;
+    const bool fits = !grid || std::max(grid->us.size(), grid->vs.size()) <= kMaxPatches + 1;
+    if (fits && warps == 1 && affine(before) && b[1] == 0 && b[3] == 0 && b[0] > 0 && b[4] > 0) {
         Warp& w = *p.warp;
         if (w.style == WarpStyle::Cylinder && w.values.size() == 7) { // un cylindre le reste : ses valeurs ramenées au contenu
             std::vector<double> v = w.values;
