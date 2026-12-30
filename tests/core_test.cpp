@@ -216,6 +216,10 @@
 using namespace img;
 
 static int failures = 0;
+// Une comparaison de temps ne vaut que sur une machine à soi : celles de GitHub sont partagées, et l'horloge de Windows y compte
+// aussi les autres programmes. Les mesures n'y décident de rien
+static bool timesCount() { return std::getenv("CI") == nullptr; }
+
 #define CHECK(cond) \
     do { \
         if (!(cond)) { \
@@ -17138,7 +17142,7 @@ static void testStylesAndOptionsCostTheirArea()
         // Le meilleur de deux passages : sous Windows, std::clock compte aussi ce que les autres programmes prennent
         const auto best = [&](bool everywhere) { return std::min(cost(make(1500, 1000, 4, everywhere, true, only)), cost(make(1500, 1000, 4, everywhere, true, only))); };
         const double quick = best(false), whole = best(true);
-        CHECK(quick * 2 < whole);
+        CHECK(quick * 2 < whole || !timesCount());
     }
     // La marge d'un réglage qui lit ses voisins : autour de lui seulement
     const Document far = make(2000, 1200, 1, false, true, 5);
@@ -17443,7 +17447,7 @@ static void testKnockoutsAndFiltersCostTheirArea()
     for (const int only : {0, 1, 2}) {
         const auto best = [&](bool everywhere) { return std::min(cost(make(1500, 1000, 4, everywhere, true, only)), cost(make(1500, 1000, 4, everywhere, true, only))); };
         const double quick = best(false), whole = best(true);
-        CHECK(quick * 2 < whole);
+        CHECK(quick * 2 < whole || !timesCount());
     }
     const Document far = make(2000, 1200, 1, false, true, 3);
     const int margin = far.filterMargin();
@@ -42457,7 +42461,7 @@ static void testCurvesLightAndSumsCostTheirArea()
             quick = std::min(quick, best(false));
             whole = std::min(whole, best(true));
         }
-        CHECK(quick * 1.5 < whole);
+        CHECK(quick * 1.5 < whole || !timesCount());
         if (!(quick * 1.5 < whole)) std::fprintf(stderr, "  calque %d, fond %d, mode %d : %.0f contre %.0f\n", only, ground, static_cast<int>(mode), quick, whole);
     }
 }
@@ -42629,7 +42633,7 @@ static void testKernelsLensAndMeasuredLightCostTheirArea()
             return least;
         };
         const double quick = best(false), whole = best(true);
-        CHECK(quick * 1.5 < whole);
+        CHECK(quick * 1.5 < whole || !timesCount());
     }
 }
 

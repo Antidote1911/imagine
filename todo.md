@@ -38,7 +38,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.49.0
+### Après la version 0.49.1
 
 - [ ] Calque Développement RAW : fluidité de l'ébauche pendant un déplacement, à voir avec une vraie carte graphique (aspect vu
       avec OpenGL logiciel, série 456).
@@ -76,6 +76,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       le contour progressif et le lissage (#29272) ; une ellipse, une rangée ou une colonne avertit quand rien n'est sélectionné à
       plus
       de 50 % (#33069).
+### Version 0.49.1
+
+- [x] Construction des paquets avec Qt 6.8, LibRaw 0.21 et les en-têtes de Windows : la 0.49.0, étiquetée, n'a jamais été publiée
+      faute de se construire sur GitHub. Avant une étiquette, lancer `release.yml` à la main sur une branche.
+- [x] Corrections d'objectif des DNG lues dans le fichier même (`dngOpcodeLists`), LibRaw ne les donnant que depuis la 0.22.
+- [x] Règles jamais dessinées avec OpenGL : corrigé, vu sur un écran X11 virtuel.
+- Contrôle avant publication : celui de la 0.49.0, puis 145 essais (règles, vues, tranches, RAW) sous AddressSanitizer et UBSan,
+  sans erreur.
 
 ### Version 0.49.0
 
