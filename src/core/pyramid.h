@@ -98,6 +98,9 @@ private:
 // Les tuiles à taille réelle que touchent les zones wanted, composées comme par une pyramide sans filtre : à donner à setReady.
 // Ne lit que doc : peut tourner dans un autre fil, et s'abandonner (CancelScope)
 std::shared_ptr<const TileBuffer> composeTiles(const Document& doc, const std::vector<Rect>& wanted);
+// De même, d'après une copie du document réduite level fois de moitié : une ébauche, bien plus vite sous un réglage qui lit toute
+// l'image
+std::shared_ptr<const TileBuffer> draftTiles(const Document& doc, const std::vector<Rect>& wanted, int level);
 // Les pixels de la zone r du niveau level, comme dans les tuiles d'une pyramide, sans en garder aucune. Mêmes libertés
 void composeLevel(const Document& doc, const Pyramid::Look& look, int level, Rect r, uint8_t* out, std::ptrdiff_t stride);
 

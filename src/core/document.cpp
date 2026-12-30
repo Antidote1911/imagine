@@ -2719,6 +2719,23 @@ int Document::filterMargin(int below, bool whole) const
     return margin;
 }
 
+bool Document::readsWholeImage() const
+{
+    for (int i = 0; i < layerCount(); ++i)
+        if (const Layer& l = layer(i); l.adjustment && l.adjustment->needsFullFrame() && l.opacity && shown(i)) return true;
+    return false;
+}
+
+int Document::retouchReach() const
+{
+    for (int i = 0; i < layerCount(); ++i) {
+        const Layer& l = layer(i);
+        if (!l.opacity || !shown(i)) continue;
+        if (l.filterLayer || (l.adjustment && (l.adjustment->needsFullFrame() || (l.adjustment->kind == Adjustment::Kind::ClarityDehaze && dehazeReadsImage(l.adjustment->dehaze))))) return -1;
+    }
+    return std::max(0, filterMargin(-1, true));
+}
+
 int Document::filterMarginAt(Rect r, int margin) const
 {
     if (margin <= 0) return margin;
@@ -3035,9 +3052,7 @@ std::shared_ptr<const Document::CompositePixels> Document::spatialComposite(cons
 
 std::shared_ptr<const void> Document::spatialHold() const
 {
-    for (int i = 0; i < layerCount(); ++i)
-        if (const Layer& l = layers_[static_cast<size_t>(i)]; l.adjustment && l.adjustment->needsFullFrame() && l.opacity && shown(i)) return spatialEntry();
-    return nullptr;
+    return readsWholeImage() ? spatialEntry() : nullptr;
 }
 
 // Ce dont dépend une couleur du voile (PhotoCraft haze_key) : les calques jusqu'au plus haut calque Correction du voile
@@ -3056,8 +3071,7 @@ std::shared_ptr<const Document::HazeColors> Document::hazeColors() const
     static const Result none = std::make_shared<const HazeColors>();
     if (top < 0) return none;
     // Sous un calque Lumière, chaque rendu couvre déjà toute la zone de travail : chaque calque y voit tout ce qu'il reçoit
-    for (int i = 0; i < layerCount(); ++i)
-        if (const Layer& l = layers_[static_cast<size_t>(i)]; l.adjustment && l.adjustment->needsFullFrame() && l.opacity && shown(i)) return none;
+    if (readsWholeImage()) return none;
     int end = top;
     while (parentOf(end) >= 0) end = parentOf(end);
     while (end + 1 < layerCount()) {

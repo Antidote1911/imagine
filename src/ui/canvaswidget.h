@@ -1561,7 +1561,9 @@ public:
     static img::Rect composedFor(const img::Rect& r, double zoom, const img::Rect& bounds);
     inline static int64_t wideArea = 6 << 20; // un changement qui oblige à recomposer plus de pixels se montre d'un autre fil
     // L'image est-elle encore celle d'avant le dernier changement, la nouvelle se composant dans un autre fil ?
-    bool pictureLate() const { return apart_ || !late_.isEmpty(); }
+    bool pictureLate() const { return apart_ || !late_.isEmpty() || drafted_; }
+    // Lire une couleur du document recalculerait toute son image dans ce fil : le panneau Informations attend celle qui se compose
+    bool readingWaits() const { return pictureLate() && session_->doc().readsWholeImage(); }
     void finishPicture(); // sans attendre ce fil : la prochaine lecture de l'image la compose sur place
 
 private:
@@ -1733,11 +1735,13 @@ private:
     ToolState* tools_;
     // Un document à calque de filtre, ou à réglage qui lit les pixels voisins, se recompose en entier à chaque changement : hors
     // d'un geste, dans un autre fil. La vue garde l'image d'avant jusque-là. De même un changement étendu d'une grande image
-    // (wideLate_), le tracé d'un dégradé compris
+    // (wideLate_), le tracé d'un dégradé compris. Un déplacement, et un trait sous un réglage qui lit toute l'image, se montrent
+    // par des ébauches (image réduite), près de ce qu'ils changent ; l'image exacte suit le geste
     struct Apart {
         std::thread thread;
         std::atomic<bool> cancel{false};
         QRect changed; // ce que l'image d'avant ne montre pas
+        bool draft = false, settles = false; // settles : l'image exacte, après des ébauches
         std::vector<img::Rect> covered;
         std::shared_ptr<const img::TileBuffer> pixels;
     };
@@ -1746,7 +1750,11 @@ private:
     QRect late_; // changé depuis le départ de ce fil
     bool wideLate_ = false, apartReady_ = false;
     bool changesWide(const img::Rect& r) const;
+    bool drafted_ = false; // la vue montre une ébauche, ou une image d'avant le geste : tout reste à recomposer
+    bool readyExact_ = false; // l'image prête de la pyramide vient d'ici, non d'un aperçu
     bool composesApart() const;
+    bool draftsGesture() const;
+    void stopApart(); // le fil s'arrête ; ce qu'il devait montrer retourne à late_
     void composeApart();
     void apartDone(const Apart* job);
     // Les calques que change un geste sur un autre, en direct (livelinks.h)

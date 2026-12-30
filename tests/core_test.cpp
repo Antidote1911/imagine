@@ -47623,6 +47623,289 @@ static void testDevelopLayerFile()
     CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
 }
 
+// Ce qui pourrait cacher un calque Développement RAW à la version du fichier : un objet lié, un lien à refaire, un contenu
+// pris d'un fichier qui a son historique, un masque filtrant partagé, un document vidéo, un calque masqué ou un autre état
+static void testDevelopLayerHidden()
+{
+    using namespace img;
+    const auto version = [](const std::vector<uint8_t>& file) { return file.size() < 12 ? 0u : file[8] | file[9] << 8 | file[10] << 16 | static_cast<unsigned>(file[11]) << 24; };
+    CameraRaw p;
+    p.exposure = 1, p.clarity = 20;
+    const Document d = developScene(60, 40, p);
+    Document plain(60, 40);
+    plain.addLayer("Image");
+    plain.layer(0).pixels = d.layer(0).pixels;
+    std::string error;
+    const auto reads = [&](const std::vector<uint8_t>& file) {
+        Document back(1, 1);
+        const bool read = decodeDocument(file.data(), file.size(), back, error);
+        CHECK(read);
+        if (!read) std::fprintf(stderr, "  %s\n", error.c_str());
+        return back;
+    };
+    // Un objet dynamique de ce contenu, incorporé ou lié
+    const auto object = [&](const Document& contents, const std::string& linked) {
+        Document host(60, 40);
+        host.addLayer("Fond");
+        host.restore({host.layer(0), smartLayerFromDocument(contents, "Objet", "objet.imagine", {}, linked)}, 1);
+        return host;
+    };
+    for (const char* path : {"", "/images/objet.imagine"}) {
+        CHECK(version(encodeDocument(object(plain, path))) < 13);
+        const auto file = encodeDocument(object(d, path));
+        CHECK(version(file) == 13);
+        const Document back = reads(file);
+        const Layer& l = back.layer(1);
+        CHECK(l.smart && l.smart->linkedPath == path && l.smart->contents && l.smart->contents->layerCount() == 2 && *l.smart->contents->layer(1).adjustment->develop == p);
+    }
+    // Un lien à refaire, venu d'un PSD : la copie du contenu, toujours décodée, compte
+    {
+        Document host = object(d, {});
+        auto sm = std::make_shared<SmartObject>(*host.layer(1).smart);
+        sm->pendingLink = true;
+        host.layer(1).smart = sm;
+        const auto file = encodeDocument(host);
+        CHECK(version(file) == 13 && reads(file).layer(1).smart && reads(file).layer(1).smart->pendingLink);
+    }
+    // Le contenu vient d'un fichier qui garde son historique : ses états restent dans ce fichier
+    for (const bool develops : {false, true}) {
+        History h;
+        h.setStored(true);
+        Document now = develops ? plain : d;
+        h.reset(now, "Ouvrir");
+        now = develops ? d : plain;
+        h.push(now, "Suite");
+        std::vector<uint8_t> kept;
+        CHECK(encodeDocument(now, h.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 13);
+        const Document contents = reads(kept);
+        CHECK(contents.layerCount() == (develops ? 2 : 1));
+        CHECK((version(encodeDocument(object(contents, {}))) == 13) == develops);
+    }
+    // Un masque filtrant partagé demande la version 11 : le calque passe avant
+    {
+        Document shared(60, 40);
+        for (const char* name : {"a", "b"}) {
+            shared.addLayer(name);
+            shared.activeLayer()->pixels.fillRect({5, 5, 40, 30}, {200, 90, 30, 255});
+            CHECK(convertToSmartObject(shared));
+            auto sm = std::make_shared<SmartObject>(*shared.activeLayer()->smart);
+            sm->filterMask = LayerMask(255);
+            shared.activeLayer()->smart = sm;
+        }
+        shared.setLayerSelected(0, true), shared.setLayerSelected(1, true);
+        CHECK(linkAll(shared, ShareFilters | ShareFilterMask) && version(encodeDocument(shared)) == 11);
+        reads(encodeDocument(shared));
+        std::vector<Layer> layers = shared.layers();
+        layers.push_back(d.layer(1));
+        shared.restore(std::move(layers), 2);
+        const auto file = encodeDocument(shared);
+        CHECK(version(file) == 13);
+        const Document back = reads(file);
+        CHECK(back.layerCount() == 3 && back.layer(0).shared && back.layer(2).adjustment);
+    }
+    // Un document vidéo, lui-même ou dans un objet dynamique
+    {
+        Document film = plain;
+        createTimeline(film, 8, 12);
+        addBlankVideoLayer(film, "Vidéo");
+        const uint32_t before = version(encodeDocument(film));
+        CHECK(before < 13 && version(encodeDocument(object(film, {}))) < 13);
+        std::vector<Layer> layers = film.layers();
+        layers.push_back(d.layer(1));
+        film.restore(std::move(layers), 2);
+        const auto file = encodeDocument(film);
+        CHECK(version(file) == 13);
+        const Document back = reads(file);
+        CHECK(back.timeline && back.layerCount() == 3 && back.layer(2).adjustment && back.layer(2).adjustment->develop && *back.layer(2).adjustment->develop == p);
+        CHECK(version(encodeDocument(object(film, {}))) == 13);
+    }
+    // Le calque masqué, à opacité nulle
+    {
+        Document off = d;
+        off.layer(1).visible = false, off.layer(1).opacity = 0;
+        CHECK(version(encodeDocument(off)) == 13);
+    }
+    // L'objet qui l'a n'est plus que dans un instantané
+    {
+        History h;
+        h.setStored(true);
+        Document now = object(d, {});
+        h.reset(now, "Ouvrir");
+        CHECK(h.newSnapshot(now, "Objet") == 1);
+        now = plain;
+        h.reset(now, "Ouvrir");
+        now = object(d, {});
+        CHECK(h.newSnapshot(now, "Objet") >= 0);
+        now = plain;
+        std::vector<uint8_t> kept;
+        CHECK(encodeDocument(now, h.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 13);
+    }
+}
+
+// Un objet dynamique dont le contenu n'a plus un pixel garde dans un PSD le masque peint de ses filtres
+static void testPsdFilterMaskOfEmptyObject()
+{
+    using namespace img;
+    for (const SampleType depth : {SampleType::U8, SampleType::U16}) {
+        Document d(80, 60);
+        d.addLayer("Objet");
+        d.activeLayer()->pixels.fillRect({10, 10, 40, 30}, {200, 90, 30, 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        CHECK(convertToSmartObject(d));
+        SmartFilter blur;
+        blur.name = "Flou gaussien", blur.command = "filter.blur.gaussianBlur", blur.values = {"b:1", "s:3.5"};
+        CHECK(editSmartFilters(*d.activeLayer(), d.bounds(), [&](SmartObject& sm) {
+            sm.filters = {blur};
+            sm.filterMask.emplace(255).pixels.fillRect({20, 12, 30, 20}, {40, 40, 40, 255});
+        }));
+        Document empty = *d.activeLayer()->smart->contents;
+        empty.layer(0).pixels = {};
+        CHECK(replaceSmartContents(d, d.activeLayer()->smart->contentsId, std::make_shared<const Document>(std::move(empty))) == 1);
+        CHECK(contentBounds(*d.activeLayer()).empty() && d.activeLayer()->smart->filterMask);
+        std::string error;
+        const std::vector<uint8_t> file = strictPsd(d, error);
+        Document back;
+        CHECK(!file.empty() && readPsd(file, back, error) && back.layerCount() == 1);
+        const Layer& l = back.layer(0);
+        CHECK(l.smart && l.smart->filters.size() == 1 && l.smart->filterMask);
+        if (!l.smart || !l.smart->filterMask) continue;
+        const LayerMask &got = *l.smart->filterMask, &wanted = *d.activeLayer()->smart->filterMask;
+        for (const auto& [x, y] : {std::pair(5, 5), {20, 12}, {35, 20}, {49, 31}, {50, 32}, {70, 50}})
+            CHECK(got.pixels.pixel(x - got.x, y - got.y).r == wanted.pixels.pixel(x - wanted.x, y - wanted.y).r);
+        CHECK(contentBounds(l).empty());
+    }
+}
+
+// Une déformation de beaucoup de carreaux revient d'un PSD (16 par côté au plus jusque-là, PhotoCraft #6913), même au-delà de ce
+// qui s'y lit ; deux déformations de suite y tiennent au huitième de pixel
+static void testPsdWarpOfManyPatches()
+{
+    using namespace img;
+    const auto object = [] {
+        Document d(300, 220);
+        d.addLayer("Objet");
+        for (int k = 0; k < 40; ++k) d.activeLayer()->pixels.fillRect({40 + k * 5, 40 + k % 7 * 10, 5, 60}, {uint8_t(k * 6), uint8_t(250 - k * 5), 90, 255});
+        CHECK(convertToSmartObject(d));
+        return d;
+    };
+    const auto waves = [](const Layer& l, size_t cols, size_t rows) {
+        const Rect b = l.bounds();
+        Warp flat;
+        flat.bounds = {double(b.x), double(b.y), double(b.right()), double(b.bottom())};
+        flat.mesh = flat.toMesh();
+        Warp w = resizeWarp(flat, cols, rows);
+        for (size_t k = 0; k < w.mesh->points.size(); ++k) w.mesh->points[k][1] += 6 * std::sin(w.mesh->points[k][0] / 9);
+        return w;
+    };
+    std::string error;
+    for (const auto& [cols, rows, extra] : {std::tuple<size_t, size_t, bool>{16, 3, false}, {20, 2, false}, {50, 50, false}, {64, 1, false}, {64, 1, true}}) {
+        Document d = object();
+        Layer& l = *d.activeLayer();
+        Warp w = waves(l, cols, rows);
+        if (extra) CHECK(w.mesh->splitU(.005) && w.mesh->us.size() == 66);
+        CHECK(warpSmartObject(l, w));
+        const std::vector<uint8_t> file = strictPsd(d, error);
+        Document back;
+        CHECK(!file.empty() && readPsd(file, back, error) && back.layerCount() == 1 && back.layer(0).smart);
+        Layer again = back.layer(0);
+        int warps = 0;
+        for (const auto& step : again.smart->steps)
+            if (const auto* got = std::get_if<Warp>(&step)) {
+                ++warps;
+                CHECK(got->mesh && (extra ? got->mesh->us.size() <= 65 : got->mesh->us.size() == cols + 1));
+            }
+        CHECK(warps == 1);
+        renderSmartObject(again); // d'après ce que dit le fichier, non les pixels qu'il garde
+        const Rect a = contentBounds(l), b = contentBounds(again);
+        CHECK(std::abs(a.x - b.x) <= 1 && std::abs(a.y - b.y) <= 1 && std::abs(a.right() - b.right()) <= 1 && std::abs(a.bottom() - b.bottom()) <= 1);
+        double sum = 0;
+        for (int y = 0; y < 220; ++y)
+            for (int x = 0; x < 300; ++x) sum += std::abs(l.pixelAt(x, y).g - again.pixelAt(x, y).g);
+        CHECK(sum / (300 * 220) < .5);
+        if (warps != 1 || sum / (300 * 220) >= .5) std::fprintf(stderr, "  %zu × %zu : %d déformations, écart moyen %.3f\n", cols, rows, warps, sum / (300 * 220));
+    }
+    // Deux déformations de suite
+    Document d = object();
+    Layer& l = *d.activeLayer();
+    CHECK(warpSmartObject(l, waves(l, 20, 1)));
+    CHECK(warpSmartObject(l, Warp{.style = WarpStyle::Flag, .bend = 70, .bounds = {40, 34, 240, 166}}));
+    Document back;
+    CHECK(readPsd(strictPsd(d, error), back, error) && back.layer(0).smart);
+    Layer again = back.layer(0);
+    renderSmartObject(again);
+    double sum = 0;
+    for (int y = 0; y < 220; ++y)
+        for (int x = 0; x < 300; ++x) sum += std::abs(l.pixelAt(x, y).g - again.pixelAt(x, y).g);
+    CHECK(sum / (300 * 220) < 1);
+}
+
+// Des ébauches plus petites, à la place exacte ; et jusqu'où une retouche se voit sous un réglage qui lit ses voisins
+static void testDraftTilesAndReach()
+{
+    using namespace img;
+    CameraRaw look;
+    look.exposure = .5f, look.clarity = 40, look.shadows = 30;
+    const Document d = developScene(700, 520, look);
+    CHECK(d.readsWholeImage() && d.retouchReach() == -1);
+    const auto pixels = [](const TileBuffer& b, Rect r) {
+        std::vector<uint8_t> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+        b.readRect(r, px.data(), r.w * 4);
+        return px;
+    };
+    const Rect part{260, 10, 300, 200};
+    CHECK(pixels(*draftTiles(d, {part}, 0), part) == pixels(*composeTiles(d, {part}), part));
+    for (const int level : {1, 2}) {
+        const auto draft = draftTiles(d, {part}, level);
+        const Document small = reducedForPreview(d, level);
+        std::vector<uint8_t> less(static_cast<size_t>(small.width()) * static_cast<size_t>(small.height()) * 4);
+        small.composite(small.bounds(), less.data(), small.width() * 4);
+        bool same = true;
+        for (int y = 0; y < 520 && same; y += 3)
+            for (int x = 256; x < 700; x += 3) { // les tuiles entières que touche la zone
+                const Rgba8 at = draft->pixel(x, y);
+                const uint8_t* from = &less[(static_cast<size_t>(y >> level) * static_cast<size_t>(small.width()) + static_cast<size_t>(x >> level)) * 4];
+                same = same && (y >= 256 || (at.r == from[0] && at.g == from[1] && at.b == from[2] && at.a == from[3]));
+            }
+        CHECK(same);
+    }
+    // Une retouche hors de portée ne change pas un octet ; sans portée connue, toute l'image
+    const auto check = [&](Document doc, int wanted) {
+        const int reach = doc.retouchReach();
+        CHECK(wanted < 0 ? reach == -1 : wanted == 0 ? reach == 0 : reach > 0);
+        if (reach < 0) return;
+        Document after = doc;
+        const Rect dab{330, 250, 20, 20};
+        after.layer(0).pixels.fillRect(dab, {255, 0, 90, 255});
+        std::vector<uint8_t> a(static_cast<size_t>(700) * 520 * 4), b(a.size());
+        doc.composite(doc.bounds(), a.data(), 700 * 4), after.composite(after.bounds(), b.data(), 700 * 4);
+        int far = -1;
+        for (int y = 0; y < 520; ++y)
+            for (int x = 0; x < 700; ++x)
+                if (std::memcmp(&a[static_cast<size_t>(y * 700 + x) * 4], &b[static_cast<size_t>(y * 700 + x) * 4], 4) != 0)
+                    far = std::max({far, dab.x - x, x - dab.right() + 1, dab.y - y, y - dab.bottom() + 1});
+        CHECK(far >= 0 && far <= reach);
+    };
+    CameraRaw light;
+    light.exposure = .5f;
+    check(developScene(700, 520, light), 0);
+    const auto with = [&](Adjustment a) {
+        Document doc = developScene(700, 520, {});
+        doc.layer(1).adjustment = std::make_shared<const Adjustment>(std::move(a));
+        return doc;
+    };
+    Adjustment clarity{.kind = Adjustment::Kind::ClarityDehaze};
+    clarity.clarity = 60;
+    check(with(clarity), 1);
+    clarity.dehaze = 40;
+    check(with(clarity), -1);
+    Adjustment tones{.kind = Adjustment::Kind::Light};
+    tones.shadows = 30;
+    check(with(tones), -1);
+    Document hidden = with(tones);
+    hidden.layer(1).visible = false;
+    CHECK(!hidden.readsWholeImage() && hidden.retouchReach() == 0);
+}
+
 static void testStoredHistory()
 {
     using namespace img;
@@ -62465,6 +62748,10 @@ static void testEllipseEdge()
     X(testDevelopLayer) \
     X(testDevelopLayerTiles) \
     X(testDevelopLayerFile) \
+    X(testDevelopLayerHidden) \
+    X(testPsdFilterMaskOfEmptyObject) \
+    X(testPsdWarpOfManyPatches) \
+    X(testDraftTilesAndReach) \
     X(testFilterLayers) \
     X(testSpecialLayerFill) \
     X(testShapeStroke) \

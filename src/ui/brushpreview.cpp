@@ -37,9 +37,10 @@ bool PaintPlan::same(const PaintPlan& o) const
 
 img::Rect repaintedArea(const img::Document& now, const std::vector<img::Document::EffectFrame>& frames, const std::vector<img::Document::EffectFrame>& was, const img::Rect& changed)
 {
-    if (now.filterMargin() >= 0) return now.bounds();
-    // Les styles de calque peignent autour de ce qui change (ombres, lueurs, contours)
-    const int m = now.styleMargin();
+    const int reach = now.retouchReach();
+    if (reach < 0) return now.bounds();
+    // Les styles de calque peignent autour de ce qui change (ombres, lueurs, contours), la Clarté y lit ses voisins
+    const int m = now.styleMargin() + reach;
     img::Rect area = changed;
     // Un dégradé ou un motif posé sur le cadre d'un calque change partout avec lui ; cadre d'avant inconnu : toute l'image
     for (const auto& f : frames) {
