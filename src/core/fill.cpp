@@ -115,79 +115,103 @@ Rect paintRows(Plane& layer, Rect area, const Mask& selection, const FillOptions
     if (area.empty() || opacity == 0) return {};
     const bool masked = !selection.empty();
     const size_t n = static_cast<size_t>(area.w);
-    std::vector<uint8_t> src(n * 4), sel(n);
     // Règle de Fond : la force de chaque pixel (opacité × sélection) entre dans le mélange ; à pleine force, rien ne change
     const bool restore = o.restore && o.mode == BlendMode::Normal;
     const bool inBlend = (o.fillRule && fillIsSpecial(o.mode)) || restore; // restore se sert aussi de la source entière et de la force
-    std::vector<uint8_t> whole(inBlend ? n * 4 : 0);
-    std::vector<float> force(inBlend ? n : 0, std::clamp(o.opacity, 0.0f, 1.0f));
-
-    for (int y = area.y; y < area.bottom(); ++y) {
-        source(y, area.x, area.w, src.data());
-        if (inBlend) whole = src;
-        if (masked) {
-            selection.readRow(y, area.x, area.w, sel.data());
-            if (inBlend)
-                for (size_t i = 0; i < n; ++i) force[i] = std::clamp(o.opacity, 0.0f, 1.0f) * static_cast<float>(sel[i]) / 255.0f;
-            for (size_t i = 0; i < n; ++i) {
-                if (sel[i] == 255) continue;
-                uint8_t* p = src.data() + i * 4;
-                p[0] = mul255(p[0], sel[i]);
-                p[1] = mul255(p[1], sel[i]);
-                p[2] = mul255(p[2], sel[i]);
-                p[3] = mul255(p[3], sel[i]);
-            }
-        }
-        BlendMode mode = o.mode;
-        uint8_t strength = opacity;
-        if (mode == BlendMode::Dissolve) {
-            // Fondu : un pixel est peint en entier ou pas du tout, selon un seuil fixe par position ; la force compte
-            // en niveaux de 8 bits (PhotoCraft, dissolve_paints)
-            for (size_t i = 0; i < n; ++i) {
-                uint8_t* p = src.data() + i * 4;
-                const float level = std::floor(std::clamp(o.opacity, 0.0f, 1.0f) * static_cast<float>(p[3]) + 0.5f + 1e-4f);
-                const bool paints = p[3] && std::floor((fillDither(area.x + static_cast<int>(i), y) + 0.5f) * 255) + 1 <= level;
-                for (int c = 0; c < 3; ++c) p[c] = paints ? static_cast<uint8_t>(std::min(255, (p[c] * 255 + p[3] / 2) / p[3])) : uint8_t(0);
-                p[3] = paints ? 255 : 0;
-            }
-            mode = BlendMode::Normal;
-            strength = 255;
-        }
-        // La ligne, coupée selon les tuiles du calque (qui a sa propre position)
-        const int ly = y - layer.y, ty = floorDiv(ly, kTile);
-        const int lx0 = area.x - layer.x, lx1 = lx0 + area.w;
-        for (int tx = floorDiv(lx0, kTile); tx <= floorDiv(lx1 - 1, kTile); ++tx) {
-            const int a = std::max(lx0, tx * kTile), b = std::min(lx1, (tx + 1) * kTile);
-            const uint8_t* s = src.data() + static_cast<size_t>(a - lx0) * 4;
-            bool any = false;
-            for (int i = 0; i < b - a && !any; ++i) any = s[i * 4 + 3] != 0;
-            if (!any && !(restore && layer.pixels.tile(tx, ty))) continue;
-            if (o.preserveTransparency && !layer.pixels.tile(tx, ty)) continue; // rien à conserver : tout est transparent
-            uint8_t* dst = layer.pixels.writable(tx, ty).at(a - tx * kTile, ly - ty * kTile);
-            if (restore) {
-                for (int i = 0; i < b - a; ++i) {
-                    const size_t at = static_cast<size_t>(a - lx0 + i);
-                    if (force[at] > 0) restorePixel(dst + i * 4, whole.data() + at * 4, force[at], o.preserveTransparency);
+    // Un fil par rangée de tuiles ; seule la recherche d'une tuile passe par le verrou, une autre rangée pouvant en ajouter
+    const int left = floorDiv(area.x - layer.x, kTile), across = floorDiv(area.right() - 1 - layer.x, kTile) - left + 1;
+    const int top = floorDiv(area.y - layer.y, kTile), down = floorDiv(area.bottom() - 1 - layer.y, kTile) - top + 1;
+    std::mutex lock;
+    std::optional<SerialScope> alone;
+    if (n * static_cast<size_t>(area.h) < 40000) alone.emplace(); // lancer des fils coûterait plus que calculer
+    parallelFor(static_cast<size_t>(down), [&](size_t band) {
+        std::vector<uint8_t> src(n * 4), sel(n), whole(inBlend ? n * 4 : 0);
+        std::vector<float> force(inBlend ? n : 0, std::clamp(o.opacity, 0.0f, 1.0f));
+        std::vector<Tile*> open(static_cast<size_t>(across)); // celles où la rangée a déjà écrit
+        const auto held = [&](int tx, int ty) {
+            const std::scoped_lock one(lock);
+            return std::as_const(layer.pixels).tile(tx, ty) != nullptr;
+        };
+        const auto writable = [&](int tx, int ty) -> Tile& {
+            Tile*& tile = open[static_cast<size_t>(tx - left)];
+            if (!tile) {
+                std::shared_ptr<Tile>* place = nullptr;
+                {
+                    const std::scoped_lock one(lock);
+                    place = &layer.pixels.slot(tx, ty);
                 }
-                continue;
+                tile = &layer.pixels.open(*place);
             }
-            if (inBlend && std::any_of(force.begin() + (a - lx0), force.begin() + (b - lx0), [](float k) { return k < 1; })) {
-                for (int i = 0; i < b - a; ++i) {
-                    const size_t at = static_cast<size_t>(a - lx0 + i);
-                    uint8_t* p = dst + i * 4;
-                    const uint8_t* from = whole.data() + at * 4;
-                    if (force[at] < 1) {
-                        blendPixelFill(p, from, force[at], mode, o.preserveTransparency);
-                        continue;
+            return *tile;
+        };
+        const int from = std::max(area.y, (top + static_cast<int>(band)) * kTile + layer.y), to = std::min(area.bottom(), (top + static_cast<int>(band) + 1) * kTile + layer.y);
+        for (int y = from; y < to; ++y) {
+            source(y, area.x, area.w, src.data());
+            if (inBlend) whole = src;
+            if (masked) {
+                selection.readRow(y, area.x, area.w, sel.data());
+                if (inBlend)
+                    for (size_t i = 0; i < n; ++i) force[i] = std::clamp(o.opacity, 0.0f, 1.0f) * static_cast<float>(sel[i]) / 255.0f;
+                for (size_t i = 0; i < n; ++i) {
+                    if (sel[i] == 255) continue;
+                    uint8_t* p = src.data() + i * 4;
+                    p[0] = mul255(p[0], sel[i]);
+                    p[1] = mul255(p[1], sel[i]);
+                    p[2] = mul255(p[2], sel[i]);
+                    p[3] = mul255(p[3], sel[i]);
+                }
+            }
+            BlendMode mode = o.mode;
+            uint8_t strength = opacity;
+            if (mode == BlendMode::Dissolve) {
+                // Fondu : un pixel est peint en entier ou pas du tout, selon un seuil fixe par position ; la force compte
+                // en niveaux de 8 bits (PhotoCraft, dissolve_paints)
+                for (size_t i = 0; i < n; ++i) {
+                    uint8_t* p = src.data() + i * 4;
+                    const float level = std::floor(std::clamp(o.opacity, 0.0f, 1.0f) * static_cast<float>(p[3]) + 0.5f + 1e-4f);
+                    const bool paints = p[3] && std::floor((fillDither(area.x + static_cast<int>(i), y) + 0.5f) * 255) + 1 <= level;
+                    for (int c = 0; c < 3; ++c) p[c] = paints ? static_cast<uint8_t>(std::min(255, (p[c] * 255 + p[3] / 2) / p[3])) : uint8_t(0);
+                    p[3] = paints ? 255 : 0;
+                }
+                mode = BlendMode::Normal;
+                strength = 255;
+            }
+            // La ligne, coupée selon les tuiles du calque (qui a sa propre position)
+            const int ly = y - layer.y, ty = floorDiv(ly, kTile);
+            const int lx0 = area.x - layer.x, lx1 = lx0 + area.w;
+            for (int tx = floorDiv(lx0, kTile); tx <= floorDiv(lx1 - 1, kTile); ++tx) {
+                const int a = std::max(lx0, tx * kTile), b = std::min(lx1, (tx + 1) * kTile);
+                const uint8_t* s = src.data() + static_cast<size_t>(a - lx0) * 4;
+                bool any = false;
+                for (int i = 0; i < b - a && !any; ++i) any = s[i * 4 + 3] != 0;
+                if (!any && !(restore && held(tx, ty))) continue;
+                if (o.preserveTransparency && !held(tx, ty)) continue; // rien à conserver : tout est transparent
+                uint8_t* dst = writable(tx, ty).at(a - tx * kTile, ly - ty * kTile);
+                if (restore) {
+                    for (int i = 0; i < b - a; ++i) {
+                        const size_t at = static_cast<size_t>(a - lx0 + i);
+                        if (force[at] > 0) restorePixel(dst + i * 4, whole.data() + at * 4, force[at], o.preserveTransparency);
                     }
-                    // Pleine force : la fusion ordinaire
-                    (o.preserveTransparency ? blendRowKeep : blendRow)(p, from, 1, 255, mode, a + layer.x + i, y);
+                    continue;
                 }
-                continue;
+                if (inBlend && std::any_of(force.begin() + (a - lx0), force.begin() + (b - lx0), [](float k) { return k < 1; })) {
+                    for (int i = 0; i < b - a; ++i) {
+                        const size_t at = static_cast<size_t>(a - lx0 + i);
+                        uint8_t* p = dst + i * 4;
+                        const uint8_t* from = whole.data() + at * 4;
+                        if (force[at] < 1) {
+                            blendPixelFill(p, from, force[at], mode, o.preserveTransparency);
+                            continue;
+                        }
+                        // Pleine force : la fusion ordinaire
+                        (o.preserveTransparency ? blendRowKeep : blendRow)(p, from, 1, 255, mode, a + layer.x + i, y);
+                    }
+                    continue;
+                }
+                (o.preserveTransparency ? blendRowKeep : blendRow)(dst, s, b - a, strength, mode, a + layer.x, y);
             }
-            (o.preserveTransparency ? blendRowKeep : blendRow)(dst, s, b - a, strength, mode, a + layer.x, y);
         }
-    }
+    });
     return area;
 }
 

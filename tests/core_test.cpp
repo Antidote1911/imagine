@@ -8661,6 +8661,53 @@ static void testSmoothingPerSampleAndCorners()
     CHECK(!s.waiting() && out.back().y == 50);
 }
 
+// Un dégradé, une couleur ou un motif répartis sur les rangées de tuiles : les pixels et les tuiles d'un seul fil
+static void testFillsSpreadOverTiles476()
+{
+    const Rect canvas{0, 0, 900, 820};
+    Plane base;
+    base.x = -37, base.y = 21;
+    for (int y = 0; y < canvas.h; y += 30)
+        for (int x = 0; x < canvas.w; x += 40)
+            if (y / 260 != 1 && (x / 280) % 2 == 0) base.pixels.fillRect({x, y, 40, 30}, {uint8_t(x / 8), uint8_t(y / 9), uint8_t((x + y) / 20), uint8_t(x < 700 ? 255 : 170)});
+    const Mask oval = Mask::ellipse(canvas.w, canvas.h, 90.5f, 30.f, 840.f, 700.f, true);
+    const auto same = [&](auto paint) {
+        Plane one = base, many = base;
+        Rect a;
+        {
+            const SerialScope alone;
+            a = paint(one);
+        }
+        CHECK(paint(many) == a && !a.empty());
+        CHECK(one.pixels.allocatedTiles() == many.pixels.allocatedTiles());
+        std::vector<uint8_t> p(static_cast<size_t>(canvas.w) * static_cast<size_t>(canvas.h) * 4), q(p.size());
+        one.pixels.readRect(canvas.translated(37, -21), p.data(), canvas.w * 4);
+        many.pixels.readRect(canvas.translated(37, -21), q.data(), canvas.w * 4);
+        CHECK(p == q);
+        return p;
+    };
+    std::vector<FillOptions> ways(7);
+    ways[1].opacity = 0.6f;
+    ways[2].mode = BlendMode::ColorBurn, ways[2].fillRule = true, ways[2].opacity = 0.7f;
+    ways[3].mode = BlendMode::Dissolve, ways[3].opacity = 0.5f;
+    ways[4].preserveTransparency = true;
+    ways[5].restore = true;
+    ways[6].mode = BlendMode::Multiply;
+    std::set<std::vector<uint8_t>> seen;
+    for (const Mask& selection : {Mask{}, oval})
+        for (const FillOptions& way : ways) {
+            GradientOptions g;
+            g.from = {200, 30, 10, 255};
+            g.to = {10, 90, 250, 0};
+            g.dither = true;
+            g.fill = way;
+            seen.insert(same([&](Plane& p) { return fillGradient(p, canvas, {100, 90}, {700, 600}, g, selection); }));
+            seen.insert(same([&](Plane& p) { return fillPattern(p, canvas, builtinPatterns()[0].items[1], selection, way); }));
+            seen.insert(same([&](Plane& p) { return fillColor(p, canvas, ToolColor{Rgba8{9, 200, 40, 255}}, selection, way); }));
+        }
+    CHECK(seen.size() > 30);
+}
+
 // Gomme magique : l'effacement réparti sur les tuiles et la région, contre la formule appliquée pixel par pixel
 static void testMagicErasePixelByPixel476()
 {
@@ -61633,6 +61680,7 @@ static void testEllipseEdge()
     X(testSmoothingPerSampleAndCorners) \
     X(testHeldBrushKeepsItsArc476) \
     X(testMagicErasePixelByPixel476) \
+    X(testFillsSpreadOverTiles476) \
     X(testFiltersApart476) \
     X(testAbr) \
     X(testStrokeTail) \
