@@ -2074,8 +2074,8 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
     // (PhotoCraft #27962)
     if (!printed && !crop && canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
     if (!printed && s->converting()) target += QLatin1Char('/') + tr("Aperçu");
-    // L'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
-    const bool unnamed = layer && layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
+    // Sans calque actif, aucun nom ; l'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
+    const bool unnamed = !layer || layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
     // Seule la vue étirée porte la mention, jamais le nom du document imprimé (PhotoCraft #27921).
     QString modified;
     if (!printed && canvas->viewStretch() != 1.) modified = QLatin1Char(' ') + tr("[mis à l'échelle]");

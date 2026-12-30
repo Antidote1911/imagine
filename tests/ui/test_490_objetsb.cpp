@@ -159,6 +159,22 @@ private slots:
         QCOMPARE(*s->pathAt(0), path);
         s->setUnsaved(false);
     }
+
+    // Sans calque actif, l'onglet ne nomme rien : « (RVB/8) », jamais « (, RVB/8) »
+    void tabNamesNoLayer()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        s->addLayer();
+        QTabWidget* tabs = w.documentArea()->tabs();
+        const auto title = [&] { return tabs->tabText(tabs->currentIndex()); };
+        QTRY_VERIFY(title().contains(QStringLiteral(", RVB/8")));
+        s->deselectLayers();
+        QTRY_VERIFY2(title().contains(QStringLiteral("(RVB/8")), qPrintable(title()));
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest490ObjetsB> registered;
