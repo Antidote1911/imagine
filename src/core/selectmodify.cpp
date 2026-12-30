@@ -23,6 +23,37 @@ struct Window {
     float at(int x, int y) const { return v[static_cast<size_t>(y) * r.w + x]; }
 };
 
+// Les mêmes valeurs, de 0 à 255
+struct Levels {
+    Rect r;
+    std::vector<uint8_t> v;
+    uint8_t& at(int x, int y) { return v[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)]; }
+    uint8_t at(int x, int y) const { return v[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)]; }
+};
+
+// Donne à put(x, y, valeur) les valeurs de m sur le rectangle r ; hors du document : rien aux limites de la zone de travail,
+// sinon la valeur du bord le plus proche.
+template <class Put> void readEdges(const Mask& m, Rect r, bool atCanvasBounds, Put put)
+{
+    std::vector<uint8_t> row(static_cast<size_t>(m.width()));
+    for (int y = 0; y < r.h; ++y) {
+        int dy = r.y + y;
+        if (dy < 0 || dy >= m.height()) {
+            if (atCanvasBounds) continue;
+            dy = std::clamp(dy, 0, m.height() - 1);
+        }
+        m.readRow(dy, 0, m.width(), row.data());
+        for (int x = 0; x < r.w; ++x) {
+            int dx = r.x + x;
+            if (dx < 0 || dx >= m.width()) {
+                if (atCanvasBounds) continue;
+                dx = std::clamp(dx, 0, m.width() - 1);
+            }
+            put(x, y, row[static_cast<size_t>(dx)]);
+        }
+    }
+}
+
 // Le cadre de la sélection agrandi de halo ; hors du document : 0 aux limites de la zone de travail, sinon
 // la valeur du bord le plus proche (la sélection se prolonge).
 Window readWindow(const Mask& m, int halo, bool atCanvasBounds)
@@ -31,23 +62,7 @@ Window readWindow(const Mask& m, int halo, bool atCanvasBounds)
     Window w;
     w.r = {b.x - halo, b.y - halo, b.w + 2 * halo, b.h + 2 * halo};
     w.v.assign(static_cast<size_t>(w.r.w) * w.r.h, 0.0f);
-    std::vector<uint8_t> row(static_cast<size_t>(m.width()));
-    for (int y = 0; y < w.r.h; ++y) {
-        int dy = w.r.y + y;
-        if (dy < 0 || dy >= m.height()) {
-            if (atCanvasBounds) continue;
-            dy = std::clamp(dy, 0, m.height() - 1);
-        }
-        m.readRow(dy, 0, m.width(), row.data());
-        for (int x = 0; x < w.r.w; ++x) {
-            int dx = w.r.x + x;
-            if (dx < 0 || dx >= m.width()) {
-                if (atCanvasBounds) continue;
-                dx = std::clamp(dx, 0, m.width() - 1);
-            }
-            w.at(x, y) = row[static_cast<size_t>(dx)] / 255.0f;
-        }
-    }
+    readEdges(m, w.r, atCanvasBounds, [&](int x, int y, uint8_t v) { w.at(x, y) = v / 255.0f; });
     return w;
 }
 
@@ -239,20 +254,20 @@ void convolve(Window& w, float radius, bool trim = false)
 
 // Plus petite valeur sur les 2 reach + 1 pixels d'une ligne centrée en chaque point, de pas (dx, dy). Hors de la
 // fenêtre, rien ne compte. Les longueurs doublent d'une passe à l'autre.
-void lineMinimum(Window& w, int dx, int dy, int reach)
+void lineMinimum(Levels& w, int dx, int dy, int reach)
 {
     if (reach <= 0) return;
     const int width = w.r.w, height = w.r.h, n = 2 * reach + 1;
-    std::vector<float> next(w.v.size());
+    std::vector<uint8_t> next(w.v.size());
     // next(p) = min(v(p + a pas), v(p + b pas))
     const auto combine = [&](int a, int b) {
         parallelFor(static_cast<size_t>(height), [&](size_t row) {
-            float* out = next.data() + row * static_cast<size_t>(width);
-            std::fill_n(out, width, 1.0f);
+            uint8_t* out = next.data() + row * static_cast<size_t>(width);
+            std::fill_n(out, width, uint8_t{255});
             for (const int k : {a, b}) {
                 const int sx = k * dx, sy = static_cast<int>(row) + k * dy;
                 if (sy < 0 || sy >= height) continue;
-                const float* src = w.v.data() + static_cast<size_t>(sy) * static_cast<size_t>(width);
+                const uint8_t* src = w.v.data() + static_cast<size_t>(sy) * static_cast<size_t>(width);
                 for (int x = std::max(0, -sx); x < std::min(width, width - sx); ++x) out[x] = std::min(out[x], src[x + sx]);
             }
         });
@@ -268,8 +283,13 @@ void lineMinimum(Window& w, int dx, int dy, int reach)
 Mask erodeOctagon(const Mask& m, int r, bool atCanvasBounds)
 {
     if (m.empty() || r <= 0) return m;
-    const Window from = readWindow(m, r + 1, atCanvasBounds);
-    Window w = from;
+    // Des plus petites valeurs seulement : les octets suffisent, un contour gardé loin hors de l'image tient en mémoire
+    const Rect image = m.bounds();
+    Levels from;
+    from.r = {image.x - r - 1, image.y - r - 1, image.w + 2 * r + 2, image.h + 2 * r + 2};
+    from.v.assign(static_cast<size_t>(from.r.w) * static_cast<size_t>(from.r.h), 0);
+    readEdges(m, from.r, atCanvasBounds, [&](int x, int y, uint8_t v) { from.at(x, y) = v; });
+    Levels w = from;
     const int square = r / 2, diamond = r - square;
     lineMinimum(w, 1, 0, square);
     lineMinimum(w, 0, 1, square);
@@ -277,11 +297,11 @@ Mask erodeOctagon(const Mask& m, int r, bool atCanvasBounds)
     lineMinimum(w, 1, 1, diagonal);
     lineMinimum(w, 1, -1, diagonal);
     for (int cross = 2 * diagonal; cross < diamond; ++cross) {
-        const Window v = w;
+        const Levels v = w;
         parallelFor(static_cast<size_t>(w.r.h), [&](size_t row) {
             const int y = static_cast<int>(row);
             for (int x = 0; x < w.r.w; ++x) {
-                float least = v.at(x, y);
+                uint8_t least = v.at(x, y);
                 if (x > 0) least = std::min(least, v.at(x - 1, y));
                 if (x + 1 < w.r.w) least = std::min(least, v.at(x + 1, y));
                 if (y > 0) least = std::min(least, v.at(x, y - 1));
@@ -291,7 +311,11 @@ Mask erodeOctagon(const Mask& m, int r, bool atCanvasBounds)
         });
     }
     for (size_t i = 0; i < w.v.size(); ++i) w.v[i] = std::min(w.v[i], from.v[i]);
-    return writeWindow(w, m.width(), m.height());
+    std::vector<uint8_t> out(static_cast<size_t>(m.width()) * static_cast<size_t>(m.height()), 0);
+    const Rect in = w.r.intersected(m.extent());
+    for (int y = in.y; y < in.bottom(); ++y)
+        std::copy_n(&w.at(in.x - w.r.x, y - w.r.y), in.w, out.data() + static_cast<size_t>(y) * static_cast<size_t>(m.width()) + in.x);
+    return Mask::fromBytes(m.width(), m.height(), out.data(), m.width());
 }
 
 } // namespace

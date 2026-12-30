@@ -4451,11 +4451,23 @@ void Session::moveOutlineTo(const img::Mask& start, int dx, int dy, bool carried
     emit selectionChanged();
 }
 
-void Session::keepWholeOutline(img::Mask whole, QPoint origin, const img::Mask& shown)
+void Session::forgetWholeOutline(const img::Mask& shown)
 {
     std::erase_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == shown; });
+}
+
+void Session::keepWholeOutline(img::Mask whole, QPoint origin, const img::Mask& shown)
+{
+    forgetWholeOutline(shown);
     if (wholeOutlines_.size() >= 16) wholeOutlines_.erase(wholeOutlines_.begin());
     wholeOutlines_.push_back({std::move(whole), origin, shown});
+}
+
+std::optional<Session::WholeOutline> Session::wholeOutlineOf(const img::Mask& shown) const
+{
+    if (movingOutline_ && movingOutline_->shown == shown) return movingOutline_;
+    const auto it = std::ranges::find_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == shown; });
+    return it != wholeOutlines_.end() ? std::optional(*it) : std::nullopt;
 }
 
 void Session::endMoveOutline() { commit(tr("Déplacer la sélection")); }
@@ -4562,9 +4574,7 @@ void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const Q
     img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(doc_.width(), doc_.height());
     // Ce qui dépasse de l'image, dans la sélection ou dans la forme, se combine de même (PhotoCraft #18117)
     std::optional<WholeOutline> before;
-    if (movingOutline_ && movingOutline_->shown == result) before = movingOutline_;
-    else if (const auto it = std::ranges::find_if(wholeOutlines_, [&](const WholeOutline& o) { return o.shown == result; }); it != wholeOutlines_.end()) before = *it;
-    if (op == img::Mask::Op::Replace) before.reset();
+    if (op != img::Mask::Op::Replace) before = wholeOutlineOf(result);
     const QRect image = docRect();
     QRect area = image;
     if (before) area = area.united(QRect(before->origin, QSize(before->whole.width(), before->whole.height())));
@@ -4579,7 +4589,8 @@ void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const Q
     }
     result.combine(shape, op);
     makeSelection(std::move(result), label);
-    if (whole.empty() || !doc_.hasSelection()) return;
+    if (!doc_.hasSelection()) return;
+    if (whole.empty()) return forgetWholeOutline(doc_.selection()); // une autre sélection, égale dans l'image, dépassait peut-être
     whole.combine(img::placeMask(doc_.selection(), -area.x(), -area.y(), area.width(), area.height()), img::Mask::Op::Add);
     keepWholeOutline(std::move(whole), area.topLeft(), doc_.selection());
 }
@@ -5718,7 +5729,19 @@ void Session::modifySelection(Modify kind, double value, bool atCanvasBounds)
     case Modify::Border: setSelection(img::borderSelection(m, r), tr("Cadre")); break;
     case Modify::Smooth: setSelection(img::smoothSelection(m, r, atCanvasBounds), tr("Lisser")); break;
     case Modify::Expand: setSelection(img::expandSelection(m, r, atCanvasBounds), tr("Dilater")); break;
-    case Modify::Contract: setSelection(img::contractSelection(m, r, atCanvasBounds), tr("Contracter")); break;
+    case Modify::Contract:
+        // Aux limites de la zone de travail, le retrait part du vrai contour, même hors de l'image : là où il la traverse, il n'y
+        // a pas de bord (PhotoCraft #26970)
+        if (const auto known = atCanvasBounds ? wholeOutlineOf(m) : std::nullopt) {
+            img::Mask whole = img::contractSelection(known->whole, r, true);
+            img::Mask shown = img::placeMask(whole, known->origin.x(), known->origin.y(), doc_.width(), doc_.height());
+            const QPoint origin = known->origin;
+            setSelection(std::move(shown), tr("Contracter"));
+            if (doc_.hasSelection()) keepWholeOutline(std::move(whole), origin, doc_.selection());
+            break;
+        }
+        setSelection(img::contractSelection(m, r, atCanvasBounds), tr("Contracter"));
+        break;
     case Modify::Feather: setSelection(img::featherSelection(m, static_cast<float>(value), atCanvasBounds), tr("Contour progressif")); break;
     }
 }
@@ -5753,6 +5776,7 @@ void Session::selectAll()
     const img::Rect r = board >= 0 ? doc_.layer(board).artboard->rect.intersected(doc_.bounds()) : img::Rect{};
     if (!r.empty()) setSelection(img::Mask::rect(doc_.width(), doc_.height(), r), tr("Tout sélectionner"));
     else setSelection(img::Mask::all(doc_.width(), doc_.height()), tr("Sélectionner la zone de travail")); // (#31841)
+    if (doc_.hasSelection()) forgetWholeOutline(doc_.selection()); // rien ne dépasse
 }
 
 void Session::deselect()

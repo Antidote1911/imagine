@@ -2579,6 +2579,7 @@ private:
     bool liftCopies_ = false;
     std::optional<img::LiftedPixels> lifting_; // pixels sélectionnés en cours de déplacement
     void keepWholeOutline(img::Mask whole, QPoint origin, const img::Mask& shown);
+    void forgetWholeOutline(const img::Mask& shown);
     struct WholeOutline {
         img::Mask whole;
         QPoint origin;
@@ -2586,6 +2587,7 @@ private:
     };
     std::vector<WholeOutline> wholeOutlines_; // les dernières, qu'Annuler peut rendre
     std::optional<WholeOutline> movingOutline_;
+    std::optional<WholeOutline> wholeOutlineOf(const img::Mask& shown) const; // vide : rien ne dépasse de l'image
     QPoint liftedBy_;
     img::Plane liftedFrom_; // la cible avant le déplacement (rendue si rien n'a bougé)
     img::Mask liftedSelection_; // la sélection d'avant, reprise par un simple clic
