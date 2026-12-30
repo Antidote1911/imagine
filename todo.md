@@ -72,7 +72,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       plusieurs formes ou un groupe (#30852), Aller à la première image (#32234), information de la barre d'état propre à chaque
       document (#27867), Supprimer grisé quand aucun calque ne resterait (#30492), verrou des tranches gardé par une copie
       (#30832), mode dans l'info-bulle des motifs, première valeur d'une variable répétée.
-- [ ] Ouvrir en tant qu'objet dynamique ne prend qu'un fichier ; PhotoCraft en ouvre plusieurs, dans l'ordre choisi (#28779).
+- [x] Ouvrir en tant qu'objet dynamique accepte plusieurs fichiers : un document par fichier, dans l'ordre choisi (#28779), série
+      451 (`openSeveralAsSmartObjects`).
 - [ ] Info-bulle d'un motif : le mode n'est donné que pour un motif qui garde ses valeurs d'origine ; un motif RVB 8 bits n'en dit
       rien.
 - [ ] Pinceau maintenu en place avec une courbe d'angle : PhotoCraft trace l'arc avant le point d'arrêt (dynamics.rs,
@@ -94,8 +95,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       copié d'Inkscape, d'Illustrator ou d'un navigateur reste à essayer.
 - [x] Étapes Réduction du bruit et centre du Flou radial dans les actions `.atn` (#31790, #30156), série 450 (`testDenoiseEvent`,
       `testRadialBlurEvent`). Non essayé avec un fichier d'un vrai Photoshop.
-- [ ] Un fichier SVG piégé (renvois `<use>` imbriqués) peut bloquer Imagine à l'ouverture ou à l'importation ; seul Coller le
-      refuse. En cours (lot 474).
+- [x] SVG piégé (renvois, motifs, masques ou marqueurs qui se répètent, svgz trop gros) : refusé avec un message partout où Qt
+      lirait un SVG, série 451 (`svgguard.cpp`, `test_474_calques.cpp`).
+- [ ] SVG : la garde borne les répétitions, pas la surface peinte ; un très grand dessin plein de masques peut rester long (lot
+      479).
 - [ ] Verrouiller les calques : l'Arrière-plan est toujours laissé tel quel ; PhotoCraft le verrouille encore quand une action est
       rejouée ou qu'un groupe est choisi (#30758).
 - [x] Lot calques de la série 448 (`test_464_calques.cpp`) : roue dentée de l'Ellipse, à part de celle du Rectangle (#13233) ;
@@ -2396,10 +2399,11 @@ est terminée. Les écarts qui restent sont en section 7.
       64, 40 ou 24 cases sur le grand côté ; 40 est une valeur intermédiaire
 - [ ] Menus du clic droit, « Nettoyage du calque » (Améliorer le contour) reste grisé.
       Les barres de défilement recouvrent le bord de la vue au lieu d'être à côté.
-- [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
-      fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
-      propres dessins, pas ceux de Photoshop). Groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer…
-      (`.asl`, `core/psd/asl.h` avec importation des motifs). Les contours de calques vectoriels ne sont pas traités comme des tracés.
+- [x] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en fait deux, tons clairs
+      et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses propres dessins, pas ceux de
+      Photoshop). Groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer… (`.asl`,
+      `core/psd/asl.h` avec importation des motifs). Les effets d'un calque de forme rempli suivent son tracé (#233), série 451
+      (`testEffectsFollowPath`).
 - [x] Panneau Styles. Vue en grille avec filtre par groupe, vue en liste et
       renommage des groupes et des styles de l’utilisateur.
 - [x] Styles de calque. « Définir par défaut » persiste après fermeture d’Imagine.
