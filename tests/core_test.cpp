@@ -41278,7 +41278,7 @@ struct CurveOracle {
 static void testCurvesLightAndSumsCostTheirArea()
 {
     using K = FilterLayer::Kind;
-    enum What { CurvedPixels, CurvedGroup, CurvedFill, CurvedAdjustment, ComparedAdjustment, Exposure, Highlights, Sums, CurvedFilter, ComparedSums, CurvedMultiply, UnderFilter, Count };
+    enum What { CurvedPixels, CurvedGroup, CurvedFill, CurvedAdjustment, ComparedAdjustment, Exposure, Highlights, Sums, CurvedFilter, ComparedSums, CurvedMultiply, Count };
     const auto scene = [](int w, int h, ColorMode mode, int ground, int count, int only, bool everywhere) {
         Document d(w, h);
         std::vector<Layer> out;
@@ -41357,11 +41357,6 @@ static void testCurvesLightAndSumsCostTheirArea()
             if (what == Sums || what == ComparedSums) sums(k / Count + (what == ComparedSums ? 3 : 0));
             if (what == ComparedSums) l.advanced.blendIf[0][side].white[0] = 160;
             if (what == CurvedFilter) sums(k / Count + 1), curve();
-            if (what == UnderFilter) { // seul ce qui est dessous compte : même un fond à demi transparent ne demande rien au filtre
-                sums(k / Count + k % 3);
-                l.advanced.curves = curveOn(mode, 0, 1, {{0, .2f}, {.5f, .9f}, {1, .4f}});
-                l.advanced.blendIf[0][1].white[0] = 160;
-            }
             out.push_back(l);
         }
         d.restore(std::move(out), 0);
@@ -41423,7 +41418,7 @@ static void testCurvesLightAndSumsCostTheirArea()
     // Le temps de calcul (processeur) suit la surface. Moins pour un réglage sur un fond à demi transparent : sa couleur compte partout
     for (const auto& [only, mode, ground] : {std::tuple{CurvedPixels, ColorMode::Rgb, 0}, {CurvedAdjustment, ColorMode::Rgb, 0}, {ComparedAdjustment, ColorMode::Rgb, 0}, {Exposure, ColorMode::Rgb, 0},
                                              {Sums, ColorMode::Rgb, 0}, {CurvedPixels, ColorMode::Rgb, 1}, {CurvedGroup, ColorMode::Rgb, 1}, {CurvedPixels, ColorMode::Lab, 0},
-                                             {CurvedPixels, ColorMode::Lab, 1}, {UnderFilter, ColorMode::Rgb, 1}}) {
+                                             {CurvedPixels, ColorMode::Lab, 1}}) {
         const auto best = [&](bool everywhere) {
             Document d = scene(1500, 1000, ColorMode::Rgb, ground, 4, only, everywhere);
             if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));

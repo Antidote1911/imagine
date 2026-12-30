@@ -780,25 +780,6 @@ private:
         }
         return true;
     }
-    // Le cadre des pixels qui changent, fondus avec eux-mêmes
-    static Rect unsettled(const Buf& b)
-    {
-        int x0 = b.rect.w, x1 = 0, y0 = b.rows(), y1 = 0;
-        for (int y = 0; y < b.rows(); ++y) {
-            const PxF *const row = b.row(y), *const end = row + b.rect.w;
-            const PxF* const from = std::find_if_not(row, end, still);
-            if (from == end) continue;
-            x0 = std::min(x0, static_cast<int>(from - row)), y0 = std::min(y0, y), y1 = y + 1;
-            for (int x = b.rect.w; x > x1; --x)
-                if (!still(row[x - 1])) x1 = x;
-        }
-        return x1 > x0 ? Rect{b.rect.x + x0, b.rect.y + y0, x1 - x0, y1 - y0} : Rect{};
-    }
-    // Les courbes ou les curseurs de Fusion si regardent-ils ce que rend le calque lui-même ?
-    bool comparesOwn(const Layer& l) const
-    {
-        return CurveWeight(l, c_, 0).any() || (blendIf(l) && std::ranges::any_of(l.advanced.blendIf, [](const auto& sides) { return !sides[0].full(); }));
-    }
     // Le même calcul hors de part, là où le calque ne peint rien : le mélange d'un pixel avec lui-même ne change que ceux qui
     // sont à demi transparents, au dernier bit, ou qui dépassent 1
     void blendIfAround(const Layer& l, Buf& b, Rect part) const
@@ -1110,22 +1091,16 @@ private:
     {
         const Layer& l = layer(i);
         // Un filtre masqué ne se calcule qu'autour de ce qu'il montre, quand le résultat y est le même au bit près. Fusionner si
-        // touche aussi les pixels à demi transparents du reste : ceux qui comparent ce que rend le filtre l'y demandent
+        // touche aussi les pixels à demi transparents du reste : seulement s'il n'y en a pas
         if (halves_ == 1 && b.rect.x >= 0 && !probe_) {
-            Rect part = doc_.shownReach(l, b.rect, true);
-            if (part.empty()) return;
-            const bool folds = part != b.rect && conditional(l) && !settledAround(b, part);
-            if (folds) {
-                const std::vector<float> m = masks(l, part);
-                if (std::all_of(m.begin(), m.end(), [](float v) { return v <= 0.f; })) return; // comme filterOn
-                if (comparesOwn(l)) part = part.united(unsettled(b));
-            }
-            if (part != b.rect && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
+            const Rect part = doc_.shownReach(l, b.rect, true);
+            const bool aside = !conditional(l) || settledAround(b, part);
+            if (part.empty() && aside) return;
+            if (aside && part != b.rect && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
                 const Rect wide = l.filterLayer->source(part, b.rect);
                 Buf in = cut(b, part);
                 if (wide == b.rect) filterOn(i, clipped, b, in);
                 else filterOn(i, clipped, cut(b, wide), in, b.rect);
-                if (folds) foldAround(l, b, part);
                 putBack(in, b);
                 return;
             }
