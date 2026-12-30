@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -414,49 +415,128 @@ bool hasLocalForms(const QRawFont& font, const std::string& tag)
     return it->second;
 }
 
+namespace {
+
+using Buffer = std::unique_ptr<hb_buffer_t, decltype(&hb_buffer_destroy)>;
+
+Buffer shaped(ShapedFace& face, const QString& text, int from, int to, hb_language_t language)
+{
+    Buffer b(hb_buffer_create(), hb_buffer_destroy);
+    hb_buffer_add_utf16(b.get(), reinterpret_cast<const uint16_t*>(text.utf16()), static_cast<int>(text.size()), static_cast<unsigned>(from), to - from);
+    hb_buffer_set_cluster_level(b.get(), HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
+    hb_buffer_set_language(b.get(), language);
+    hb_buffer_guess_segment_properties(b.get());
+    hb_shape(face.font.get(), b.get(), nullptr, 0);
+    return b;
+}
+
+// Une mise en forme : ses glyphes par caractère de départ, dans l'ordre du texte
+struct Cluster {
+    const hb_glyph_info_t* glyphs;
+    const hb_glyph_position_t* places;
+    unsigned count;
+    int next; // début du suivant
+    int advance() const
+    {
+        int sum = 0;
+        for (unsigned k = 0; k < count; ++k) sum += places[k].x_advance;
+        return sum;
+    }
+};
+
+std::map<int, Cluster> clustersOf(const Buffer& b, int to)
+{
+    unsigned n = 0;
+    const hb_glyph_info_t* const g = hb_buffer_get_glyph_infos(b.get(), &n);
+    const hb_glyph_position_t* const p = hb_buffer_get_glyph_positions(b.get(), &n);
+    std::map<int, Cluster> out;
+    for (unsigned i = 0, e; i < n; i = e) {
+        for (e = i + 1; e < n && g[e].cluster == g[i].cluster;) ++e;
+        out.emplace(static_cast<int>(g[i].cluster), Cluster{g + i, p + i, e - i, to});
+    }
+    for (auto it = out.begin(); it != out.end(); ++it)
+        if (const auto after = std::next(it); after != out.end()) it->second.next = after->first;
+    return out;
+}
+
+// Chaque morceau d'une seule écriture : la mise en forme prend celle de son premier caractère
+void forEachScript(const QString& text, int from, int to, const std::function<void(int, int, QChar::Script)>& fn)
+{
+    const auto step = [&](int i) { return i + 1 < to && text[i].isHighSurrogate() && text[i + 1].isLowSurrogate() ? 2 : 1; };
+    const auto scriptAt = [&](int i) { return step(i) == 2 ? QChar::script(QChar::surrogateToUcs4(text[i], text[i + 1])) : text[i].script(); };
+    for (int i = from; i < to;) {
+        const auto script = scriptAt(i);
+        int e = i + step(i);
+        while (e < to && (scriptAt(e) == script || scriptAt(e) <= QChar::Script_Common)) e += step(e);
+        if (script > QChar::Script_Common) fn(i, e, script);
+        i = e;
+    }
+}
+
+} // namespace
+
 std::vector<LocalForm> localForms(const QRawFont& raw, const QString& text, int from, int to, const std::string& tag)
 {
     std::vector<LocalForm> out;
     if (from >= to || !hasLocalForms(raw, tag)) return out;
     ShapedFace& face = shapedFace(raw);
-    using Buffer = std::unique_ptr<hb_buffer_t, decltype(&hb_buffer_destroy)>;
-    const auto shaped = [&](hb_language_t language) {
-        Buffer b(hb_buffer_create(), hb_buffer_destroy);
-        hb_buffer_add_utf16(b.get(), reinterpret_cast<const uint16_t*>(text.utf16()), static_cast<int>(text.size()), static_cast<unsigned>(from), to - from);
-        hb_buffer_set_cluster_level(b.get(), HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
-        hb_buffer_set_language(b.get(), language);
-        hb_buffer_guess_segment_properties(b.get());
-        hb_shape(face.font.get(), b.get(), nullptr, 0);
-        return b;
-    };
-    const Buffer usual = shaped(hb_language_get_default()), local = shaped(languageOf(tag));
-    unsigned n = 0, m = 0;
-    const hb_glyph_info_t* const a = hb_buffer_get_glyph_infos(usual.get(), &n);
-    const hb_glyph_info_t* const b = hb_buffer_get_glyph_infos(local.get(), &m);
-    const hb_glyph_position_t* const pa = hb_buffer_get_glyph_positions(usual.get(), &n);
-    const hb_glyph_position_t* const pb = hb_buffer_get_glyph_positions(local.get(), &m);
-    // Caractère par caractère : là où une ligature ne se fait plus, les glyphes de Qt restent
-    const int em = static_cast<int>(hb_face_get_upem(face.face.get()));
-    for (unsigned i = 0, j = 0; i < n && j < m;) {
-        const auto end = [](const hb_glyph_info_t* g, unsigned k, unsigned count) {
-            unsigned e = k + 1;
-            while (e < count && g[e].cluster == g[k].cluster) ++e;
-            return e;
-        };
-        const bool back = HB_DIRECTION_IS_BACKWARD(hb_buffer_get_direction(usual.get()));
-        if (a[i].cluster != b[j].cluster) { // rejoindre l'autre
-            ((a[i].cluster < b[j].cluster) != back ? i : j)++;
-            continue;
+    const double em = hb_face_get_upem(face.face.get());
+    forEachScript(text, from, to, [&](int a, int b, QChar::Script) {
+        const Buffer usual = shaped(face, text, a, b, hb_language_get_default()), local = shaped(face, text, a, b, languageOf(tag));
+        const std::map<int, Cluster> theirs = clustersOf(local, b);
+        // Caractère par caractère : là où les lettres liées ne sont pas les mêmes, les glyphes de Qt restent
+        for (const auto& [at, was] : clustersOf(usual, b)) {
+            const auto it = theirs.find(at);
+            if (it == theirs.end() || it->second.next != was.next) continue;
+            const Cluster& now = it->second;
+            if (now.count == was.count) {
+                for (unsigned k = 0; k < now.count; ++k)
+                    if (const auto g = now.glyphs[k].codepoint; g != was.glyphs[k].codepoint && g != 0 && std::abs(now.places[k].x_advance - was.places[k].x_advance) * 20 <= em)
+                        out.push_back({at, was.glyphs[k].codepoint, {{g}}});
+            } else if (was.count == 1 && std::abs(now.advance() - was.advance()) * 20 <= em) {
+                LocalForm form{at, was.glyphs[0].codepoint, {}};
+                double pen = 0;
+                for (unsigned k = 0; k < now.count; ++k) {
+                    const hb_glyph_position_t& p = now.places[k];
+                    form.local.push_back({now.glyphs[k].codepoint, (pen + p.x_offset) / em, -p.y_offset / em});
+                    pen += p.x_advance;
+                }
+                if (std::ranges::none_of(form.local, [](const LocalGlyph& g) { return g.glyph == 0; })) out.push_back(std::move(form));
+            }
         }
-        const unsigned ei = end(a, i, n), ej = end(b, j, m);
-        const auto next = [&](const hb_glyph_info_t* g, unsigned e, unsigned count) { return e < count ? static_cast<int64_t>(g[e].cluster) : -1; };
-        if (ei - i == ej - j && next(a, ei, n) == next(b, ej, m))
-            for (unsigned k = 0; k < ei - i; ++k)
-                if (a[i + k].codepoint != b[j + k].codepoint && b[j + k].codepoint != 0 && std::abs(pa[i + k].x_advance - pb[j + k].x_advance) * 20 <= em)
-                    out.push_back({static_cast<int>(a[i].cluster), a[i + k].codepoint, b[j + k].codepoint});
-        i = ei, j = ej;
-    }
+    });
     return out;
+}
+
+std::vector<int> unboundLetters(const QRawFont& raw, const QString& text, int from, int to, const std::string& tag)
+{
+    std::vector<int> out;
+    if (from >= to || !hasLocalForms(raw, tag)) return out;
+    ShapedFace& face = shapedFace(raw);
+    forEachScript(text, from, to, [&](int a, int b, QChar::Script script) {
+        // Les lettres arabes ou indiennes tiennent les unes aux autres : seules les ligatures de celles-ci se défont
+        if (script != QChar::Script_Latin && script != QChar::Script_Greek && script != QChar::Script_Cyrillic) return;
+        const Buffer usual = shaped(face, text, a, b, hb_language_get_default()), local = shaped(face, text, a, b, languageOf(tag));
+        const std::map<int, Cluster> bound = clustersOf(usual, b);
+        for (const auto& [at, cluster] : clustersOf(local, b))
+            if (!bound.contains(at) && !text[at].isMark()) out.push_back(at);
+    });
+    return out;
+}
+
+bool geminate(const QRawFont& raw, const QString& text, int index, const std::string& tag)
+{
+    if (!QByteArray::fromStdString(tag).toLower().startsWith("ca") || index < 0 || index + 3 > text.size()) return false;
+    const QString three = text.mid(index, 3);
+    if (three[0].toLower() != u'l' || three[1] != QChar(0xB7) || three[2].toLower() != u'l' || !hasLocalForms(raw, tag)) return false;
+    ShapedFace& face = shapedFace(raw);
+    const auto width = [&](const QString& s, hb_language_t language) {
+        const Buffer b = shaped(face, s, 0, static_cast<int>(s.size()), language);
+        return Cluster{nullptr, hb_buffer_get_glyph_positions(b.get(), nullptr), hb_buffer_get_length(b.get()), 0}.advance();
+    };
+    const QString joined = QString(QChar(three[0] == u'l' ? 0x140 : 0x13F)) + three[2];
+    const int local = width(three, languageOf(tag));
+    return raw.supportsCharacter(joined[0]) && local != width(three, hb_language_get_default()) && local == width(joined, hb_language_get_default());
 }
 
 bool hasSmallCaps(const QFont& font)

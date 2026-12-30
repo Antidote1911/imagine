@@ -481,6 +481,9 @@ bool sameFormat(const Span& a, const Span& b)
     return a.font == b.font && a.font.wordSpacing() == b.font.wordSpacing() && a.shift == b.shift && !((a.style.styles ^ b.style.styles) & img::CharStyle::FauxBold);
 }
 
+// Ce qui tient la place du point de « l·l », dessiné avec le premier « l »
+constexpr QChar kGeminateRoom(0x200C);
+
 // Styles du paragraphe [offset, offset + longueur[ en formats de Qt ; cuts : les endroits, dans le paragraphe, où un mot se
 // coupe au milieu d'une ligature, que Qt sépare entre deux formats
 QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QString& para, int offset, bool spaced, bool aliased, const std::set<int>& cuts)
@@ -525,6 +528,10 @@ QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QStr
     const auto blank = [&](int i) { return para[i] == u' ' || para[i] == QChar::Nbsp; };
     for (int i = 1; i < size; ++i)
         if (blank(i) && blank(i - 1) && info.spanAt(offset + i).font.wordSpacing() != 0) parts.insert(i);
+    // La place vide d'un « ŀl » catalan ne s'écarte pas
+    const auto hollow = [&](int i) { return i > 0 && para[i] == kGeminateRoom && (para[i - 1] == QChar(0x140) || para[i - 1] == QChar(0x13F)) && info.spanAt(offset + i).font.letterSpacing() != 0; };
+    for (int i = 1; i < size; ++i)
+        if (hollow(i)) parts.insert({i, i + 1});
     for (const int at : parts)
         for (qsizetype k = 0; k < out.size(); ++k) {
             QTextLayout::FormatRange tail = out[k];
@@ -535,6 +542,12 @@ QList<QTextLayout::FormatRange> formatsOf(const TextLayoutInfo& info, const QStr
             out[k].length = at - out[k].start;
             out.insert(k + 1, tail);
             break;
+        }
+    for (auto& f : out)
+        if (hollow(f.start)) {
+            QFont font = f.format.font();
+            font.setLetterSpacing(QFont::AbsoluteSpacing, 0);
+            f.format.setFont(font);
         }
     return out;
 }
@@ -618,6 +631,19 @@ bool startsRightToLeft(QStringView text)
                (c >= 0x1E800 && c < 0x1F000);
     }
     return false;
+}
+
+// Catalan : « l·l » se dessine « ŀl » dans une police qui le demande, le point prenant une place vide
+static void joinGeminates(TextLayoutInfo& info)
+{
+    for (qsizetype i = info.text.indexOf(QChar(0xB7)) - 1; i >= -1; i = info.text.indexOf(QChar(0xB7), i + 2) - 1) {
+        if (i < 0) continue;
+        const int at = static_cast<int>(i);
+        const Span& s = info.spanAt(at);
+        if (s.end < at + 3 || !geminate(QRawFont::fromFont(s.font), info.text, at, s.style.language)) continue;
+        info.text[i] = QChar(info.text[i] == u'l' ? 0x140 : 0x13F);
+        info.text[i + 1] = kGeminateRoom;
+    }
 }
 
 QString drawnDigits(const TextLayoutInfo& info)
@@ -1109,20 +1135,35 @@ Cell inkOf(const TextLayoutInfo& info, const TextLayoutInfo::Line& l, const std:
 }
 
 // Les glyphes de la langue de chaque caractère, à la place de ceux de Qt
-QList<quint32> localGlyphs(const TextLayoutInfo& info, const QGlyphRun& run, int offset)
+QGlyphRun localRun(const TextLayoutInfo& info, QGlyphRun run, int offset)
 {
-    QList<quint32> glyphs = run.glyphIndexes();
-    if (info.localForms.empty()) return glyphs;
+    if (info.localForms.empty()) return run;
+    const auto glyphs = run.glyphIndexes();
+    const auto places = run.positions();
     const auto indices = run.stringIndexes();
-    for (qsizetype i = 0; i < std::min(glyphs.size(), indices.size()); ++i)
-        if (const auto it = info.localForms.find({offset + static_cast<int>(indices[i]), glyphs[i]}); it != info.localForms.end()) glyphs[i] = it->second;
-    return glyphs;
+    const double em = run.rawFont().pixelSize();
+    QList<quint32> outGlyphs;
+    QList<QPointF> outPlaces;
+    QList<qsizetype> outIndices;
+    for (qsizetype i = 0; i < std::min(glyphs.size(), indices.size()); ++i) {
+        const auto it = info.localForms.find({offset + static_cast<int>(indices[i]), glyphs[i]});
+        const std::vector<LocalGlyph> own = it == info.localForms.end() ? std::vector<LocalGlyph>{{glyphs[i]}} : it->second;
+        for (const LocalGlyph& g : own) {
+            outGlyphs << g.glyph;
+            outPlaces << places[i] + QPointF(g.x, g.y) * em;
+            outIndices << indices[i];
+        }
+    }
+    run.setGlyphIndexes(outGlyphs);
+    run.setPositions(outPlaces);
+    run.setStringIndexes(outIndices);
+    return run;
 }
 
 // widen : la largeur de ses glyphes ; un accent suit alors celle de sa lettre
 QGlyphRun positionedRun(const TextLayoutInfo& info, QGlyphRun run, int offset, double widen)
 {
-    if (!info.localForms.empty()) run.setGlyphIndexes(localGlyphs(info, run, offset));
+    run = localRun(info, std::move(run), offset);
     if (info.glyphOffsets.empty()) return run;
     auto positions = run.positions();
     const auto indices = run.stringIndexes();
@@ -1505,6 +1546,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
     const auto leadingIn = [&](const img::ParaStyle& ps, int from, int to) { return most(from, to, [&ps](const Span& s) { return ps.leadingOf(s.style); }); };
     const QString typed = info->text;
     info->text = drawnDigits(*info); // même longueur : les chiffres changés sont tous du plan de base
+    if (!t.vertical) joinGeminates(*info);
     const QStringList paragraphs = info->text.split(QLatin1Char('\n'));
     const QStringList typedParagraphs = typed.split(QLatin1Char('\n'));
     int offset = 0;
@@ -1582,7 +1624,11 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 flow.emplace(*area, info->lines.empty() ? area->bounds()[1] + up : baseline + paraLeading, up, down, paraLeading, info->spanAt(offset).style.size);
             }
             auto layout = spaced ? std::make_unique<QTextLayout>(para, layoutFont(info->font)) : std::make_unique<QTextLayout>(para, info->font, device72());
-            layout->setFormats(formatsOf(*info, para, offset, spaced, t.antialias == img::TextContent::AntiAlias::None, cuts));
+            std::set<int> apart = cuts;
+            for (const Span& s : info->spans)
+                if (!s.style.language.empty())
+                    for (const int at : unboundLetters(QRawFont::fromFont(s.font), para, std::max(0, s.start - offset), std::min(static_cast<int>(para.size()), s.end - offset), s.style.language)) apart.insert(at);
+            layout->setFormats(formatsOf(*info, para, offset, spaced, t.antialias == img::TextContent::AntiAlias::None, apart));
             QTextOption opt;
             opt.setWrapMode(area ? QTextOption::WordWrap : t.box ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::NoWrap);
             const bool justified = t.box && ps.justify != img::TextContent::Justify::None;
@@ -2513,7 +2559,8 @@ void forEachLetter(const TextLayoutInfo& info, const std::function<void(const QP
         one.endLayout();
         if (!line.isValid()) continue;
         QPainterPath p;
-        for (const QGlyphRun& run : one.glyphRuns()) {
+        for (const QGlyphRun& raw : runsOf(one)) {
+            const QGlyphRun run = localRun(info, raw, g.start);
             const QRawFont font = run.rawFont();
             if (bitmapFont(font)) continue;
             const QList<quint32> glyphs = run.glyphIndexes();
@@ -2817,10 +2864,22 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
         painter.setFont(plain);
         painter.setTransform(verticalPlacement(g, fm, ch), true);
         painter.setTransform(slantOf(s.style), true);
-        painter.drawText(QPointF(0, 0), ch);
+        QPainterPath p;
+        if (const auto own = info.localForms.lower_bound({g.start, 0}); own != info.localForms.end() && own->first.first < g.start + g.length) {
+            QTextLayout one(ch, plain, painter.device());
+            one.beginLayout();
+            const QTextLine line = one.createLine();
+            one.endLayout();
+            for (const QGlyphRun& raw : runsOf(one)) {
+                const QGlyphRun run = localRun(info, raw, g.start);
+                painter.drawGlyphRun(QPointF(0, -line.ascent()), run);
+                for (qsizetype i = 0; i < run.glyphIndexes().size(); ++i) p.addPath(run.rawFont().pathForGlyph(run.glyphIndexes()[i]).translated(run.positions()[i] - QPointF(0, line.ascent())));
+            }
+        } else {
+            painter.drawText(QPointF(0, 0), ch);
+            if (s.style.has(img::TextContent::FauxBold)) p.addText(QPointF(0, 0), layoutFont(plain), ch);
+        }
         if (s.style.has(img::TextContent::FauxBold)) {
-            QPainterPath p;
-            p.addText(QPointF(0, 0), layoutFont(plain), ch);
             painter.strokePath(p, QPen(colorOf(s.style), fauxBoldWidth(s.font), Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
         }
         painter.restore();
@@ -3312,10 +3371,9 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
 
 // La langue du panneau Caractère choisit des formes : ș et ț en roumain, б en serbe, les idéogrammes de chaque pays. Qt met tout en
 // forme dans la langue du système et n'offre pas d'en changer : les glyphes qu'une autre remplace sont repris ici, à leur place
-// (PhotoCraft donne la langue à sa mise en forme). Le texte vertical, que Qt dessine caractère par caractère, garde les siens
+// (PhotoCraft donne la langue à sa mise en forme). layoutLines() a déjà séparé les lettres qu'elle ne lie pas
 static void findLocalForms(TextLayoutInfo& info)
 {
-    if (info.vertical) return;
     std::vector<const Span*> asked; // plages dont la police, ou celles qui la remplacent pour ces langues, a des formes à elles
     for (const Span& s : info.spans) {
         const std::string& tag = s.style.language;
@@ -3324,26 +3382,43 @@ static void findLocalForms(TextLayoutInfo& info)
         if (ideographs || hasLocalForms(QRawFont::fromFont(s.font), tag)) asked.push_back(&s);
     }
     if (asked.empty()) return;
+    if (info.vertical) { // chaque caractère se dessine seul
+        std::map<std::pair<const Span*, QString>, std::vector<LocalForm>> known;
+        for (const TextLayoutInfo::Glyph& g : info.glyphs) {
+            const Span* const s = &info.spanAt(g.start);
+            if (std::ranges::find(asked, s) == asked.end()) continue;
+            const QString ch = info.text.mid(g.start, g.length);
+            const auto [it, fresh] = known.try_emplace({s, ch});
+            if (fresh) {
+                QTextLayout one(ch, s->font, device72());
+                one.beginLayout();
+                one.createLine();
+                one.endLayout();
+                for (const QGlyphRun& run : runsOf(one))
+                    for (LocalForm& f : localForms(run.rawFont(), ch, 0, static_cast<int>(ch.size()), s->style.language)) it->second.push_back(std::move(f));
+            }
+            for (const LocalForm& f : it->second) info.localForms[{g.start + f.index, f.glyph}] = f.local;
+        }
+        return;
+    }
     for (size_t n = 0; n < info.layouts.size(); ++n) {
         const QString text = info.layouts[n]->text();
         const int offset = info.layoutStarts[n];
         const QList<QGlyphRun> runs = runsOf(*info.layouts[n]);
+        std::set<int> parts; // Qt met en forme chaque format à part
+        for (const auto& f : info.layouts[n]->formats()) parts.insert({f.start, f.start + f.length});
         for (const Span* s : asked) {
             const int from = std::max(0, s->start - offset), to = std::min(static_cast<int>(text.size()), s->end - offset);
             if (from >= to) continue;
-            // Par police et par écriture : la mise en forme prend celle de son premier caractère
-            for (const QGlyphRun& run : runs) {
+            for (const QGlyphRun& run : runs) { // par police
                 const auto indices = run.stringIndexes();
                 if (indices.isEmpty()) continue;
                 const auto [low, high] = std::ranges::minmax(indices);
                 const int a = std::max(from, static_cast<int>(low)), b = std::min(to, nextCharacter(text, static_cast<int>(high)));
                 for (int i = a; i < b;) {
-                    const auto script = QChar::script(codeAt(text, i));
-                    int e = i;
-                    while (e < b && (QChar::script(codeAt(text, e)) == script || QChar::script(codeAt(text, e)) <= QChar::Script_Common)) e = nextCharacter(text, e);
-                    e = std::max(e, i + 1);
-                    if (script > QChar::Script_Common)
-                        for (const LocalForm& f : localForms(run.rawFont(), text, i, std::min(e, b), s->style.language)) info.localForms[{offset + f.index, f.glyph}] = f.local;
+                    const auto cut = parts.upper_bound(i);
+                    const int e = cut == parts.end() ? b : std::min(b, *cut);
+                    for (LocalForm& f : localForms(run.rawFont(), text, i, e, s->style.language)) info.localForms[{offset + f.index, f.glyph}] = std::move(f.local);
                     i = e;
                 }
             }
@@ -3520,11 +3595,12 @@ bool blotsOf(const TextLayoutInfo& info, const QTransform& place, std::vector<Bl
             before = &s;
         }
         const QTransform on = lean(info.spanAt(from)) * place;
-        for (const QGlyphRun& one : line.glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes)) {
+        for (const QGlyphRun& raw : line.glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes)) {
+            const QGlyphRun one = localRun(info, raw, from);
             const QRawFont font = one.rawFont();
             if (bitmapFont(font) || font.pixelSize() * font.pixelSize() * grown < kCached * kCached) return false;
             if (font != of) of = font, known.clear();
-            const QList<quint32> glyphs = localGlyphs(info, one, from);
+            const QList<quint32> glyphs = one.glyphIndexes();
             const QList<QPointF> positions = one.positions();
             const QColor color = colorOf(info.spanAt(from + static_cast<int>(one.stringIndexes().value(0))).style);
             ++run;

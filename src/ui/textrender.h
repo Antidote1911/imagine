@@ -10,6 +10,7 @@
 #include "core/path.h"
 #include "core/textpath.h"
 #include "core/warp.h"
+#include "opentype.h"
 
 #include <QFont>
 #include <QPainterPath>
@@ -81,8 +82,8 @@ struct TextLayoutInfo {
     std::vector<Line> lines;
     // Décalages des glyphes après la composition Qt, par indice UTF-16. Vide avec les largeurs fractionnelles.
     std::vector<double> glyphOffsets;
-    // Les dessins que la langue du caractère remplace : son indice UTF-16 et le glyphe de Qt, puis celui de la langue
-    std::map<std::pair<int, uint32_t>, uint32_t> localForms;
+    // Les dessins que la langue du caractère remplace : son indice UTF-16 et le glyphe de Qt, puis ceux de la langue
+    std::map<std::pair<int, uint32_t>, std::vector<LocalGlyph>> localForms;
     QRectF bounds; // encre approchée de tout le texte
     bool vertical = false;
     std::vector<std::unique_ptr<QTextLayout>> layouts;
