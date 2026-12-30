@@ -470,7 +470,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas == currentCanvas()) updateTaskBar();
     });
     for (auto signal : {&CanvasWidget::textLayoutChanged, &CanvasWidget::viewChanged, &CanvasWidget::transformChanged, &CanvasWidget::cropMoved,
-                        &CanvasWidget::gradientGestureChanged})
+                        &CanvasWidget::gradientGestureChanged, &CanvasWidget::gestureChanged})
         connect(canvas, signal, this, [this, canvas] {
             if (canvas == currentCanvas()) updateTaskBar();
         });

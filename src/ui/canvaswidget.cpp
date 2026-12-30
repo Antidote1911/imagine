@@ -287,6 +287,11 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             emit viewChanged();
         });
     }
+    // Le carré entre les deux barres : sans lui l'image s'y voyait
+    corner_ = new QWidget(this);
+    corner_->setObjectName(QStringLiteral("canvasScrollCorner"));
+    corner_->setAutoFillBackground(true);
+    corner_->setCursor(Qt::ArrowCursor);
     connect(this, &CanvasWidget::viewChanged, this, &CanvasWidget::updateScrollBars);
     connect(session_, &Session::sizeChanged, this, &CanvasWidget::updateScrollBars, Qt::QueuedConnection);
     setFocusPolicy(Qt::StrongFocus);
@@ -585,6 +590,7 @@ void CanvasWidget::setScreenMode(int mode)
     if (std::exchange(screenMode_, mode) == mode) return;
     hbar_->setVisible(mode == 0);
     vbar_->setVisible(mode == 0);
+    corner_->setVisible(mode == 0);
     updateScrollBars();
     update();
 }
@@ -2116,6 +2122,8 @@ void CanvasWidget::updateScrollBars()
     vbar_->setGeometry(width() - t, 0, t, height() - t);
     hbar_->raise();
     vbar_->raise();
+    corner_->setGeometry(width() - t, height() - t, t, t);
+    corner_->raise();
     const img::Document& doc = session_->doc();
     // Les barres et les marges se mesurent en pixels d’écran. L’étirement se
     // fait autour du centre de la vue, il déplace aussi le bord gauche.
@@ -2232,7 +2240,6 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
 {
     const QWidget* main = window(); // la fenêtre principale, aussi depuis une fenêtre flottante
     while (main->parentWidget()) main = main->parentWidget()->window();
-    if (gl_) gl_->setGeometry(rect());
     // Au lancement, la fenêtre peut encore changer de taille après l'ajustement : il est refait, tant que la vue n'a pas bougé et que
     // rien n'a été touché. Une vue qui change seule de taille, sa fenêtre non, garde son zoom (PhotoCraft #24491)
     const bool again = openFit_ && main->size() != openFit_->window;
@@ -2243,7 +2250,9 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
         openFit();
         fitPending_ = false;
     }
+    if (gl_) gl_->setGeometry(rect()); // elle se dessine aussitôt : le décalage de la nouvelle taille est déjà connu
     emit viewChanged();
+    update(); // et de nouveau si la vue a été bornée ; sans cela l'image restait à son ancienne place
     if (first || openFit_) openFit_ = OpenFit{main->size(), zoom_, viewCentre()};
     if (first && !openFitWatch_) openFitWatch_ = new FirstInput(this, [this] { openFit_.reset(); });
 }
@@ -10867,6 +10876,7 @@ bool CanvasWidget::event(QEvent* e)
     // Une boîte ouverte par le geste a pu fermer le document
     const auto follow = qScopeGuard([self = QPointer(this), e] {
         if (self) self->followReadout(e);
+        if (self && std::exchange(self->gestureTold_, self->gesturing()) != self->gesturing()) emit self->gestureChanged();
     });
     followBrushPreview(e);
     if (e->type() == QEvent::DevicePixelRatioChange || e->type() == QEvent::Show) followDensity();

@@ -2757,7 +2757,9 @@ void MainWindow::updateTaskBar()
             }
         }
     }
-    if (kind.isEmpty()) {
+    // Ces barres se retirent pendant un geste sur l'image, qu'elles couvriraient (PhotoCraft, in_gesture)
+    const bool away = c && c->gesturing() && QStringList{QStringLiteral("shape"), QStringLiteral("frame"), QStringLiteral("cutout"), QStringLiteral("mask"), QStringLiteral("gradient")}.contains(kind);
+    if (kind.isEmpty() || away) {
         if (taskBar_) taskBar_->hide();
         return;
     }
