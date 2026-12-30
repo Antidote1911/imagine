@@ -46160,6 +46160,125 @@ static void testDevelopLayerFile()
     CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
 }
 
+// Ce qui pourrait cacher un calque Développement RAW à la version du fichier : un objet lié, un lien à refaire, un contenu
+// pris d'un fichier qui a son historique, un masque filtrant partagé, un document vidéo, un calque masqué ou un autre état
+static void testDevelopLayerHidden()
+{
+    using namespace img;
+    const auto version = [](const std::vector<uint8_t>& file) { return file.size() < 12 ? 0u : file[8] | file[9] << 8 | file[10] << 16 | static_cast<unsigned>(file[11]) << 24; };
+    CameraRaw p;
+    p.exposure = 1, p.clarity = 20;
+    const Document d = developScene(60, 40, p);
+    Document plain(60, 40);
+    plain.addLayer("Image");
+    plain.layer(0).pixels = d.layer(0).pixels;
+    std::string error;
+    const auto reads = [&](const std::vector<uint8_t>& file) {
+        Document back(1, 1);
+        const bool read = decodeDocument(file.data(), file.size(), back, error);
+        CHECK(read);
+        if (!read) std::fprintf(stderr, "  %s\n", error.c_str());
+        return back;
+    };
+    // Un objet dynamique de ce contenu, incorporé ou lié
+    const auto object = [&](const Document& contents, const std::string& linked) {
+        Document host(60, 40);
+        host.addLayer("Fond");
+        host.restore({host.layer(0), smartLayerFromDocument(contents, "Objet", "objet.imagine", {}, linked)}, 1);
+        return host;
+    };
+    for (const char* path : {"", "/images/objet.imagine"}) {
+        CHECK(version(encodeDocument(object(plain, path))) < 13);
+        const auto file = encodeDocument(object(d, path));
+        CHECK(version(file) == 13);
+        const Document back = reads(file);
+        const Layer& l = back.layer(1);
+        CHECK(l.smart && l.smart->linkedPath == path && l.smart->contents && l.smart->contents->layerCount() == 2 && *l.smart->contents->layer(1).adjustment->develop == p);
+    }
+    // Un lien à refaire, venu d'un PSD : la copie du contenu, toujours décodée, compte
+    {
+        Document host = object(d, {});
+        auto sm = std::make_shared<SmartObject>(*host.layer(1).smart);
+        sm->pendingLink = true;
+        host.layer(1).smart = sm;
+        const auto file = encodeDocument(host);
+        CHECK(version(file) == 13 && reads(file).layer(1).smart && reads(file).layer(1).smart->pendingLink);
+    }
+    // Le contenu vient d'un fichier qui garde son historique : ses états restent dans ce fichier
+    for (const bool develops : {false, true}) {
+        History h;
+        h.setStored(true);
+        Document now = develops ? plain : d;
+        h.reset(now, "Ouvrir");
+        now = develops ? d : plain;
+        h.push(now, "Suite");
+        std::vector<uint8_t> kept;
+        CHECK(encodeDocument(now, h.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 13);
+        const Document contents = reads(kept);
+        CHECK(contents.layerCount() == (develops ? 2 : 1));
+        CHECK((version(encodeDocument(object(contents, {}))) == 13) == develops);
+    }
+    // Un masque filtrant partagé demande la version 11 : le calque passe avant
+    {
+        Document shared(60, 40);
+        for (const char* name : {"a", "b"}) {
+            shared.addLayer(name);
+            shared.activeLayer()->pixels.fillRect({5, 5, 40, 30}, {200, 90, 30, 255});
+            CHECK(convertToSmartObject(shared));
+            auto sm = std::make_shared<SmartObject>(*shared.activeLayer()->smart);
+            sm->filterMask = LayerMask(255);
+            shared.activeLayer()->smart = sm;
+        }
+        shared.setLayerSelected(0, true), shared.setLayerSelected(1, true);
+        CHECK(linkAll(shared, ShareFilters | ShareFilterMask) && version(encodeDocument(shared)) == 11);
+        reads(encodeDocument(shared));
+        std::vector<Layer> layers = shared.layers();
+        layers.push_back(d.layer(1));
+        shared.restore(std::move(layers), 2);
+        const auto file = encodeDocument(shared);
+        CHECK(version(file) == 13);
+        const Document back = reads(file);
+        CHECK(back.layerCount() == 3 && back.layer(0).shared && back.layer(2).adjustment);
+    }
+    // Un document vidéo, lui-même ou dans un objet dynamique
+    {
+        Document film = plain;
+        createTimeline(film, 8, 12);
+        addBlankVideoLayer(film, "Vidéo");
+        const uint32_t before = version(encodeDocument(film));
+        CHECK(before < 13 && version(encodeDocument(object(film, {}))) < 13);
+        std::vector<Layer> layers = film.layers();
+        layers.push_back(d.layer(1));
+        film.restore(std::move(layers), 2);
+        const auto file = encodeDocument(film);
+        CHECK(version(file) == 13);
+        const Document back = reads(file);
+        CHECK(back.timeline && back.layerCount() == 3 && back.layer(2).adjustment && back.layer(2).adjustment->develop && *back.layer(2).adjustment->develop == p);
+        CHECK(version(encodeDocument(object(film, {}))) == 13);
+    }
+    // Le calque masqué, à opacité nulle
+    {
+        Document off = d;
+        off.layer(1).visible = false, off.layer(1).opacity = 0;
+        CHECK(version(encodeDocument(off)) == 13);
+    }
+    // L'objet qui l'a n'est plus que dans un instantané
+    {
+        History h;
+        h.setStored(true);
+        Document now = object(d, {});
+        h.reset(now, "Ouvrir");
+        CHECK(h.newSnapshot(now, "Objet") == 1);
+        now = plain;
+        h.reset(now, "Ouvrir");
+        now = object(d, {});
+        CHECK(h.newSnapshot(now, "Objet") >= 0);
+        now = plain;
+        std::vector<uint8_t> kept;
+        CHECK(encodeDocument(now, h.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 13);
+    }
+}
+
 // Un objet dynamique dont le contenu n'a plus un pixel garde dans un PSD le masque peint de ses filtres
 static void testPsdFilterMaskOfEmptyObject()
 {
@@ -61044,6 +61163,7 @@ static void testEllipseEdge()
     X(testDevelopLayer) \
     X(testDevelopLayerTiles) \
     X(testDevelopLayerFile) \
+    X(testDevelopLayerHidden) \
     X(testPsdFilterMaskOfEmptyObject) \
     X(testPsdWarpOfManyPatches) \
     X(testFilterLayers) \
