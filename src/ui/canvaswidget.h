@@ -1579,6 +1579,11 @@ private:
     double warpPreviewScale_ = 0;
     QImage casPreview_; // aperçu de l'échelle basée sur le contenu
     QString casPreviewKey_;
+    QSize casSize_;
+    QTimer casRest_;                             // la boîte ne bouge plus : l'aperçu se recalcule plus fin
+    std::shared_ptr<std::atomic<bool>> casStop_; // l'arrêt de ce calcul
+    void refineContentAware();
+    void clearContentAware();
     std::pair<double, double> warpGrab_{0.5, 0.5}; // point de la grille saisi (coordonnées normalisées)
     // Ancres choisies de la grille (Maj + clic, rectangle avec Maj) : elles bougent ensemble (PhotoCraft) ; valables
     // pour les bornes de carreaux où elles ont été choisies

@@ -10205,43 +10205,57 @@ void Session::endContentAwareScale(QRect dst, float amount, int protectChannel, 
     });
 }
 
-QImage Session::contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones, int maxSide) const
+std::function<QImage(bool)> Session::contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones) const
 {
-    if (!floating_ || size.isEmpty()) return {};
-    const QRect r = floating_->rect;
-    const double k = std::max({1.0, double(std::max({r.width(), r.height(), size.width(), size.height()})) / std::max(maxSide, 1)});
-    const int pw = std::max(1, int(std::lround(r.width() / k))), ph = std::max(1, int(std::lround(r.height() / k)));
-    const int nw = std::max(1, int(std::lround(size.width() / k))), nh = std::max(1, int(std::lround(size.height() / k)));
-    // Échantillons au plus proche de la zone (et de la couche qui protège), à la taille réduite ; les pixels du calque, sans
-    // son masque : la validation les lit ainsi
-    const auto near = [k](int i, int n) { return std::min(n - 1, int((i + 0.5) * k)); };
-    const img::Layer& from = floating_->original;
-    std::vector<uint8_t> row(static_cast<size_t>(r.width()) * 4), reduced(static_cast<size_t>(pw) * static_cast<size_t>(ph) * 4);
-    for (int y = 0; y < ph; ++y) {
-        from.pixels.readRect({r.x() - from.x, r.y() + near(y, r.height()) - from.y, r.width(), 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
-        for (int x = 0; x < pw; ++x)
-            std::memcpy(&reduced[(static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)) * 4], &row[static_cast<size_t>(near(x, r.width())) * 4], 4);
-    }
-    img::Layer l;
-    l.pixels.writeRect({0, 0, pw, ph}, reduced.data(), static_cast<std::ptrdiff_t>(pw) * 4);
-    img::ContentAwareOptions o;
-    o.amount = amount;
-    o.skinTones = skinTones;
-    img::Mask protect;
-    if (protectChannel >= 0 && protectChannel < static_cast<int>(doc_.channels.size())) {
-        const img::Mask full = img::selectionFromChannel(doc_.channels[static_cast<size_t>(protectChannel)], doc_.width(), doc_.height());
-        std::vector<uint8_t> bytes(static_cast<size_t>(pw) * static_cast<size_t>(ph));
-        for (int y = 0; y < ph; ++y)
+    if (!floating_ || size.isEmpty()) return [](bool) { return QImage(); };
+    std::shared_ptr<const img::Mask> full;
+    if (protectChannel >= 0 && protectChannel < static_cast<int>(doc_.channels.size()))
+        full = std::make_shared<const img::Mask>(img::selectionFromChannel(doc_.channels[static_cast<size_t>(protectChannel)], doc_.width(), doc_.height()));
+    // Les pixels du calque, sans son masque : la validation les lit ainsi
+    const auto from = std::make_shared<const img::Layer>(floating_->original);
+    return [r = floating_->rect, size, amount, skinTones, full, from](bool fine) -> QImage {
+        double k = std::max(1.0, std::max({r.width(), r.height(), size.width(), size.height()}) / 256.0);
+        if (fine) {
+            // Chaque couture relit toute l'image : à une taille réduite k fois, le travail tombe d'autant au cube
+            constexpr double kWork = 1.2e9, kPixels = 4e6;
+            const double w = r.width(), h = r.height(), nw = size.width(), nh = size.height();
+            const double work = w * h * std::abs(nw - w) + nw * h * std::abs(nh - h);
+            const double best = std::max({1.0, std::cbrt(work / kWork), std::sqrt(std::max(w * h, nw * nh) / kPixels)});
+            if (best >= k) return {};
+            k = best;
+        }
+        const auto reduced = [k](int n) { return std::max(1, int(std::lround(n / k))); };
+        const int pw = reduced(r.width()), ph = reduced(r.height()), nw = reduced(size.width()), nh = reduced(size.height());
+        // Échantillons au plus proche de la zone et de la couche qui protège
+        const auto near = [k](int i, int n) { return std::min(n - 1, int((i + 0.5) * k)); };
+        std::vector<uint8_t> row(static_cast<size_t>(r.width()) * 4), px(static_cast<size_t>(pw) * static_cast<size_t>(ph) * 4);
+        for (int y = 0; y < ph; ++y) {
+            img::cancellationPoint();
+            from->pixels.readRect({r.x() - from->x, r.y() + near(y, r.height()) - from->y, r.width(), 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
             for (int x = 0; x < pw; ++x)
-                bytes[static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)] =
-                    full.at(r.x() + near(x, r.width()), r.y() + near(y, r.height()));
-        protect = img::Mask::fromBytes(pw, ph, bytes.data(), pw);
-        o.protect = &protect;
-    }
-    const std::vector<uint8_t> px = img::contentAwareScaled(l, {0, 0, pw, ph}, nw, nh, o);
-    QImage out(nw, nh, QImage::Format_RGBA8888_Premultiplied);
-    for (int y = 0; y < nh; ++y) std::memcpy(out.scanLine(y), px.data() + static_cast<size_t>(y) * static_cast<size_t>(nw) * 4, static_cast<size_t>(nw) * 4);
-    return out;
+                std::memcpy(&px[(static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)) * 4], &row[static_cast<size_t>(near(x, r.width())) * 4], 4);
+        }
+        img::Layer l;
+        l.pixels.writeRect({0, 0, pw, ph}, px.data(), static_cast<std::ptrdiff_t>(pw) * 4);
+        img::ContentAwareOptions o;
+        o.amount = amount;
+        o.skinTones = skinTones;
+        img::Mask protect;
+        if (full) {
+            std::vector<uint8_t> bytes(static_cast<size_t>(pw) * static_cast<size_t>(ph)), line(static_cast<size_t>(r.width()));
+            for (int y = 0; y < ph; ++y) {
+                full->readRow(r.y() + near(y, r.height()), r.x(), r.width(), line.data());
+                for (int x = 0; x < pw; ++x) bytes[static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)] = line[static_cast<size_t>(near(x, r.width()))];
+            }
+            protect = img::Mask::fromBytes(pw, ph, bytes.data(), pw);
+            o.protect = &protect;
+        }
+        const std::vector<uint8_t> scaled = img::contentAwareScaled(l, {0, 0, pw, ph}, nw, nh, o);
+        QImage out(nw, nh, QImage::Format_RGBA8888_Premultiplied);
+        if (out.isNull()) return {};
+        for (int y = 0; y < nh; ++y) std::memcpy(out.scanLine(y), scaled.data() + static_cast<size_t>(y) * static_cast<size_t>(nw) * 4, static_cast<size_t>(nw) * 4);
+        return out;
+    };
 }
 
 bool Session::contentAwareInPlace() const

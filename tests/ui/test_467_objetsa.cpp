@@ -351,6 +351,62 @@ private slots:
         QCOMPARE(turn(-1), 36.f);
         s->setUnsaved(false);
     }
+
+    // Échelle basée sur le contenu : une fois la boîte au repos, l'aperçu passe de 256 pixels de côté à une taille qui montre les
+    // coutures de la validation
+    void contentAwareScalePreviewRefines467()
+    {
+        MainWindow w;
+        CanvasWidget* c = opened(w, 760, 420);
+        QVERIFY(c);
+        Session* s = c->session();
+        const int at = s->doc().activeOrNone() >= 0 && s->doc().activeLayer() ? s->doc().activeOrNone() : s->doc().addLayer("Photo");
+        QImage photo(760, 420, QImage::Format_RGBA8888_Premultiplied);
+        {
+            QPainter p(&photo);
+            QLinearGradient sky(0, 0, 0, 420);
+            sky.setColorAt(0, QColor(70, 120, 200));
+            sky.setColorAt(1, QColor(210, 220, 230));
+            p.fillRect(photo.rect(), sky);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(QPen(QColor(60, 40, 30), 5));
+            for (int x = 30; x < 760; x += 90) p.drawLine(x, 60, x + 25, 400);
+            p.setBrush(QColor(200, 60, 40));
+            p.drawEllipse(300, 120, 150, 180);
+        }
+        s->doc().layer(at).pixels.writeRect({0, 0, 760, 420}, photo.constBits(), photo.bytesPerLine());
+        s->setActiveLayer(at);
+        s->notifyPixels(QRect(0, 0, 760, 420));
+        s->commit(QStringLiteral("Photo"));
+        c->zoomTo(1, QPointF(c->rect().center()));
+        QVERIFY(c->beginContentAwareScale());
+        w.tools().transform.scaleX = 0.7;
+        emit c->transformChanged();
+        c->update();
+        const auto seen = [&] {
+            const QRect view(c->fromDoc({130, 20}).toPoint(), c->fromDoc({600, 400}).toPoint());
+            return c->grab(view.intersected(c->rect())).toImage().convertToFormat(QImage::Format_RGB32);
+        };
+        const auto gap = [](const QImage& a, const QImage& b) {
+            double sum = 0;
+            for (int y = 0; y < a.height(); ++y)
+                for (int x = 0; x < a.width() * 4; ++x) sum += std::abs(a.constScanLine(y)[x] - b.constScanLine(y)[x]);
+            return sum / a.width() / a.height();
+        };
+        const QImage rough = seen();
+        QImage fine = rough;
+        QTRY_VERIFY_WITH_TIMEOUT((fine = seen()) != rough, 20000);
+        QTest::qWait(300);
+        fine = seen();
+        QVERIFY(c->commitTransform());
+        QTRY_VERIFY(!c->isTransforming());
+        QTest::qWait(300);
+        const QImage done = seen();
+        QCOMPARE(fine.size(), done.size());
+        qInfo("écart avec la validation : %g puis %g", gap(rough, done), gap(fine, done));
+        QVERIFY(gap(fine, done) < gap(rough, done) / 4);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest467ObjetsA> registered;
