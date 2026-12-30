@@ -1213,11 +1213,12 @@ bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLa
         if (intel)
             for (std::string& gone : dropIntelUnknown(out.file)) notes.push_back(std::move(gone));
         if (stream)
-            data.write = [pile](const FileSink& sink) -> std::optional<uint64_t> {
+            data.write = [pile, intel](const FileSink& sink) -> std::optional<uint64_t> {
                 if (std::exchange(pile->written, true)) return std::nullopt; // les plans se libèrent en partant : une seule fois
                 try {
                     Output to(sink, UINT64_MAX);
-                    imageSourceData(to, pile->out->file);
+                    const IntelOrder order = intelOrder(pile->out->file.header.big);
+                    imageSourceData(to, pile->out->file, intel ? &order : nullptr);
                     return to.pos();
                 } catch (const SinkError&) {
                 } catch (const PsdError&) {
@@ -1235,6 +1236,7 @@ bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLa
         }
         data.again = again;
         data.big = options.big;
+        data.intel = intel;
         Writer resources;
         writeResources(resources, out.file);
         data.resources = std::move(resources.out);

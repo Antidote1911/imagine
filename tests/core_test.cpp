@@ -43944,6 +43944,13 @@ static void testIntelBlocks()
                 CHECK(setTiffLayerByteOrder(intel, false) && intel.layers != mac.layers);
                 TiffLayers back = intel;
                 CHECK(setTiffLayerByteOrder(back, true) && back.layers == mac.layers);
+                // Écrite au fur et à mesure en ordre Intel : les mêmes octets que la pile entière convertie
+                TiffLayers held, gone;
+                CHECK(tiffLayerData(from, zip, flat.alpha, true, held, error, notes, {}, false, big, true) && setTiffLayerByteOrder(held, false));
+                CHECK(tiffLayerData(from, zip, flat.alpha, true, gone, error, notes, {}, true, big, true) && setTiffLayerByteOrder(gone, false) && !setTiffLayerByteOrder(gone, true));
+                std::vector<uint8_t> direct;
+                const auto written = gone.write(memorySink(direct));
+                CHECK(written && *written == direct.size() && direct == held.layers);
                 // En mémoire et depuis le fichier, dans les deux ordres
                 std::vector<std::vector<uint8_t>> read;
                 std::vector<std::vector<std::string>> said;
@@ -48394,6 +48401,11 @@ static void testCopyFile()
         if (k % 7 == 0) file.resize(next() % file.size());
         if (openCopy(memorySource(file), stream)) decodeDocument(stream, back, error, true);
     }
+    // Plus de groupes l'un dans l'autre que n'en garde un enregistrement : la copie de secours se relit entière
+    const Document nested = nestedGroups(1500);
+    Disk far;
+    CHECK(updateCopy(nested, {}, far.file(), hash) && openCopy(memorySource(far.now), stream) && !decodeDocument(stream, back, error));
+    CHECK(decodeDocument(stream, back, error, true) && encodeDocument(back) == encodeDocument(nested) && back.layer(0).depth == 1500);
     Disk foreign{Bytes(20000, 7), {}};
     CHECK(!updateCopy(tiny, note, foreign.file(), hash) && foreign.log.empty());
 }
@@ -48401,11 +48413,6 @@ static void testCopyFile()
 // Le même TIFF d'une image, écrit en BigTIFF : positions et comptes sur huit octets ; les pixels sont annoncés away octets plus loin
 static std::vector<uint8_t> asBigTiff(const std::vector<uint8_t>& from, uint64_t away = 0)
 {
-    // Plus de groupes l'un dans l'autre que n'en garde un enregistrement : la copie de secours se relit entière
-    const Document nested = nestedGroups(1500);
-    Disk far;
-    CHECK(updateCopy(nested, {}, far.file(), hash) && openCopy(memorySource(far.now), stream) && !decodeDocument(stream, back, error));
-    CHECK(decodeDocument(stream, back, error, true) && encodeDocument(back) == encodeDocument(nested) && back.layer(0).depth == 1500);
     const bool big = from[0] == 'M';
     const auto read = [&](size_t at, size_t n) {
         uint64_t v = 0;
@@ -48574,15 +48581,14 @@ static void testFilesByBands()
                 TiffLayers kept, late;
                 std::vector<std::string> notes;
                 const TiffLayout layout{false, order};
-                const bool stream = order == TiffByteOrder::Macintosh;
-                CHECK(tiffLayerData(doc, false, flat.alpha, true, kept, error, notes) && tiffLayerData(doc, false, flat.alpha, true, late, error, notes, {}, stream));
+                const bool intel = order == TiffByteOrder::Intel;
+                CHECK(tiffLayerData(doc, false, flat.alpha, true, kept, error, notes, {}, false, false, intel) && tiffLayerData(doc, false, flat.alpha, true, late, error, notes, {}, true, false, intel));
                 const std::vector<uint8_t> bytes = encodeTiff(flat, TiffCompression::Lzw, false, &kept, layout);
                 std::vector<uint8_t> direct;
                 CHECK(!bytes.empty() && encodeTiff(fileBands(doc, all), memorySink(direct), TiffCompression::Lzw, false, &late, layout) && direct == bytes);
                 for (const size_t less : {size_t{300}, size_t{20000}}) {
-                    if (!stream) continue;
                     TiffLayers again;
-                    CHECK(tiffLayerData(doc, false, flat.alpha, true, again, error, notes, {}, true));
+                    CHECK(tiffLayerData(doc, false, flat.alpha, true, again, error, notes, {}, true, false, intel));
                     CHECK(!encodeTiff(fileBands(doc, all), full(bytes.size() - less), TiffCompression::Lzw, false, &again, layout));
                 }
                 FlatImage merged;
@@ -48654,10 +48660,10 @@ static void testFilesByBands()
             }
             // Avec les calques : la taille de la pile écrite au fur et à mesure n'est connue qu'à la fin
             for (const bool stream : {false, true}) {
-                if (stream && order == TiffByteOrder::Intel) continue;
+                const bool intel = order == TiffByteOrder::Intel;
                 std::vector<std::string> notes;
                 TiffLayers pile, more;
-                CHECK(tiffLayerData(doc, false, bands.head.alpha, true, pile, error, notes, {}, stream) && tiffLayerData(doc, false, bands.head.alpha, true, more, error, notes, {}, stream));
+                CHECK(tiffLayerData(doc, false, bands.head.alpha, true, pile, error, notes, {}, stream, false, intel) && tiffLayerData(doc, false, bands.head.alpha, true, more, error, notes, {}, stream, false, intel));
                 std::vector<uint8_t> classic, large;
                 TiffLayout layout{false, order};
                 CHECK(encodeTiff(bands, memorySink(classic), TiffCompression::Lzw, false, &pile, layout) && !wide(classic));

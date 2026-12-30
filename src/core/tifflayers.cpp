@@ -772,7 +772,7 @@ bool layerHeader(View data, bool& big)
 bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian)
 {
     using namespace psd;
-    if (layers.write) return bigEndian; // la pile à écrire au fur et à mesure est dans l'ordre Macintosh
+    if (layers.write) return bigEndian != layers.intel;
     if (layers.layers.empty()) return true;
     bool big;
     if (!layerHeader(layers.layers, big)) return false;
@@ -787,6 +787,17 @@ bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian)
     } catch (const PsdError&) {
         return false;
     }
+}
+
+psd::IntelOrder intelOrder(bool big)
+{
+    using namespace psd;
+    return {[big](Bytes& b) { Intel{b, big, IntelDirection::Write}.blocks(); },
+            [big](Bytes& b) {
+                std::vector<int> rows;
+                for (const auto& c : Intel{b, big, IntelDirection::Write}.recordList()) rows.push_back(c.rows);
+                return rows;
+            }};
 }
 
 std::vector<std::string> dropIntelUnknown(psd::File& f)
