@@ -1208,7 +1208,9 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         bands.head.exif.assign(options.exif.begin(), options.exif.end());
         bands.head.xmp = img::documentXmp(doc);
         std::string why;
-        return put(jxl ? img::encodeJxlBands(bands, options.jxlQuality, why) : img::encodeAvifBands(bands, options.quality, why)) || fail(QString::fromStdString(why));
+        const std::vector<uint8_t> bytes = jxl ? img::encodeJxlBands(bands, options.jxlQuality, why) : img::encodeAvifBands(bands, options.quality, why);
+        img::cancellationPoint(); // la bibliothèque ne s'arrête pas en route
+        return put(bytes) || fail(QString::fromStdString(why));
     }
     img::FlatImage flat = img::forFile(doc, t);
     if (flat.px.empty()) return fail(tr("Image trop grande."));
