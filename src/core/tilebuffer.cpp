@@ -1,5 +1,6 @@
 #include "tilebuffer.h"
 
+#include "eachtile.h"
 #include "nativepixels.h"
 #include "parallel.h"
 
@@ -208,39 +209,39 @@ void TileBuffer::fillRect(Rect r, Rgba8 c)
 void TileBuffer::readRect(Rect r, uint8_t* dst, std::ptrdiff_t stride) const
 {
     if (r.empty()) return;
-    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty) {
-        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
-            const Rect part = r.intersected(tileRect(tx, ty));
-            const Tile* t = tile(tx, ty);
-            for (int y = part.y; y < part.bottom(); ++y) {
-                uint8_t* out = dst + (y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
-                if (t && t->gray) {
-                    std::array<uint8_t, kTile> row;
-                    t->gray->read8(part.x - tx * kTile, y - ty * kTile, part.w, row.data());
-                    for (int x = 0; x < part.w; ++x, out += 4) {
-                        out[0] = out[1] = out[2] = row[static_cast<size_t>(x)];
-                        out[3] = 255;
-                    }
-                } else if (t) std::memcpy(out, t->at(part.x - tx * kTile, y - ty * kTile), static_cast<size_t>(part.w) * 4);
-                else setPixels(out, static_cast<size_t>(part.w), fill_);
-            }
+    eachTile(r, [&](int tx, int ty, size_t) {
+        const Rect part = r.intersected(tileRect(tx, ty));
+        const Tile* t = tile(tx, ty);
+        for (int y = part.y; y < part.bottom(); ++y) {
+            uint8_t* out = dst + (y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
+            if (t && t->gray) {
+                std::array<uint8_t, kTile> row;
+                t->gray->read8(part.x - tx * kTile, y - ty * kTile, part.w, row.data());
+                for (int x = 0; x < part.w; ++x, out += 4) {
+                    out[0] = out[1] = out[2] = row[static_cast<size_t>(x)];
+                    out[3] = 255;
+                }
+            } else if (t) std::memcpy(out, t->at(part.x - tx * kTile, y - ty * kTile), static_cast<size_t>(part.w) * 4);
+            else setPixels(out, static_cast<size_t>(part.w), fill_);
         }
-    }
+    });
 }
 
 void TileBuffer::writeRect(Rect r, const uint8_t* src, std::ptrdiff_t stride)
 {
     if (r.empty()) return;
-    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty) {
-        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
-            const Rect part = r.intersected(tileRect(tx, ty));
-            Tile& t = writable(tx, ty);
-            for (int y = part.y; y < part.bottom(); ++y) {
-                const uint8_t* in = src + (y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
-                std::memcpy(t.at(part.x - tx * kTile, y - ty * kTile), in, static_cast<size_t>(part.w) * 4);
-            }
+    // Les places d'abord, dans ce fil : elles ne bougent plus quand la table grandit
+    std::vector<std::shared_ptr<Tile>*> slots;
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) slots.push_back(&slot(tx, ty));
+    eachTile(r, [&](int tx, int ty, size_t i) {
+        const Rect part = r.intersected(tileRect(tx, ty));
+        Tile& t = open(*slots[i]);
+        for (int y = part.y; y < part.bottom(); ++y) {
+            const uint8_t* in = src + (y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
+            std::memcpy(t.at(part.x - tx * kTile, y - ty * kTile), in, static_cast<size_t>(part.w) * 4);
         }
-    }
+    });
 }
 
 void TileBuffer::clip(Rect r)
@@ -270,32 +271,71 @@ void TileBuffer::clip(Rect r)
 
 void TileBuffer::pruneEmpty()
 {
-    for (auto it = tiles_.begin(); it != tiles_.end();) {
-        if (const GrayTile* g = it->second->gray.get()) {
+    const auto blank = [this](const Tile& t) {
+        if (const GrayTile* g = t.gray.get()) {
             bool same = fill_ == Rgba8{fill_.r, fill_.r, fill_.r, 255};
             std::array<float, kTile> row;
             for (int y = 0; y < kTile && same; ++y) {
                 g->read(0, y, kTile, row.data());
                 for (const float v : row) same &= v == static_cast<float>(fill_.r) / 255.f;
             }
-            it = same ? tiles_.erase(it) : std::next(it);
-            continue;
+            return same;
         }
         bool empty = true;
         const uint8_t f[4] = {fill_.r, fill_.g, fill_.b, fill_.a};
-        const auto& px = it->second->px;
+        const auto& px = t.px;
         if (fill_ == Rgba8{})
             for (size_t i = 3; i < px.size() && empty; i += 4) empty = px[i] == 0;
         else
             for (size_t i = 0; i < px.size() && empty; ++i) empty = px[i] == f[i & 3];
-        if (const NativePixels* n = it->second->native.get(); empty && n && !it->second->nativeProxy) {
+        if (const NativePixels* n = t.native.get(); empty && n && !t.nativeProxy) {
             if (n->format.coverage) // masque : une valeur trop proche du noir ou du blanc pour 8 bits
                 for (int i = 0; i < kTile * kTile && empty; ++i) empty = readSample(n->px.data(), n->format.sample, i * 2) == fill_.r / 255.f;
             else // alpha trop faible pour 8 bits
                 for (int i = 0, a = n->format.colors(); i < kTile * kTile && empty; ++i) empty = readSample(n->at(i % kTile, i / kTile), n->format.sample, a) == 0.f;
         }
-        it = empty ? tiles_.erase(it) : std::next(it);
+        return empty;
+    };
+    if (tiles_.size() < 32) {
+        std::erase_if(tiles_, [&](const auto& at) { return blank(*at.second); });
+        return;
     }
+    std::vector<std::pair<uint64_t, const Tile*>> all;
+    all.reserve(tiles_.size());
+    for (const auto& [key, t] : tiles_) all.emplace_back(key, t.get());
+    {
+        const CancelScope none(nullptr);
+        parallelFor(all.size(), [&](size_t i) {
+            if (!blank(*all[i].second)) all[i].second = nullptr;
+        });
+    }
+    for (const auto& [key, empty] : all)
+        if (empty) tiles_.erase(key);
+}
+
+Rect TileBuffer::keepEqualTiles(const TileBuffer& was)
+{
+    if (fill_ != was.fill_) return bounds().united(was.bounds());
+    const auto equal = [](const Tile& a, const Tile& b) {
+        if (a.gray || b.gray || a.away || b.away || a.nativeProxy || b.nativeProxy || !a.native != !b.native) return false;
+        return a.px == b.px && (!a.native || (a.native->format == b.native->format && a.native->px == b.native->px));
+    };
+    std::vector<std::pair<uint64_t, std::shared_ptr<Tile>>> mine;
+    for (const auto& [key, t] : tiles_) mine.emplace_back(key, was.tile(tileKeyX(key), tileKeyY(key)) ? t : nullptr);
+    parallelFor(mine.size(), [&](size_t i) {
+        auto& [key, t] = mine[i];
+        if (!t) return;
+        const std::shared_ptr<Tile>& before = was.tiles_.find(key)->second;
+        t = t == before || equal(*t, *before) ? before : nullptr;
+    });
+    Rect changed;
+    for (auto& [key, same] : mine) {
+        if (same) tiles_[key] = std::move(same);
+        else changed = changed.united(tileRect(tileKeyX(key), tileKeyY(key)));
+    }
+    for (const auto& [key, t] : was.tiles_)
+        if (!tiles_.contains(key)) changed = changed.united(tileRect(tileKeyX(key), tileKeyY(key)));
+    return changed;
 }
 
 void TileBuffer::packGray()

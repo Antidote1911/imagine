@@ -49,6 +49,16 @@ std::vector<FontGlyph> characterAlternates(const QRawFont& font, char32_t ch);
 // Le nom PostScript du fichier de police pour ce style, instance d'une police variable comprise ; vide : inconnu. D'un fil quelconque
 std::string installedPostScriptName(const std::string& family, const std::string& style);
 
+// La police dessine-t-elle autrement certains caractères dans cette langue (BCP 47) ? Pas dans celle que Qt demande toujours, celle
+// du système. D'un fil quelconque
+bool hasLocalForms(const QRawFont& font, const std::string& language);
+struct LocalForm {
+    int index = 0; // indice UTF-16 dans le texte
+    uint32_t glyph = 0, local = 0;
+};
+// Les glyphes de [from, to[ que cette langue remplace, sans changer leur nombre ni, à un vingtième de cadratin près, leur largeur
+std::vector<LocalForm> localForms(const QRawFont& font, const QString& text, int from, int to, const std::string& language);
+
 // La police a ses propres petites capitales (fonction smcp)
 bool hasSmallCaps(const QFont& font);
 

@@ -922,6 +922,18 @@ void blendUnaligned(Document& doc, const std::vector<MergeSource>& sources)
 
 bool panoramaFits(double w, double h) { return w > 0 && h > 0 && w <= 30000 && h <= 30000 && w * h <= 6e8; }
 
+// La mémoire que demande un panorama de canvas pixels, dont les images posées en couvrent placed : la plus grande de ses étapes
+// (PhotoCraft, estimate_photomerge_memory)
+uint64_t panoramaMemory(double sources, double placed, double canvas, const PixelFormat& format, const PhotomergeOptions& options)
+{
+    const double pixel = 4 + (format.plainRgb8() ? 0 : format.pixelBytes()), ch = format.colors();
+    const double layers = placed * (pixel + 1);
+    if (!options.blend) return static_cast<uint64_t>(sources * pixel + layers);
+    const double regions = placed * (ch + 2) * 4, bands = canvas * (ch + 1) * 4 * 4 / 3; // couleurs, opacité et poids ; pyramides
+    const double drawn = canvas * (ch + 1) * 4 + layers + canvas * pixel * (options.fill ? 2 : 1);
+    return static_cast<uint64_t>(std::max({sources * pixel + layers, regions + layers, regions + bands + canvas * ch * 4, regions + drawn}));
+}
+
 } // namespace
 
 PhotomergeResult photomerge(std::vector<MergeSource> sources, const PhotomergeOptions& options, const std::string& merged)
@@ -970,6 +982,18 @@ PhotomergeResult photomerge(std::vector<MergeSource> sources, const PhotomergeOp
     const double cw = std::ceil(x1 - x0), chh = std::ceil(y1 - y0);
     out.width = static_cast<int>(std::clamp(cw, 0.0, 1e9)), out.height = static_cast<int>(std::clamp(chh, 0.0, 1e9));
     if (!panoramaFits(cw, chh)) return out;
+    if (options.room) {
+        double given = 0, covered = 0;
+        for (const size_t i : placed) {
+            const double w = sources[i].doc.width(), h = sources[i].doc.height();
+            const auto b = al->placements[i]->bounds(w, h);
+            given += w * h, covered += (b[2] - b[0]) * (b[3] - b[1]);
+        }
+        if (const uint64_t needed = panoramaMemory(given, covered, cw * chh, color.format, options); needed > options.room) {
+            out.needed = needed;
+            return out;
+        }
+    }
     create(out.width, out.height);
     const Rect canvas = out.doc->bounds();
     pano::Geometry geometry;

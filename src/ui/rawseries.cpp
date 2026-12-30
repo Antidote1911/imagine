@@ -147,13 +147,14 @@ bool developed(const Photo& photo, const SaveImages& o, const Defaults& defaults
         error = RawSeriesDialog::tr("Lecture impossible.");
         return false;
     }
-    if (!decode(bytesOf(data), defaults, o.resolution, doc, error)) return false;
+    img::RawCurve curve;
+    if (!decode(bytesOf(data), defaults, o.resolution, doc, error, curve)) return false;
     Recipe recipe = photo.recipe;
     Defaults output = defaults;
     output.sharpen = o.sharpen;
     output.amount = o.amount;
     outputSharpening(output, recipe.settings);
-    developInto(doc, recipe);
+    developInto(doc, recipe, curve);
     readFileMetadata(photo.path, {}, doc);
     // La taille d'abord : ni l'espace ni les 8 bits ne changent alors le mélange des pixels
     if (const QSize to = o.fitted({doc.width(), doc.height()}); to != QSize(doc.width(), doc.height())) {
@@ -1009,7 +1010,8 @@ bool RawSeriesDialog::start(int index)
     const auto pixels = [&]() -> const img::Document* {
         if (shot.small) return shot.small.get();
         QString error;
-        if (!decoded && !rawio::decode(bytes, defaults_, 300, decoded.emplace(), error)) decoded.reset();
+        img::RawCurve curve;
+        if (!decoded && !rawio::decode(bytes, defaults_, 300, decoded.emplace(), error, curve)) decoded.reset();
         return decoded ? &*decoded : nullptr;
     };
     shot.now = shot.opened = rawio::startingRecipe(shot.path, bytes, pixels, defaults_, true, &notes);
@@ -1028,14 +1030,15 @@ void RawSeriesDialog::later(int index)
         const auto rows = img::readCamera(blocks.exif, blocks.xmp);
         const auto camera = img::readCameraInfo(blocks.exif.data(), blocks.exif.size());
         QString error;
+        img::RawCurve curve;
         double scale = 0;
         QSize size;
-        if (!data.isEmpty() && rawio::decode(rawio::bytesOf(data), defaults, 300, *doc, error)) {
+        if (!data.isEmpty() && rawio::decode(rawio::bytesOf(data), defaults, 300, *doc, error, curve)) {
             size = {doc->width(), doc->height()};
             scale = std::min(1., 256. / std::max(size.width(), size.height()));
             if (scale < 1) img::resizeDocument(*doc, std::max(1, qRound(size.width() * scale)), std::max(1, qRound(size.height() * scale)), img::Resample::Bilinear);
         }
-        QMetaObject::invokeMethod(this, [this, index, doc, scale, size, rows, camera] {
+        QMetaObject::invokeMethod(this, [this, index, doc, curve, scale, size, rows, camera] {
             Shot& shot = shots_[index];
             const auto text = [&](int row) { return QString::fromStdString(rows[size_t(row)]); };
             shot.date = text(10);
@@ -1048,6 +1051,7 @@ void RawSeriesDialog::later(int index)
             if (scale > 0) {
                 shot.small = doc;
                 shot.scale = scale;
+                shot.curve = curve;
                 if (start(index)) draw(index);
             } else shot.unreadable = true;
             refresh(index);
@@ -1071,7 +1075,7 @@ void RawSeriesDialog::draw(int index)
     shot.dirty = false;
     if (!shot.small || !shot.started) return;
     img::Document doc = *shot.small;
-    rawio::developInto(doc, shot.now, float(shot.scale));
+    rawio::developInto(doc, shot.now, shot.curve, float(shot.scale));
     if (!img::convertToProfile(doc, img::IccProfile::builtin("srgb"), {})) return;
     const auto& layer = *doc.activeLayer();
     std::vector<float> px(size_t(doc.width()) * doc.height() * 4);
@@ -1131,7 +1135,8 @@ bool RawSeriesDialog::show(int index)
     const QByteArray data = rawio::readAll(shots_[index].path);
     img::Document doc;
     QString error;
-    if (!rawio::decode(rawio::bytesOf(data), defaults_, 300, doc, error)) {
+    img::RawCurve curve;
+    if (!rawio::decode(rawio::bytesOf(data), defaults_, 300, doc, error, curve)) {
         shots_[index].unreadable = true;
         notes << tr("%1 : %2").arg(QFileInfo(shots_[index].path).fileName(), error);
         refresh(index);
@@ -1147,7 +1152,7 @@ bool RawSeriesDialog::show(int index)
     const Shot& shot = shots_[index];
     editor_ = new CameraRawDialog(this, session_.get());
     editor_->setWindowFlags(Qt::Widget);
-    editor_->opening(shot.path, shot.opened.settings, shot.opened.crop);
+    editor_->opening(shot.path, shot.opened.settings, shot.opened.crop, curve);
     if (!sameRecipe(shot.now, shot.opened)) editor_->setRecipe(shot.now.settings, shot.now.crop);
     if (auto* box = editor_->findChild<QDialogButtonBox*>()) box->hide();
     connect(editor_, &QDialog::rejected, this, &RawSeriesDialog::reject); // Échap

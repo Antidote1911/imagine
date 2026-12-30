@@ -2474,6 +2474,55 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Opening and saving a large **WebP**, **JPEG XL** or **HEIC** file takes less memory.
 - **Path Selection** moves the path of a type layer, and its text with it.
 - After a crash, a recovery copy older than the file always asks before replacing it.
+- In **Brush Settings**, turn off **Spacing**: dabs spread out with the speed of the stroke.
+- A transform or panorama too large for the computer's memory is refused with its size, and nothing changes.
+- With no selection, **Fill** also covers the layer's pixels outside the canvas. If they reach too far for the free
+  memory, only the canvas is filled and the status bar says so.
+- A high-resolution mouse wheel changes options bar fields one full notch at a time.
+- A long **Remove Tool** or **Content-Aware Fill** calculation no longer freezes the window and can be cancelled.
+- **RW2**, **ORF**, **RAF** and **CR3** raw photos keep their shooting data.
+- Lossy **JPEG XL**: much smaller files and far less memory. Large **JPEG 2000** and **PNG** files: less memory when
+  opening.
+- **Color Picker**: a short code is completed, and an out-of-range number takes the nearest value with an alert.
+- The **Ellipse** tool's gear menu offers Circle, Fixed Size, Proportional and From Center, separate from the
+  Rectangle's.
+- With **Convert Point**, the **Space bar** moves the anchor while you pull its handles.
+- **Make Path** replaces the selection with the path, in a single history step.
+- The **Properties** panel menu of a **Levels** layer saves and loads its presets, opens the auto options and shows
+  clipping.
+- **Glyphs** panel: two buttons scale the glyphs without changing the cells, and a recent glyph keeps its font.
+- **Radial Blur › Zoom** spreads each point both toward and away from the center, like Photoshop.
+- A **CMYK** document proofed in its own profile no longer shows **out-of-gamut** colors.
+- A **spot channel** created from a selection takes its place. **Ctrl + click** on Create New Channel opens its dialog.
+- A shape dragged from the **Shapes** panel and dropped outside the document becomes the Custom Shape tool's shape.
+- **Pattern Preview** warns that pixel layers transform poorly there; “Don't show again” turns the note off.
+- **RAW** photos: the tone sliders work on scene light, before the camera's curve. A photo you already adjusted may look
+  different if you develop it again.
+- **Pasting a vector drawing** copied from another application: Imagine asks whether it should become a smart object,
+  pixels, a path or a shape layer. The smart object holds the pixels of the drawing at its own size. A shape layer takes
+  a single shape.
+- **Curves**, **Hue/Saturation** and **Black & White**: a button lets you click in the image and drag to adjust the tone
+  or colour under the pointer. In Hue/Saturation, Ctrl adjusts the hue.
+- The **chiselled bevel** keeps its facets clean along oblique edges.
+- **Wind**, Blast method: streaks are solid and 10 to 50 pixels long, with gaps between them.
+- **New Guides From Shape** takes every selected shape, or the shapes of a group.
+- The **Timeline** panel has a button to return to the first frame. Each document keeps its own item in the **status
+  bar**; a new document takes the one picked last.
+- **RAW Develop** adjustment layer (Layer › New Adjustment Layer): the settings of the RAW develop filter, editable at
+  any time, with a mask and opacity. In RGB and grayscale. An `.imagine` file that contains one does not open in 0.48.0
+  or earlier.
+- On a large image, a long filter or adjustment no longer freezes the window; a progress box lets you cancel it. The
+  **Gradient** follows the pointer.
+- **XMP** information in RW2, ORF, RAF and CR3 files is read on opening.
+- Typing in a long, large text is about ten times faster, and transforms are applied or undone faster on a large
+  document.
+- The **Content-Aware Scale** preview is refined as soon as the box stops moving.
+- The **language** in the Character panel also selects letter shapes, when the font has them.
+- The wheel changes type size and leading from the written value, even above 100 pt.
+- Large **PSD**, **PSB** and **OpenRaster** files are saved about twice as fast, and large **JPEG 2000** files open
+  faster.
+- Lossy **JPEG XL** is closer to the image.
+- **Reduce Noise** steps in Photoshop actions are read and written.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

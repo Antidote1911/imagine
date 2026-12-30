@@ -61,6 +61,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
@@ -679,8 +680,9 @@ protected:
     }
 
 private:
-    // Maj, avec ou sans Ctrl, avance de dix pas ; Alt ou Ctrl d'un pas entier, et ne change pas un champ au dixième. Un morceau de
-    // cran ne fait rien, sauf d'un pavé tactile, que Qt additionne (PhotoCraft #19749). Un geste du pavé qui sort du champ est à la
+    // Maj, avec ou sans Ctrl, avance de dix pas ; Alt ou Ctrl d'un pas entier, et ne change pas un champ au dixième. Les
+    // morceaux de cran d'une souris à défilement fin s'additionnent jusqu'au cran entier, comme Qt le fait d'un pavé tactile ;
+    // PhotoCraft les perd (#19749). Un geste du pavé qui sort du champ est à la
     // vue jusqu'à sa fin (PhotoCraft #5473) ; Qt l'enverrait encore au champ
     bool step(QAbstractSpinBox* field, QWheelEvent* e)
     {
@@ -698,7 +700,12 @@ private:
             }
             return false;
         }
-        const int notches = (e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x()) / 120;
+        const int turned = e->angleDelta().y() ? e->angleDelta().y() : e->angleDelta().x();
+        if (field != turning_ || (turned > 0) != (turned_ > 0)) turned_ = 0; // un autre champ, ou l'autre sens, repart de zéro
+        turning_ = field;
+        turned_ += turned;
+        const int notches = turned_ / 120;
+        turned_ -= notches * 120;
         const bool shift = e->modifiers() & Qt::ShiftModifier, other = e->modifiers() & (Qt::AltModifier | Qt::ControlModifier);
         const auto* real = qobject_cast<const QDoubleSpinBox*>(field);
         e->accept();
@@ -706,6 +713,8 @@ private:
         return true;
     }
     bool gone_ = false; // le geste en cours a quitté le champ
+    QPointer<QAbstractSpinBox> turning_;
+    int turned_ = 0; // le morceau de cran en attente, en huitièmes de degré
     QWidget* bar_;
 };
 

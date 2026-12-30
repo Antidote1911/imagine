@@ -1017,6 +1017,13 @@ void CanvasWidget::dragEnterEvent(QDragEnterEvent* e)
     e->accept();
 }
 
+// Un point de la table de montage où une forme déposée va à l'outil ; les plans de travail gardent la leur
+bool CanvasWidget::shapeForTool(QPointF pos) const
+{
+    return !session_->previewing() && !isTransforming() && !rulerAt(unrotate(pos)) && !session_->docRect().contains(dropPixel(*this, pos)) &&
+           std::ranges::none_of(session_->doc().layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
+}
+
 void CanvasWidget::dragMoveEvent(QDragMoveEvent* e)
 {
     if (!ShapePicker::presetFromMime(e->mimeData()) && !e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime)) &&
@@ -1024,7 +1031,14 @@ void CanvasWidget::dragMoveEvent(QDragMoveEvent* e)
         e->ignore();
         return;
     }
-    // Hors du document (table de montage), le dépôt ne fait rien
+    // Hors du document (table de montage), le dépôt ne fait rien, sauf celui d'une forme, que l'outil prend ; en Couleurs indexées,
+    // une forme n'a pas de calque où aller (PhotoCraft 99ccaed182)
+    if (ShapePicker::presetFromMime(e->mimeData()) && session_->doc().color.format.mode == img::ColorMode::Indexed) return e->ignore();
+    if (ShapePicker::presetFromMime(e->mimeData()) && shapeForTool(e->position())) {
+        e->setDropAction(Qt::CopyAction);
+        e->accept();
+        return;
+    }
     if (session_->previewing() || !session_->docRect().contains(dropPixel(*this, e->position())) ||
         (ShapePicker::presetFromMime(e->mimeData()) && (rulerAt(unrotate(e->position())) || isTransforming()))) {
         e->ignore();
@@ -1038,6 +1052,13 @@ void CanvasWidget::dropEvent(QDropEvent* e)
 {
     if (const auto* shape = ShapePicker::presetFromMime(e->mimeData())) {
         e->ignore();
+        if (session_->doc().color.format.mode == img::ColorMode::Indexed) return;
+        if (shapeForTool(e->position())) {
+            e->setDropAction(Qt::CopyAction);
+            e->accept();
+            emit shapeChosen(*shape);
+            return;
+        }
         const QRect doc = session_->docRect();
         if (session_->previewing() || isTransforming() || rulerAt(unrotate(e->position())) || !doc.contains(dropPixel(*this, e->position()))) return;
         // PhotoCraft (shape_place) : centrer le motif sous le pointeur en gardant ses proportions.

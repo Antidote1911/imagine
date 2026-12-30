@@ -68,6 +68,8 @@ public:
         if (hint == SH_Menu_Scrollable) return 1;
         // Un clic sur la piste d'un curseur y amène la valeur, comme dans PhotoCraft
         if (hint == QStyle::SH_Slider_AbsoluteSetButtons) return Qt::LeftButton;
+        // La liste d'une case d'outils s'ouvre après 0,15 s d'appui, comme dans Photoshop (PhotoCraft #4788)
+        if (hint == SH_ToolButton_PopupDelay) return 150;
         // Les lettres des menus se soulignent quand le clavier peut servir (PhotoCraft #4988)
         if (hint == SH_UnderlineShortcut)
             if (const MenuKeys* keys = MenuKeys::of(widget)) return keys->underlines();

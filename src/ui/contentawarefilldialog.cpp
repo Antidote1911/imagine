@@ -747,7 +747,7 @@ void ContentAwareFillDialog::buildUi()
                 syncControls();
                 rebuildTint();
             };
-            if (const QColor c = ColorPickerDialog::getColor(overlayColor_, this, tr("Couleur"), show); c.isValid()) show(c);
+            if (const QColor c = ColorPickerDialog::getColor(overlayColor_, this, {}, show); c.isValid()) show(c);
         });
         f->addRow(tr("Couleur :"), colorButton_);
         indicates_ = new QComboBox;
@@ -1283,8 +1283,24 @@ bool ContentAwareFillDialog::apply()
     }
     QString why;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = session_->contentAwareFillWorkspace(layer_, rq, output_, sampleAll_, &why);
+    const uint64_t before = session_->history().stateId(session_->history().index());
+    bool ok = false;
+    {
+        const Session::Later later(session_);
+        ok = session_->contentAwareFillWorkspace(layer_, rq, output_, sampleAll_, &why);
+    }
     QApplication::restoreOverrideCursor();
+    if (session_->isWholeLate()) {
+        // Le calcul finit dans un autre fil ; sa boîte d'avancement est au-dessus de celle-ci (PhotoCraft #22244)
+        QEventLoop wait;
+        connect(session_, &Session::wholeEnded, &wait, &QEventLoop::quit, Qt::QueuedConnection);
+        wait.exec();
+        session_->finishLate();
+        if (session_->history().stateId(session_->history().index()) == before) { // abandonné : l'espace de travail reste ouvert
+            schedulePreview();
+            return false;
+        }
+    }
     if (!ok) {
         setError(why);
         schedulePreview();

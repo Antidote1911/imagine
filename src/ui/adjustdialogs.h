@@ -190,6 +190,7 @@ public:
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
     void addRow(const QString& label, QWidget* field);
     void addRow(QWidget* wide);
+    void nameKey(QWidget* field); // Alt + la première lettre du nom de la ligne va au champ
     void addBeside(QWidget* field, int rows); // à droite des dernières lignes
     int rowCount() const { return rows_; } // la prochaine ligne
     void enableRows(int from, int to, bool on);

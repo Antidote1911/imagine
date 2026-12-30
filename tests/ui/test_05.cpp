@@ -657,7 +657,7 @@ private slots:
         QCOMPARE(spin("pickerB"), 100);
         QCOMPARE(spin("pickerR"), 255);
         QCOMPARE(spin("pickerG"), 0);
-        QCOMPARE(dlg.findChild<QLineEdit*>(QStringLiteral("pickerHex"))->text(), QStringLiteral("FF0000"));
+        QCOMPARE(dlg.findChild<QLineEdit*>(QStringLiteral("pickerHex"))->text(), QStringLiteral("ff0000"));
         QCOMPARE(spin("pickerLabL"), 54); // Lab D50 de Photoshop : 54, 81, 70 à un près
         QVERIFY(std::abs(spin("pickerLabA") - 81) <= 1);
         QVERIFY(std::abs(spin("pickerLabB") - 70) <= 1);

@@ -18,6 +18,7 @@
 #include "core/silentpath.h"
 #include "core/smartadjustment.h"
 #include "core/smartobject.h"
+#include "developlayer.h"
 #include "filtergallery.h"
 #include "icons.h"
 #include "imagedialogs.h"
@@ -53,6 +54,7 @@
 #include <QPushButton>
 #include <QRectF>
 #include <QScopedValueRollback>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSize>
@@ -755,6 +757,7 @@ const AdjustmentLayerKind kAdjustmentLayers[] = {
     {img::Adjustment::Kind::Exposure, QT_TRANSLATE_NOOP("MainWindow", "Exposition"), runExposure, "exposure"},
     {img::Adjustment::Kind::ClarityDehaze, QT_TRANSLATE_NOOP("MainWindow", "Clarté et correction du voile"), runClarityDehaze, "clarityDehaze"},
     {img::Adjustment::Kind::Grain, QT_TRANSLATE_NOOP("MainWindow", "Grain"), runGrain, "grain"},
+    {img::Adjustment::Kind::CameraRaw, QT_TRANSLATE_NOOP("MainWindow", "Développement RAW"), nullptr, "rawDevelop"},
     {img::Adjustment::Kind::Vibrance, QT_TRANSLATE_NOOP("MainWindow", "Couleur et vibrance"), runVibrance, "vibrance"},
     {img::Adjustment::Kind::HueSaturation, QT_TRANSLATE_NOOP("MainWindow", "Teinte/Saturation"), runHueSaturation, "hueSaturation"},
     {img::Adjustment::Kind::ColorBalance, QT_TRANSLATE_NOOP("MainWindow", "Balance des couleurs"), runColorBalance, "colorBalance"},
@@ -980,6 +983,7 @@ QString mainwindow::adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjus
     case K::Invert: refused = rgb32 || gray32 || in({Bitmap, Indexed, Multichannel}); break;
     case K::ClarityDehaze:
     case K::Grain: refused = in({Bitmap, Indexed, Multichannel}); break;
+    case K::CameraRaw: refused = f.mode != Rgb && f.mode != Grayscale; break; // #1755, comme le filtre
     case K::GradientMap: refused = rgb32 || gray32 || in({Bitmap, Indexed, Multichannel}); break;          // #25658
     case K::Posterize: refused = gray32; break;
     case K::ColorLookup: refused = in({Grayscale, Indexed, Multichannel, Bitmap}); break;        // #25615
@@ -1068,6 +1072,20 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
     const int created = s->newAdjustmentLayer(adj, name, tr(k->name), mode, opacity, true, true);
     s->amendLayerColor(color);
     if (clip) s->amendClipping(created);
+    if (kind == img::Adjustment::Kind::CameraRaw) {
+        // Sa fenêtre s'ouvre aussitôt ; l'étape enregistrée a ses réglages, et ne la rouvre pas
+        editAdjustmentLayer(created, false);
+        editDevelopLayer(created, false);
+        const int at = s->doc().activeOrNone();
+        if (at < 0 || !s->doc().layer(at).adjustment) return;
+        std::vector<std::string> values{img::smartAdjustmentValue(*s->doc().layer(at).adjustment)};
+        if (ask) {
+            values.push_back(img::atn::value(img::atn::LayerOptions{.mode = static_cast<int>(mode), .opacity = opacity, .clip = clip, .color = color}));
+            values.push_back("l:" + name.toStdString());
+        }
+        recorder::insteadCommand((std::string("layer.newAdjustmentLayer.") + k->command).c_str(), std::move(values));
+        return;
+    }
     // Par un bouton : la commande du menu, avec ses réglages, sans nom (numéroté à la lecture)
     recorder::command((std::string("layer.newAdjustmentLayer.") + k->command).c_str(), {img::smartAdjustmentValue(adj)});
     editAdjustmentLayer(created);
@@ -1308,7 +1326,7 @@ void MainWindow::newLayerDialog()
     s->newLayer(l->name, l->color, l->mode, l->opacity, l->clip, l->neutral);
 }
 
-void MainWindow::editAdjustmentLayer(int index)
+void MainWindow::editAdjustmentLayer(int index, bool dialog)
 {
     Session* s = idleSession();
     if (!s || index < 0 || index >= s->doc().layerCount()) return;
@@ -1357,6 +1375,7 @@ void MainWindow::editAdjustmentLayer(int index)
     // Comme Photoshop : les réglages sont dans le panneau Propriétés, montré au premier plan
     if (s->doc().activeOrNone() != index) s->setActiveLayer(index);
     showProperties();
+    if (dialog && current.kind == img::Adjustment::Kind::CameraRaw) editDevelopLayer(index); // ses réglages n'ont pas la place d'un panneau
 }
 
 void MainWindow::buildAdjustmentEditor(QWidget* host, int index)
@@ -1369,7 +1388,50 @@ void MainWindow::buildAdjustmentEditor(QWidget* host, int index)
     const AdjustDialog::Embed embed(host, index, current);
     const auto colors = tools_.pairColors(ToolState::ColorPair::Pixels); // le masque du réglage est la cible, avec d'autres couleurs
     if (current.kind == img::Adjustment::Kind::GradientMap) runGradientMap(host, s, colors[0], colors[1]);
-    else if (k->run) k->run(host, s);
+    else if (current.kind == img::Adjustment::Kind::CameraRaw) {
+        const QString why = adjustmentLayerRefusal(s->doc().color.format, current.kind);
+        runDevelopLayer(host, s, why, [this, uid = s->doc().layer(index).uid] {
+            if (Session* now = idleSession())
+                if (const int at = now->doc().indexOfUid(uid); at >= 0) editDevelopLayer(at);
+        });
+    } else if (k->run) k->run(host, s);
+}
+
+// Les réglages d'un calque Développement RAW : la fenêtre du filtre, sur ce qui est sous le calque
+bool MainWindow::editDevelopLayer(int index, bool record)
+{
+    // Options de contenu de calque… : rien à rejouer si rien ne change
+    auto unchanged = qScopeGuard([record] {
+        if (record && !recorder::on()) recorder::drop();
+    });
+    Session* s = idleSession();
+    if (!s || index < 0 || index >= s->doc().layerCount()) return false;
+    const img::Layer& layer = s->doc().layer(index);
+    if (!layer.adjustment || layer.adjustment->kind != img::Adjustment::Kind::CameraRaw || (layer.allLocks() & img::LockAll)) return false;
+    if (const QString why = adjustmentLayerRefusal(s->doc().color.format, layer.adjustment->kind); !why.isEmpty()) {
+        statusBar()->showMessage(why, 4000);
+        return false;
+    }
+    const uint64_t uid = layer.uid;
+    img::Document below(1, 1);
+    bool cancelled = false;
+    QString error;
+    if (!awaitAside(tr("Préparation de l'image…"), [&below, doc = img::Document(s->doc()), index] { below = belowAdjustment(doc, index); }, cancelled, error)) {
+        if (!cancelled) QMessageBox::warning(this, tr("Développement RAW"), error);
+        return false;
+    }
+    const std::optional<img::CameraRaw> made = askDevelopLayer(this, std::move(below), *layer.adjustment);
+    const int at = s->doc().indexOfUid(uid);
+    if (!made || at < 0 || !s->doc().layer(at).adjustment) return false;
+    img::Adjustment next = *s->doc().layer(at).adjustment;
+    if (next.kind != img::Adjustment::Kind::CameraRaw || (next.develop ? *next.develop : img::CameraRaw()) == *made) return false;
+    next.develop = std::make_shared<const img::CameraRaw>(*made);
+    s->setLayerAdjustment(at, next);
+    s->commit(tr("Modifier le calque %1").arg(QString::fromStdString(s->doc().layer(at).name)));
+    unchanged.dismiss();
+    if (record && recorder::on()) AdjustDialog::recordAdjustment(s->doc(), at);
+    else if (record) recorder::instead({{.kind = recorder::Kind::SetAdjustment, .text = img::smartAdjustmentValue(*s->doc().layer(at).adjustment)}});
+    return true;
 }
 
 QMenu* MainWindow::adjustmentLayerMenu()
@@ -1388,7 +1450,7 @@ QMenu* MainWindow::adjustmentLayerMenu()
         for (QAction* a : {solid, gradient, pattern}) grey(a, !s || fillLayerAllowed(s) ? QString() : s->layerModeRefusal());
     });
     // Mêmes groupes que le menu de Photoshop
-    const int breaks[] = {7, 14};
+    const int breaks[] = {8, 15};
     int i = 0;
     // Trait plus clair entre remplissages et réglages (PhotoCraft #18699)
     auto* rule = new QWidgetAction(menu);

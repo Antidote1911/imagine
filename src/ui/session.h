@@ -1133,9 +1133,11 @@ public:
     // pattern : remplit avec ce motif au lieu de la couleur
     bool fill(const img::ToolColor& color, const img::FillOptions& options, const QString& label, const img::Pattern* pattern = nullptr);
     // Remplir › Motif › Script. Le tracé sélectionné sert aux scripts qui en suivent un ; why : la raison d'un refus
-    // La zone d'un remplissage sans sélection : le plan de travail qui contient tout le calque, sinon la zone de travail et
-    // les pixels du calque hors d'elle
-    img::Rect unselectedFillArea() const;
+    // La zone d'un remplissage sans sélection : le plan de travail qui contient tout le calque, sinon la zone de travail et les pixels du calque
+    // hors d'elle, tant que la mémoire le permet ; canvasOnly : ces pixels sont trop loin, et ne seront pas remplis.
+    // aside : les octets que le remplissage tient en plus pour chaque pixel
+    img::Rect unselectedFillArea(bool* canvasOnly = nullptr, int aside = 0) const;
+    void tellCanvasOnly(); // la barre d'état le dit
     bool fillScripted(const img::Pattern& pattern, img::ScriptedPattern script, const img::FillOptions& options, const QString& label, QString* why = nullptr);
     bool hasSelectedPath() const;
 
@@ -1459,6 +1461,8 @@ public:
     // Filtre appliqué tout de suite à la cible (calque ou masque), un état d'historique
     bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false,
                         const std::optional<img::Displacement>& displacement = {});
+    // Le filtre d'une commande, sur le calque, le masque ou la couche d'un grand document, finira dans un autre fil (changeWhole)
+    bool changesTargetLate() const;
     void previewFilter(const Filter& filter);
     // L'aperçu calculé dans un autre fil (LivePreview) : la cible sans l'aperçu, ou rien s'il doit passer par previewFilter ;
     // puis chaque résultat, avec la zone qu'il change
@@ -1656,7 +1660,8 @@ public:
         bool sampleAllLayers = false;
         bool targetMask = false;
     };
-    bool canSelectAndMask() const; // une sélection, ou un masque de fusion sur le calque actif
+    bool canSelectAndMask() const;
+    bool selectAndMaskMode() const; // ni Bitmap ni Couleurs indexées // une sélection, ou un masque de fusion sur le calque actif
     img::Mask selectAndMaskStart(bool targetMask) const;
     RefineOutput defaultRefineOutput() const;
     // Les sorties Nouveau document rendent le document dans newDocument, que la fenêtre ouvre
@@ -1734,6 +1739,9 @@ public:
     // Aligner (0 à 5 : bords supérieurs, centres verticaux, bords inférieurs, bords gauches, centres horizontaux,
     // bords droits) ou répartir (6 à 11, dans le même ordre) les tranches choisies
     bool alignSlices(int mode);
+    std::vector<int> guideShapes() const; // Nouveaux repères d'après la forme : les formes visibles choisies, ou celles des groupes choisis
+    bool deletesEveryLayer() const;       // Supprimer ne laisserait aucun calque
+    int statusItem = -1;                  // l'information de la barre d'état de ce document (PhotoCraft #27867)
     bool slicesLocked() const { return slicesLocked_; } // Affichage › Verrouiller les tranches
     // Repères : label vide = sans état d'historique (pendant un glisser)
     // Un nouveau repère sans couleur à lui prend celle des préférences du moment et la garde ; sur un plan de travail, il suit
@@ -1979,6 +1987,7 @@ public:
     bool linkedBackground_ = false; // transformBlocks() prend aussi un arrière-plan seulement lié
     // Le cadre de la boîte : la sélection qui limite les pixels ou le masque, sinon leur contenu (PhotoCraft #5297)
     QRect floatingBox() const;
+    QString resultTooLarge(double x0, double y0, double x1, double y1) const; // transformTooLarge, d'un seul résultat
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline = false) const;
     // Entre deux de ces aperçus, la zone que prennent les calques qui bougent, sans leurs effets ; vide : tout peut changer
@@ -1996,6 +2005,10 @@ public:
     void endTransform(const img::Affine* m, img::Resample method, const QString& label = {});
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
     void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {});
+    // Pourquoi le résultat d'une transformation est trop grand pour être calculé : plus que la mémoire de l'ordinateur (la règle de
+    // Taille de l'image), ou au-delà de ce qu'une projection atteint. Vide : rien ne s'y oppose (PhotoCraft #6493, #7807)
+    QString transformTooLarge(const img::Homography& h) const;
+    QString transformTooLarge(const img::Warp& w) const;
     // Où arrive une boîte de pixels seulement déplacée : sur des pixels entiers, les moitiés vers le haut, pour garder les
     // valeurs (PhotoCraft #28955). Rien pour une échelle, une rotation, ou dès qu'un texte, une forme, un objet dynamique ou un
     // cadre suit : tous gardent alors le même décalage.
@@ -2037,8 +2050,9 @@ public:
     // le contenu du calque) passent à dst par coutures ; leur place est vidée comme par Effacer (la couleur
     // d'arrière-plan sur l'arrière-plan). protectChannel : une couche alpha du document, ou -1
     void endContentAwareScale(QRect dst, float amount, int protectChannel, bool skinTones, img::Rgba8 background);
-    // Aperçu réduit (côté le plus long au plus maxSide) : rend l'image et sa taille réduite
-    QImage contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones, int maxSide) const;
+    // L'aperçu de cette échelle, sur une copie réduite : de 256 pixels de côté au plus, le temps d'un geste, ou (fine) à la taille
+    // que des coutures finissent en une seconde ou deux ; image vide si elle ne serait pas plus grande. À appeler de n'importe quel fil
+    std::function<QImage(bool fine)> contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones) const;
     // Faux quand cet aperçu, posé sur le document, est ce que la validation montrera : un calque simple et rien au-dessus
     bool contentAwareInPlace() const;
     // Le document avec scaled étiré sur dst à la place des pixels du calque : ses masques, son mode, son style et les
@@ -2286,6 +2300,7 @@ private:
     img::Rect fillTarget(img::Plane& target, const std::function<img::Rect(const img::Rect&)>& paint, const img::Mask& area);
     img::Rect fillTarget(img::Plane& target, const img::ToolColor& color, const img::Mask& area, const img::FillOptions& options);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
+    bool changeTarget(const Filter& filter, const QString& label);
     struct FadeSource {
         int step;
         const img::Plane *before, *after; // dans l'historique, pour la durée de l'aperçu

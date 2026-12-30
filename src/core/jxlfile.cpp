@@ -1,4 +1,6 @@
 #include "jxlfile.h"
+#include "color.h"
+#include "parallel.h"
 #include "translate.h"
 
 #include <jxl/decode.h>
@@ -135,6 +137,17 @@ struct JxlRows {
 };
 } // namespace
 
+namespace {
+// Le profil intégré des mêmes couleurs, à la place de celui que libjxl refait sous un nom à lui
+std::vector<uint8_t> knownProfile(std::vector<uint8_t> icc)
+{
+    if (const IccProfilePtr own = IccProfile::parse(icc))
+        for (const std::string& id : IccProfile::builtinIds())
+            if (const IccProfilePtr p = IccProfile::builtin(id); p && p->space() == own->space() && sameColors(own, p)) return p->bytes();
+    return icc;
+}
+} // namespace
+
 bool decodeJxl(std::span<const uint8_t> data, const FlatSink& to, std::string& error)
 {
     const auto bad = [&] {
@@ -151,6 +164,7 @@ bool decodeJxl(std::span<const uint8_t> data, const FlatSink& to, std::string& e
         return bad();
     JxlDecoderCloseInput(dec.get());
     FlatImage f; // décrite, sans pixels
+    bool converted = false; // écrite dans l'espace de libjxl, qui refait un profil équivalent à celui de l'image
     std::unique_ptr<JxlRows> rows;
     bool complete = false;
     for (;;) {
@@ -169,6 +183,7 @@ bool decodeJxl(std::span<const uint8_t> data, const FlatSink& to, std::string& e
             f.width = static_cast<int>(info.xsize);
             f.height = static_cast<int>(info.ysize);
             f.alpha = info.alpha_bits != 0;
+            converted = !info.uses_original_profile;
             const auto bits = std::max(info.bits_per_sample, info.alpha_bits);
             f.format.mode = info.num_color_channels == 1 ? ColorMode::Grayscale : ColorMode::Rgb;
             f.format.sample = info.exponent_bits_per_sample || info.alpha_exponent_bits || bits > 16 ? SampleType::F32 : bits > 8 ? SampleType::U16 : SampleType::U8;
@@ -181,6 +196,7 @@ bool decodeJxl(std::span<const uint8_t> data, const FlatSink& to, std::string& e
                 f.icc.clear();
                 f.warnings.push_back(translate("core", "Le profil ICC du JPEG XL est illisible ou trop grand."));
             }
+            if (converted) f.icc = knownProfile(std::move(f.icc));
             break;
         case JXL_DEC_NEED_IMAGE_OUT_BUFFER: {
             // Les tampons d'Imagine ont toujours une composante alpha, même dans une image opaque.
@@ -328,9 +344,9 @@ std::vector<uint8_t> colorsOf(const FlatImage& f)
     return out;
 }
 #endif
-} // namespace
 
-std::vector<uint8_t> encodeJxlBands(const FlatBands& bands, int quality, std::string& error)
+// converted : dans l'espace perceptif de libjxl (XYB), au lieu des composantes de l'image
+std::vector<uint8_t> encode(const FlatBands& bands, int quality, bool converted, std::string& error)
 {
     const FlatImage& f = bands.head;
     const auto bad = [&]() -> std::vector<uint8_t> {
@@ -359,7 +375,7 @@ std::vector<uint8_t> encodeJxlBands(const FlatBands& bands, int quality, std::st
     info.num_extra_channels = f.alpha ? 1 : 0;
     info.alpha_bits = f.alpha ? info.bits_per_sample : 0;
     info.alpha_exponent_bits = f.alpha ? info.exponent_bits_per_sample : 0;
-    info.uses_original_profile = JXL_TRUE;
+    info.uses_original_profile = converted ? JXL_FALSE : JXL_TRUE;
     if ((info.bits_per_sample > 12 || f.width > 262144 || f.height > 262144 || f.icc.size() > 4 * 1024 * 1024) &&
         JxlEncoderSetCodestreamLevel(enc.get(), 10) != JXL_ENC_SUCCESS)
         return bad();
@@ -386,7 +402,10 @@ std::vector<uint8_t> encodeJxlBands(const FlatBands& bands, int quality, std::st
     } else {
         // Échelle de JxlEncoderDistanceFromQuality, également pour les versions antérieures à 0.9.
         const float q = static_cast<float>(std::max(quality, 1));
-        const float distance = q >= 30 ? .1f + (100 - q) * .09f : (53.f / 3000 * q - 23.f / 20) * q + 25;
+        float distance = q >= 30 ? .1f + (100 - q) * .09f : (53.f / 3000 * q - 23.f / 20) * q + 25;
+        // Dans l'espace de libjxl, la même distance perd un peu plus que dans celui du fichier : la moitié garde ce que la
+        // qualité choisie gardait, pour un fichier deux à trois fois plus léger
+        if (converted) distance *= .5f;
         if (JxlEncoderSetFrameDistance(settings, distance) != JXL_ENC_SUCCESS) return bad();
     }
     if (!f.exif.empty()) { // boîte « Exif » : l'adresse du bloc TIFF, puis lui
@@ -433,6 +452,28 @@ std::vector<uint8_t> encodeJxlBands(const FlatBands& bands, int quality, std::st
         out.resize(out.size() * 2);
     }
 #endif
+}
+
+// Si une image convertie retrouve les couleurs de ce profil : libjxl ne sait décrire que des primaires et une courbe simple, et les
+// autres programmes la rendraient sinon en sRVB. Un pixel suffit à le savoir
+bool survives(const std::vector<uint8_t>& icc, PixelFormat format)
+{
+    if (icc.empty()) return true;
+    const IccProfilePtr own = IccProfile::parse(icc);
+    FlatImage one, back;
+    if (!own || !one.allocate(1, 1, format)) return false;
+    one.icc = icc;
+    std::string why;
+    return decodeJxl(encode(bandsOf(one), 90, true, why), back, why) && sameColors(own, IccProfile::parse(back.icc));
+}
+} // namespace
+
+std::vector<uint8_t> encodeJxlBands(const FlatBands& bands, int quality, std::string& error)
+{
+    // Avec perte, libjxl est fait pour son propre espace : à la même qualité, un fichier de moitié et plus fidèle que dans celui de
+    // l'image, lu par morceaux au lieu d'être gardé entier. Les flottants, qui peuvent sortir de 0 à 1, gardent leurs composantes
+    const PixelFormat format = bands.head.format;
+    return encode(bands, quality, quality < 100 && format.sample != SampleType::F32 && survives(bands.head.icc, format), error);
 }
 
 std::vector<uint8_t> encodeJxl(const FlatImage& f, int quality, std::string& error)

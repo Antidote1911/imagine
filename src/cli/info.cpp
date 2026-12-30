@@ -1,6 +1,7 @@
 #include "info.h"
 
 #include "core/adjust.h"
+#include "core/camerasettings.h"
 #include "core/dynamicmask.h"
 #include "core/filter.h"
 #include "core/filterlayer.h"
@@ -123,10 +124,64 @@ const char* adjustmentKind(img::Adjustment::Kind k)
     case K::ClarityDehaze: return "clarityDehaze";
     case K::Grain: return "grain";
     case K::Light: return "light";
+    case K::CameraRaw: return "rawDevelop";
     }
     return "invert";
 }
 const char* const kHues[] = {"reds", "yellows", "greens", "cyans", "blues", "magentas", "whites", "neutrals", "blacks"};
+
+// Les réglages d'un calque Développement RAW, sous les noms qui les posent ; ceux qui sont neutres manquent
+Value developParams(const img::Adjustment& a)
+{
+    Value p = Value::object();
+    if (!a.develop) return p;
+    img::CameraRaw now = *a.develop, neutral;
+    const auto fields = img::crFields(now), base = img::crFields(neutral);
+    const auto changed = [&](std::string_view prefix) {
+        for (size_t i = 0; i < fields.size(); ++i)
+            if (fields[i].name.starts_with(prefix) && *fields[i].value != *base[i].value) return true;
+        return false;
+    };
+    const auto list = [&](const char* name, const auto& values, std::string_view prefix) {
+        if (!changed(prefix)) return;
+        Value v = Value::array();
+        for (const float x : values) v.items().push_back(num(x));
+        p.set(name, v);
+    };
+    const std::string_view parts[] = {"curveSplit", "calibrationHue", "calibrationSat", "hslHue", "hslSat", "hslLum", "gradeShadows", "gradeMidtones", "gradeHighlights", "gradeGlobal", "encodingGamma"};
+    for (size_t i = 0; i < fields.size(); ++i)
+        if (*fields[i].value != *base[i].value && std::ranges::none_of(parts, [&](std::string_view part) { return fields[i].name.starts_with(part); }))
+            p.set(fields[i].name, num(*fields[i].value));
+    list("curveSplits", now.curveSplits, "curveSplit");
+    list("hslHue", now.hslHue, "hslHue");
+    list("hslSat", now.hslSat, "hslSat");
+    list("hslLum", now.hslLum, "hslLum");
+    list("calibrationHue", now.calibrationHue, "calibrationHue");
+    list("calibrationSat", now.calibrationSat, "calibrationSat");
+    for (const auto& [name, wheel] : {std::pair{"gradeShadows", &now.gradeShadows}, {"gradeMidtones", &now.gradeMidtones}, {"gradeHighlights", &now.gradeHighlights}, {"gradeGlobal", &now.gradeGlobal}}) {
+        if (!changed(name)) continue;
+        Value v = Value::object();
+        v.set("hue", num(wheel->hue));
+        v.set("sat", num(wheel->sat));
+        v.set("lum", num(wheel->lum));
+        p.set(name, v);
+    }
+    for (const img::CrCurve& c : img::crCurves(now)) {
+        if (c.points->empty()) continue;
+        Value v = Value::array();
+        for (const auto& q : *c.points) {
+            Value point = Value::array();
+            point.items().push_back(num(q[0]));
+            point.items().push_back(num(q[1]));
+            v.items().push_back(point);
+        }
+        p.set(std::string(c.name), v);
+    }
+    static constexpr const char* styles[] = {"highlightPriority", "colorPriority", "paintOverlay"};
+    if (now.vignetteStyle != neutral.vignetteStyle) p.set("vignetteStyle", styles[static_cast<size_t>(now.vignetteStyle)]);
+    if (a.needsGrainSeed()) p.set("seed", static_cast<double>(static_cast<uint32_t>(a.grainSeed)));
+    return p;
+}
 
 Value adjustmentParams(const img::Adjustment& a)
 {
@@ -295,6 +350,7 @@ Value adjustmentParams(const img::Adjustment& a)
         p.set("whites", num(a.whites));
         p.set("blacks", num(a.blacks));
         break;
+    case K::CameraRaw: return developParams(a);
     }
     return p;
 }

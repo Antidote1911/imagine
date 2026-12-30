@@ -473,7 +473,7 @@ void PropertiesPanel::rebuild()
     const auto page = s && !mask && !vector && !s->editingMask() ? mixedPage(s->doc()) : std::nullopt;
     const bool combine = s && !mask && !vector && page != -1 && canCombine(s->doc());
     const Target target{s, l ? std::optional(l->uid) : std::nullopt, mask, vector, multiple, combine, page,
-                        bounds ? path : -1, bounds ? components_ : std::vector<int>()};
+                        bounds ? path : -1, bounds ? components_ : std::vector<int>(), s ? s->doc().color.format.mode : img::ColorMode::Rgb};
     const bool same = s && target == target_;
     // Les commandes d'un calque de réglage restent tant que le calque a le réglage qu'elles y ont mis (leurs
     // propres états d'historique) ; sinon (Annuler, autre calque) elles sont refaites
@@ -1086,7 +1086,7 @@ img::Adjustment PropertiesPanel::defaultsOf(const img::Adjustment& now) const
             img::setGradientMapColors(def, rgbFloats(colors[0]), rgbFloats(colors[1]));
         } else def.gradientStops = now.gradientStops;
     }
-    if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
+    if (now.kind == img::Adjustment::Kind::Grain || now.kind == img::Adjustment::Kind::CameraRaw) def.grainSeed = now.grainSeed;
     if (now.kind == img::Adjustment::Kind::PhotoFilter || now.kind == img::Adjustment::Kind::ColorBalance) def.preserveLuminosity = now.preserveLuminosity; // PhotoCraft #25850, #25609
     return def;
 }

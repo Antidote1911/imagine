@@ -6176,10 +6176,6 @@ D: default colors — X: swap</translation>
         <translation>Opacity:</translation>
     </message>
     <message>
-        <source>Couleur</source>
-        <translation>Color</translation>
-    </message>
-    <message>
         <source>Couleur :</source>
         <translation>Color:</translation>
     </message>
@@ -12603,6 +12599,18 @@ Fill: %3%</translation>
         <translation>this compressed SVG exceeds 64 MiB once decompressed</translation>
     </message>
     <message>
+        <source>Sélectionner et masquer n&apos;est pas disponible en mode Bitmap ou Couleurs indexées.</source>
+        <translation>Select and Mask is unavailable in Bitmap and Indexed Color documents.</translation>
+    </message>
+    <message>
+        <source>La transformation de calques de pixels dans l&apos;Aperçu du motif peut donner des résultats inattendus. Pour de meilleurs résultats, utilisez des objets dynamiques.</source>
+        <translation>Transforming pixel layers in Pattern Preview can give unexpected results. For best results, use Smart Objects.</translation>
+    </message>
+    <message>
+        <source>Aperçu du motif</source>
+        <translation>Pattern Preview</translation>
+    </message>
+    <message>
         <source>Coller comme :</source>
         <translation>Paste as:</translation>
     </message>
@@ -12677,6 +12685,14 @@ Fill: %3%</translation>
     <message>
         <source>Le motif de cette forme ne peut pas être gardé : collez-la en pixels ou en objet dynamique.</source>
         <translation>The pattern of this shape cannot be kept: paste it as pixels or as a smart object.</translation>
+    </message>
+    <message>
+        <source>Développement RAW</source>
+        <translation>RAW Develop</translation>
+    </message>
+    <message>
+        <source>Préparation de l&apos;image…</source>
+        <translation>Preparing the image…</translation>
     </message>
     <message>
         <source>Le fichier est enregistré, mais le système n&apos;a pas pu mettre son dossier sur disque (%1) : une coupure de courant maintenant pourrait rendre l&apos;ancien.</source>
@@ -16947,6 +16963,10 @@ Do you want to continue?</translation>
     <message>
         <source>Le panorama serait trop grand (%1 × %2 pixels). Essayez une autre disposition.</source>
         <translation>The panorama would be too large (%1 × %2 pixels). Try another layout.</translation>
+    </message>
+    <message>
+        <source>Ce panorama de %1 × %2 pixels demanderait %3 de mémoire, et il n&apos;en reste que %4 : fermez d&apos;autres documents ou réduisez les images.</source>
+        <translation>This %1 × %2 pixel panorama would need %3 of memory, and only %4 is left: close other documents or reduce the images.</translation>
     </message>
     <message>
         <source>Les images n&apos;ont pas pu être alignées, et sont trop grandes pour être posées côte à côte (%1 × %2 pixels).</source>
@@ -22195,8 +22215,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Pattern changes will not be saved for the next session.</translation>
     </message>
     <message>
-        <source>La bibliothèque de motifs est trop volumineuse.</source>
-        <translation>The pattern library is too large.</translation>
+        <source>La bibliothèque de motifs est trop volumineuse : %1 octets, pour %2 octets au plus.</source>
+        <translation>The pattern library is too large: %1 bytes; the limit is %2 bytes.</translation>
     </message>
     <message>
         <source>Ce fichier ne contient aucun motif.</source>
@@ -22324,8 +22344,12 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PatternPicker</name>
     <message>
-        <source>%1 (%2 × %3 pixels)</source>
-        <translation>%1 (%2 × %3 pixels)</translation>
+        <source>(%1 × %2 pixels)</source>
+        <translation>(%1 × %2 pixels)</translation>
+    </message>
+    <message>
+        <source>(%1 × %2 pixels, mode %3)</source>
+        <translation>(%1 × %2 pixels, %3 mode)</translation>
     </message>
     <message>
         <source>Importer des motifs…</source>
@@ -25687,6 +25711,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Cliquer et faire glisser dans l&apos;image pour modifier un curseur</source>
         <translation>Click and drag in the image to modify a slider</translation>
+    </message>
+    <message>
+        <source>Développement RAW</source>
+        <translation>RAW Develop</translation>
+    </message>
+    <message>
+        <source>Développement RAW (%1)</source>
+        <translation>RAW Develop (%1)</translation>
+    </message>
+    <message>
+        <source>Réglages modifiés : %1</source>
+        <translation>Changed settings: %1</translation>
+    </message>
+    <message>
+        <source>Aucun réglage : l&apos;image reste la même.</source>
+        <translation>No settings: the image stays the same.</translation>
+    </message>
+    <message>
+        <source>Modifier les réglages…</source>
+        <translation>Edit Settings…</translation>
+    </message>
+    <message>
+        <source>Ouvrir ces réglages dans la fenêtre de développement RAW</source>
+        <translation>Open these settings in the RAW develop window</translation>
     </message>
     <message>
         <source>Commande</source>
@@ -31464,6 +31512,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>A %1 × %2 pixel image would take %3, and this computer can only hold %4: choose a smaller size.</translation>
     </message>
     <message>
+        <source>Le document n&apos;a pas changé.</source>
+        <translation>The document was not changed.</translation>
+    </message>
+    <message>
+        <source>Transformé, le calque ferait %1 × %2 pixels et prendrait %3, et cet ordinateur ne peut en tenir que %4 : choisissez une échelle plus petite.</source>
+        <translation>The transformed layer would be %1 × %2 pixels and take %3, and this computer can only hold %4: choose a smaller scale.</translation>
+    </message>
+    <message>
+        <source>Transformé, le calque irait à plus de %1 pixels de l&apos;origine, plus loin qu&apos;une transformation ne peut le poser.</source>
+        <translation>The transformed layer would reach more than %1 pixels from the origin, farther than a transform can place it.</translation>
+    </message>
+    <message>
         <source>Impossible de coller : la copie et la cible doivent avoir le même nombre de couches de couleur.</source>
         <translation>Could not paste: the copy and the target must have the same number of color channels.</translation>
     </message>
@@ -31946,6 +32006,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>La cible ne peut pas être remplie.</source>
         <translation>The target cannot be filled.</translation>
+    </message>
+    <message>
+        <source>Seule la zone de travail a été remplie : les pixels du calque vont trop loin au-delà.</source>
+        <translation>Only the canvas was filled: the layer&apos;s pixels reach too far beyond it.</translation>
     </message>
     <message>
         <source>La source de la Forme d&apos;historique a été supprimée : choisissez une nouvelle source dans le panneau Historique.</source>
@@ -45073,6 +45137,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Arrêter</source>
         <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Aller à la première image</source>
+        <translation>Go to First Frame</translation>
     </message>
     <message>
         <source>Reculer d&apos;une image (Gauche)</source>

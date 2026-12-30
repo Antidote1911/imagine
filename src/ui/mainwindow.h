@@ -664,6 +664,7 @@ private:
     int saveAllAt_ = 0, saveAllCount_ = 0;           // Tout enregistrer : le document en cours, sur combien
     bool saveAllStopped_ = false;
     bool batching_ = false;                          // un traitement par lots
+    bool watching_ = false;                          // Tout enregistrer, une étape ou un lot attend son fichier : la fenêtre ne se ferme pas
     bool stepSaveStopped_ = false, batchSaveStopped_ = false; // Annuler pendant l'enregistrement d'une action, d'un lot : ils s'arrêtent
     bool askReplaceChanged(const QString& path, bool own); // faux : garder le fichier de l'autre application
     std::optional<std::pair<qint64, QDateTime>> agreed_; // Enregistrer : la version du fichier que l'utilisateur accepte de remplacer
@@ -1176,6 +1177,7 @@ private:
     bool galleryEffects_ = false; // les effets de la galerie ouverts par leur nom sont possibles
     bool singleGalleryStep_ = false; // l'étape d'action à jouer est un effet seul de la galerie
     static bool galleryRefused(const Session* s);
+    void notePatternPreview(); // les calques de pixels y réagissent mal aux transformations : dit à la mise en marche
     bool patternPreviewRefused() const; // un document à plans de travail n'a pas de carreau
     static bool greyedWhileTyping(const QString& id); // commandes sur le calque entier, grisées pendant la saisie d'un texte (PhotoCraft #32918)
     // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée
@@ -1246,7 +1248,8 @@ public:
     int exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc = true,
                      int jpegQuality = -1, img::TiffCompression tiff = img::TiffCompression::None, fileexport::Options options = {});
 private:
-    void editAdjustmentLayer(int index);
+    void editAdjustmentLayer(int index, bool dialog = true); // dialog : un réglage qui a sa propre fenêtre l'ouvre
+    bool editDevelopLayer(int index, bool record = true); // record : l'étape d'action de la modification
     void buildAdjustmentEditor(QWidget* host, int index); // commandes du calque de réglage dans Propriétés
     void newFillLayer(img::FillContent::Kind kind, bool ask);
     void updatePropertiesTransform();
@@ -1279,14 +1282,16 @@ public:
     // Barre d'état de Photoshop : champ du zoom (modifiable), informations du document choisies dans son menu
     enum class StatusInfo { DocumentSizes, DocumentProfile, DocumentDimensions, MeasurementScale, ScratchSizes, Efficiency, Timing, CurrentTool,
                             Exposure32, SaveProgress, SmartObjects, LayerCount };
-    void setStatusInfo(StatusInfo info);
+    void setStatusInfo(StatusInfo info, CanvasWidget* view = nullptr); // nul : le document actif
     QString statusInfoText() const;
     class QLineEdit* zoomField() const { return zoomField_; }
 private:
     class QLineEdit* zoomField_ = nullptr;
     class QToolButton* infoButton_ = nullptr;
     class QSlider* exposureSlider_ = nullptr; // « Exposition 32 bits » de la barre d'état, en centièmes de diaphragme
-    StatusInfo statusInfo_ = StatusInfo::DocumentSizes;
+    StatusInfo statusInfo_ = StatusInfo::DocumentSizes; // la dernière choisie, pour les documents à venir
+    StatusInfo statusInfoOf(const CanvasWidget* c) const;
+    QMenu* statusMenu(QWidget* button, std::function<CanvasWidget*()> view);
     QString statusInfoText(StatusInfo info, const CanvasWidget* canvas) const;
     bool infoRow(StatusInfo info) const { return infoRows_ & (1 << static_cast<int>(info)); }
     double lastDuration_ = -1; // durée de la dernière commande, en secondes (Durée)

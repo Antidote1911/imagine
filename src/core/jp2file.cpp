@@ -1,5 +1,8 @@
 #include "jp2file.h"
+#include "memory.h"
+#include "parallel.h"
 #include "rastercodecs.h"
+#include "tilescratch.h"
 #include "translate.h"
 
 #include <openjpeg.h>
@@ -9,7 +12,10 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <numeric>
+#include <optional>
 
 namespace img {
 namespace {
@@ -162,7 +168,16 @@ bool matchesDicom(const opj_image_t& image, const DicomJ2k& format)
     return true;
 }
 
-bool readJp2Image(std::span<const uint8_t> data, Image& image, std::string& error, const DicomJ2k* dicom = nullptr)
+struct Jp2Head {
+    uint32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    uint32_t tileTop = 0, tileHeight = 0, tilesDown = 1;
+    uint32_t components = 1;
+    uint32_t dy = 1; // rangées de l'image pour des rangées entières de chaque composante
+};
+
+// part : les rangées à décoder seules, d'après l'en-tête
+bool readJp2Image(std::span<const uint8_t> data, Image& image, std::string& error, const DicomJ2k* dicom = nullptr,
+                  const std::function<std::pair<uint32_t, uint32_t>(const Jp2Head&)>& part = {})
 {
     const auto bad = [&] {
         error = translate("core", "Image JPEG 2000 illisible ou incomplète.");
@@ -188,6 +203,18 @@ bool readJp2Image(std::span<const uint8_t> data, Image& image, std::string& erro
         return false;
     }
     if (dicom && !matchesDicom(*image, *dicom)) return bad();
+    if (part) {
+        Jp2Head h{image->x0, image->y0, image->x1, image->y1};
+        if (opj_codestream_info_v2_t* info = opj_get_cstr_info(codec.get())) {
+            h.tileTop = info->ty0, h.tileHeight = std::max(1u, info->tdy), h.tilesDown = info->th;
+            opj_destroy_cstr_info(&info);
+        }
+        h.components = image->numcomps;
+        for (uint32_t i = 0; i < image->numcomps; ++i) h.dy = std::lcm(h.dy, std::min(image->comps[i].dy, 256u));
+        const auto [top, bottom] = part(h);
+        if ((top != h.y0 || bottom != h.y1) &&
+            !opj_set_decode_area(codec.get(), image.get(), OPJ_INT32(h.x0), OPJ_INT32(top), OPJ_INT32(h.x1), OPJ_INT32(bottom))) return bad();
+    }
     if (!opj_decode(codec.get(), stream.get(), image.get()) || !opj_end_decompress(codec.get(), stream.get()) || !validComponents(*image)) return bad();
     if (dicom && !matchesDicom(*image, *dicom)) return bad();
     for (uint32_t i = 0; i < image->numcomps; ++i)
@@ -233,77 +260,162 @@ bool decodeDicomJ2k(std::span<const uint8_t> data, const DicomJ2k& format, Raste
 
 bool decodeJp2(std::span<const uint8_t> data, FlatImage& out, std::string& error)
 {
-    Image image(nullptr, opj_image_destroy);
-    if (!readJp2Image(data, image, error)) return false;
-    const uint32_t width = image->x1 - image->x0, height = image->y1 - image->y0;
-    const auto bad = [&] {
-        error = translate("core", "Image JPEG 2000 illisible ou incomplète.");
-        return false;
-    };
     FlatImage f;
-    if (image->icc_profile_buf) {
-        if (!image->icc_profile_len || image->icc_profile_len > kMaxProfile) return bad();
-        f.icc.assign(image->icc_profile_buf, image->icc_profile_buf + image->icc_profile_len);
-    }
-    const auto profile = f.icc.empty() ? nullptr : IccProfile::parse(f.icc);
-    const bool cmyk = image->color_space == OPJ_CLRSPC_CMYK || (profile && profile->space() == IccSpace::Cmyk);
-    // FFmpeg marque aussi en sYCC ses JP2 à deux composantes (gris et alpha), sans chrominance.
-    const bool ycc = image->numcomps >= 3 && image->color_space == OPJ_CLRSPC_SYCC;
-    if (image->color_space == OPJ_CLRSPC_EYCC) return bad();
-    const int colors = cmyk ? 4 : image->numcomps <= 2 ? 1 : 3;
-    if (image->numcomps < unsigned(colors) || image->numcomps > unsigned(colors + 1) || (ycc && colors != 3)) return bad();
-    std::array<const opj_image_comp_t*, 4> color{};
-    const opj_image_comp_t* alpha = nullptr;
-    int n = 0;
-    bool deep = false;
-    for (uint32_t i = 0; i < image->numcomps; ++i) {
-        const auto& c = image->comps[i];
-        deep |= c.prec > 8;
-        if (c.alpha || n == colors) {
-            if (alpha) return bad();
-            alpha = &c;
-        } else color[n++] = &c;
-    }
-    if (n != colors) return bad();
-    f.alpha = alpha != nullptr;
-    const auto sample = deep ? SampleType::U16 : SampleType::U8;
-    const auto mode = cmyk ? ColorMode::Cmyk : colors == 1 ? ColorMode::Grayscale : ColorMode::Rgb;
-    if (!f.allocate(int(width), int(height), {mode, sample})) return bad();
-    for (uint32_t y = 0; y < height; ++y) {
-        for (uint32_t x = 0; x < width; ++x) {
-            const uint32_t u = x + image->x0, v = y + image->y0;
-            const float a = alpha ? channel(*alpha, u, v) : 1.f;
-            float values[4]{};
-            for (int i = 0; i < colors; ++i) values[i] = channel(*color[i], u, v);
-            if (ycc) {
-                const auto chroma = [&](int i) {
-                    const int half = 1 << (color[i]->prec - 1);
-                    return values[i] - float(half) / (2 * half - 1);
-                };
-                const float l = values[0], cb = chroma(1), cr = chroma(2);
-                values[0] = l + 1.402f * cr;
-                values[1] = l - .344136f * cb - .714136f * cr;
-                values[2] = l + 1.772f * cb;
-            }
-            auto* p = f.at(size_t(y) * width + x);
-            for (int i = 0; i < colors; ++i) {
-                if (alpha && alpha->alpha == 2) values[i] = a > 0 ? values[i] / a : 0;
-                writeSample(p, sample, i, values[i]);
-            }
-            writeSample(p, sample, colors, a);
-        }
-    }
+    if (!decodeJp2(data, wholeSink(f), error)) return false;
     out = std::move(f);
     return true;
 }
 
+namespace {
+// À quoi sert chaque composante d'une image décodée
+struct Roles {
+    FlatImage head; // sans pixels, à la taille de l'image décodée
+    std::array<const opj_image_comp_t*, 4> color{};
+    const opj_image_comp_t* alpha = nullptr;
+    bool ycc = false;
+};
+
+bool rolesOf(const opj_image_t& image, Roles& r)
+{
+    FlatImage& f = r.head;
+    if (image.icc_profile_buf) {
+        if (!image.icc_profile_len || image.icc_profile_len > kMaxProfile) return false;
+        f.icc.assign(image.icc_profile_buf, image.icc_profile_buf + image.icc_profile_len);
+    }
+    const auto profile = f.icc.empty() ? nullptr : IccProfile::parse(f.icc);
+    const bool cmyk = image.color_space == OPJ_CLRSPC_CMYK || (profile && profile->space() == IccSpace::Cmyk);
+    // FFmpeg marque aussi en sYCC ses JP2 à deux composantes (gris et alpha), sans chrominance.
+    r.ycc = image.numcomps >= 3 && image.color_space == OPJ_CLRSPC_SYCC;
+    if (image.color_space == OPJ_CLRSPC_EYCC) return false;
+    const int colors = cmyk ? 4 : image.numcomps <= 2 ? 1 : 3;
+    if (image.numcomps < unsigned(colors) || image.numcomps > unsigned(colors + 1) || (r.ycc && colors != 3)) return false;
+    int n = 0;
+    bool deep = false;
+    for (uint32_t i = 0; i < image.numcomps; ++i) {
+        const auto& c = image.comps[i];
+        deep |= c.prec > 8;
+        if (c.alpha || n == colors) {
+            if (r.alpha) return false;
+            r.alpha = &c;
+        } else r.color[size_t(n++)] = &c;
+    }
+    if (n != colors) return false;
+    f.alpha = r.alpha != nullptr;
+    f.format = {cmyk ? ColorMode::Cmyk : colors == 1 ? ColorMode::Grayscale : ColorMode::Rgb, deep ? SampleType::U16 : SampleType::U8};
+    f.width = int(image.x1 - image.x0);
+    f.height = int(image.y1 - image.y0);
+    return true;
+}
+
+// Une rangée ; y : depuis le haut de l'image décodée
+void copyRow(const opj_image_t& image, const Roles& r, uint32_t y, uint8_t* to)
+{
+    const auto sample = r.head.format.sample;
+    const int colors = r.head.format.colors();
+    for (uint32_t x = 0; x < uint32_t(r.head.width); ++x, to += r.head.format.pixelBytes()) {
+        const uint32_t u = x + image.x0, v = y + image.y0;
+        const float a = r.alpha ? channel(*r.alpha, u, v) : 1.f;
+        float values[4]{};
+        for (int i = 0; i < colors; ++i) values[i] = channel(*r.color[size_t(i)], u, v);
+        if (r.ycc) {
+            const auto chroma = [&](size_t i) {
+                const int half = 1 << (r.color[i]->prec - 1);
+                return values[i] - float(half) / float(2 * half - 1);
+            };
+            const float l = values[0], cb = chroma(1), cr = chroma(2);
+            values[0] = l + 1.402f * cr;
+            values[1] = l - .344136f * cb - .714136f * cr;
+            values[2] = l + 1.772f * cb;
+        }
+        for (int i = 0; i < colors; ++i) {
+            if (r.alpha && r.alpha->alpha == 2) values[i] = a > 0 ? values[i] / a : 0;
+            writeSample(to, sample, i, values[i]);
+        }
+        writeSample(to, sample, colors, a);
+    }
+}
+
+// Les rangées à décoder à la fois, coupées à from + k × step ; step nul : l'image entière
+struct Cuts {
+    uint32_t from = 0, step = 0;
+};
+
+// Une petite image se décode d'un coup, plus vite. Une grande, par rangées de ses tuiles, ou par morceaux d'une tuile unique : OpenJPEG
+// rend les mêmes valeurs, mais garde chaque valeur sur 32 bits
+Cuts cutsOf(const Jp2Head& h, uint64_t free)
+{
+    constexpr uint64_t kSmall = uint64_t(16) << 20, kAtOnce = uint64_t(8) << 20;
+    const uint64_t pixels = uint64_t(h.x1 - h.x0) * (h.y1 - h.y0);
+    if (pixels <= kSmall) return {};
+    // Une tuile unique relue par morceaux coûte la moitié du temps en plus : d'un coup, tant que ses valeurs et l'image qui en
+    // sort tiennent dans le quart de la mémoire libre
+    if (h.tilesDown <= 1 && pixels * h.components * 5 <= (free ? free : measureMemory().available) / 4) return {};
+    const uint32_t unit = h.tilesDown > 1 ? h.tileHeight : uint32_t(kFlatBand);
+    const uint64_t rows = std::max<uint64_t>(1, kAtOnce / (h.x1 - h.x0));
+    const Cuts out{h.tilesDown > 1 ? h.tileTop : 0, uint32_t(std::min<uint64_t>(std::max<uint64_t>(1, (rows + unit - 1) / unit) * unit, uint64_t(1) << 30))};
+    // Une couleur sur deux rangées ne se coupe pas en deux
+    return out.from % h.dy == 0 && out.step % h.dy == 0 ? out : Cuts{};
+}
+} // namespace
+
+bool decodeJp2(std::span<const uint8_t> data, const FlatSink& to, std::string& error, uint64_t free)
+{
+    const auto bad = [&] {
+        error = translate("core", "Image JPEG 2000 illisible ou incomplète.");
+        return false;
+    };
+    std::optional<FlatRows> rows;
+    FlatImage head;
+    Jp2Head file;
+    Cuts cuts;
+    for (uint32_t y = 0, end = 0;; y = end) {
+        Image image(nullptr, opj_image_destroy);
+        const auto part = [&](const Jp2Head& h) { // l'en-tête est lu : les rangées à décoder cette fois
+            if (!rows) {
+                file = h;
+                cuts = cutsOf(h, free);
+                y = h.y0;
+            }
+            end = !cuts.step ? h.y1 : uint32_t(std::min<uint64_t>(h.y1, y < cuts.from ? cuts.from : cuts.from + (uint64_t(y - cuts.from) / cuts.step + 1) * cuts.step));
+            return std::pair(y, end);
+        };
+        if (!readJp2Image(data, image, error, nullptr, part)) return false;
+        Roles roles;
+        if (!rolesOf(*image, roles)) return bad();
+        if (!rows) {
+            head = roles.head;
+            head.height = int(file.y1 - file.y0);
+            if (!to.begin(head)) return bad();
+            rows.emplace(head, to);
+        }
+        if (roles.head.width != head.width || roles.head.height != int(end - y) || roles.head.format != head.format || roles.head.alpha != head.alpha) return bad();
+        std::vector<uint8_t*> at(end - y);
+        for (uint32_t i = 0; i < end - y; ++i)
+            if (!(at[i] = rows->row(int(y - file.y0 + i)))) return bad();
+        parallelRows(int(at.size()), size_t(head.width) * at.size() * 16, [&](int i) { copyRow(*image, roles, uint32_t(i), at[size_t(i)]); });
+        for (uint32_t i = 0; i < image->numcomps; ++i) dropPages(image->comps[i].data, size_t(image->comps[i].w) * image->comps[i].h * sizeof(OPJ_INT32));
+        image.reset();
+        for (uint32_t i = 0; i < end - y; ++i) rows->wrote(int(y - file.y0 + i), head.width);
+        cancellationPoint();
+        if (end >= file.y1) break;
+    }
+    return rows->finish() || bad();
+}
+
 std::vector<uint8_t> encodeJp2(const FlatImage& f, int quality, std::string& error)
 {
+    const bool whole = f.width > 0 && f.height > 0 && f.px.size() == f.pixels() * f.format.pixelBytes();
+    return encodeJp2Bands(whole ? bandsOf(f) : FlatBands{f.described(), {}}, quality, error);
+}
+
+std::vector<uint8_t> encodeJp2Bands(const FlatBands& bands, int quality, std::string& error)
+{
+    const FlatImage& f = bands.head;
     const auto bad = [&]() -> std::vector<uint8_t> {
         error = translate("core", "Impossible d’encoder l’image JPEG 2000.");
         return {};
     };
-    if (!validSize(f.width, f.height) || f.px.size() != f.pixels() * f.format.pixelBytes() || f.icc.size() > kMaxProfile ||
+    if (f.width <= 0 || f.height <= 0 || !validSize(uint32_t(f.width), uint32_t(f.height)) || !bands.rows || f.icc.size() > kMaxProfile ||
         (f.format.mode != ColorMode::Rgb && f.format.mode != ColorMode::Grayscale) || f.format.sample == SampleType::F32) return bad();
     const int colors = f.format.colors(), count = colors + f.alpha;
     const bool deep = f.format.sample == SampleType::U16;
@@ -318,12 +430,19 @@ std::vector<uint8_t> encodeJp2(const FlatImage& f, int quality, std::string& err
     if (!image) return bad();
     image->x1 = f.width;
     image->y1 = f.height;
-    for (size_t i = 0; i < f.pixels(); ++i) {
-        const auto* p = f.at(i);
-        for (int c = 0; c < count; ++c) {
-            uint16_t value = p[c];
-            if (deep) std::memcpy(&value, p + 2 * c, 2);
-            image->comps[c].data[i] = value;
+    {
+        FlatImage band;
+        for (int y = 0; y < f.height; y += kFlatBand) {
+            if (!bands.rows(y, std::min(kFlatBand, f.height - y), band)) return bad();
+            const size_t from = size_t(y) * size_t(f.width);
+            for (size_t i = 0; i < band.pixels(); ++i) {
+                const auto* p = band.at(i);
+                for (int c = 0; c < count; ++c) {
+                    uint16_t value = p[c];
+                    if (deep) std::memcpy(&value, p + 2 * c, 2);
+                    image->comps[c].data[from + i] = value;
+                }
+            }
         }
     }
     Memory mem;

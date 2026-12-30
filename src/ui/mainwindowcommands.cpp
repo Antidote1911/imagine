@@ -568,21 +568,23 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              } else QMessageBox::information(this, tr("Imagine"), QString::fromStdString(why));
          }}},
         {QStringLiteral("view.newGuidesFromShape"), {[this] {
-             // Les bords de la courbe du calque de forme, sans les tangentes ni le centre (règle de PhotoCraft)
+             // Les bords de la courbe de chaque forme choisie, sans les tangentes ni le centre ; un groupe donne ses propres formes
+             // (PhotoCraft #30852)
              Session* s = idleSession();
-             const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-             if (!l || !l->shape || !l->vmask) return;
-             const auto b = l->vmask->path.curveBounds();
-             if (!b) return;
-             const auto [bx0, by0, bx1, by1] = *b;
+             if (!s) return;
+             const std::vector<int> shapes = s->guideShapes();
+             if (shapes.empty()) return;
              std::vector<img::Guide> guides = s->doc().guides;
              const auto add = [&](bool vertical, double v) {
                  for (const img::Guide& g : guides)
                      if (g.vertical == vertical && std::abs(g.position - v) < 0.01) return;
                  guides.push_back({vertical, v, std::nullopt});
              };
-             for (const double x : {bx0, bx1}) add(true, x);
-             for (const double y : {by0, by1}) add(false, y);
+             for (const int i : shapes) {
+                 const auto [x0, y0, x1, y1] = *s->doc().layer(i).vmask->path.curveBounds();
+                 for (const double x : {x0, x1}) add(true, x);
+                 for (const double y : {y0, y1}) add(false, y);
+             }
              const std::vector<img::Guide> placed(guides.begin() + std::ptrdiff_t(s->doc().guides.size()), guides.end());
              const bool visible = guidesVisible();
              if (placed.empty()) return s->commit(tr("Nouveaux repères d'après la forme")); // l'étape vient quand même (PhotoCraft #30850)
@@ -779,6 +781,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.newAdjustmentLayer.exposure"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Exposure, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.clarityDehaze"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::ClarityDehaze, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.grain"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Grain, true); }}},
+        {QStringLiteral("layer.newAdjustmentLayer.rawDevelop"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::CameraRaw, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.vibrance"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Vibrance, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.hueSaturation"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::HueSaturation, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.colorBalance"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::ColorBalance, true); }}},
@@ -2151,6 +2154,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     h.insert(QStringLiteral("view.patternPreview"), {[this] {
                  if (!patternPreview_ && patternPreviewRefused()) return;
                  patternPreview_ = !patternPreview_;
+                 if (patternPreview_) notePatternPreview();
                  for (CanvasWidget* c : findChildren<CanvasWidget*>())
                      if (c->session() == currentSession()) c->setPatternPreview(patternPreview_); // ses autres fenêtres aussi
                  updateActions();

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -57,10 +58,14 @@ struct ExifFields {
     std::vector<ExifField> photo, gps;
 };
 // D'un bloc EXIF ou d'un fichier de forme TIFF (TIFF classique, BigTIFF, RAW) ; vide sans répertoire EXIF ni GPS
-ExifFields exifFields(std::span<const uint8_t> tiff);
+// alone : le premier répertoire est à lui seul celui des prises de vue (34665), du lieu (34853) ou de l'appareil (0), comme dans un CR3
+ExifFields exifFields(std::span<const uint8_t> tiff, std::optional<uint16_t> alone = {});
 // ColorSpace vaut 1 (sRVB), ce qu'écrivent les appareils photo
 bool exifSaysSrgb(std::span<const uint8_t> exif);
 std::vector<uint8_t> exifBlock(const ExifFields& fields);
+// Les données de prise de vue d'un RAW qui n'a pas la forme d'un TIFF : RW2 et ORF, dont seul l'en-tête diffère, RAF, qui les tient
+// de son JPEG, CR3, qui les range dans des boîtes. Vide pour tout autre fichier (PhotoCraft #7791 pour RW2)
+std::vector<uint8_t> rawExif(std::span<const uint8_t> file);
 // Une valeur de ce type, dans l'autre ordre d'octets
 void swapExifValue(uint16_t type, std::vector<uint8_t>& value);
 

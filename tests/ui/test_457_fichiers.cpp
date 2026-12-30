@@ -413,6 +413,8 @@ private slots:
         QTRY_VERIFY(w.currentSession() && w.currentSession()->path() == image);
         QCOMPARE(later({}), Launch::Forwarded); // sans fichier : la fenêtre passe devant
         QTRY_COMPARE(calls, 2);
+        QCOMPARE(later(QStringList(SingleInstance::kMaxFiles + 1, image)), Launch::Alone); // trop pour l'autre : ce lancement les ouvre
+        QCOMPARE(calls, 2);
         // Une boîte ouverte : le fichier attend qu'elle se ferme
         const QString other = dir.filePath(QStringLiteral("autre.png"));
         QVERIFY(noise(12, 8, 90).save(other));

@@ -11,6 +11,7 @@
 #include "curvepresets.h"
 #include "hdrpresets.h"
 #include "adjustmentpresets.h"
+#include "tonalpresetrow.h"
 #include "actionrecorder.h"
 #include "core/smartadjustment.h"
 #include "gradientpicker.h"
@@ -772,6 +773,18 @@ void AdjustDialog::addRow(const QString& label, QWidget* field)
     form_->addWidget(field, rows_++, 1, 1, 2);
 }
 
+void AdjustDialog::nameKey(QWidget* field)
+{
+    const int at = form_->indexOf(field);
+    if (at < 0) return;
+    int row = 0, column = 0, rows = 0, columns = 0;
+    form_->getItemPosition(at, &row, &column, &rows, &columns);
+    auto* name = qobject_cast<QLabel*>(form_->itemAtPosition(row, 0)->widget());
+    if (!name) return;
+    name->setText(QLatin1Char('&') + name->text());
+    name->setBuddy(field);
+}
+
 void AdjustDialog::addBeside(QWidget* field, int rows)
 {
     form_->addWidget(field, rows_ - rows, 3, rows, 1, Qt::AlignVCenter);
@@ -1250,7 +1263,15 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     // L'aperçu complet des derniers réglages est le résultat ; sinon (petite image, action enregistrée ou rejouée) il se calcule ici
     const bool made = live_ && live_->complete() && !previewBuild_ && !pending_ && session_->previewing();
     if (live_) live_->stop();
-    if (ok && build_ && !made) session_->previewFilter(build_());
+    if (ok && build_ && !made) {
+        // Un aperçu à part, comme celui du Flou de l'objectif : le calcul complet se fait hors du fil de la fenêtre
+        if (!layerCopy && session_->changesTargetLate()) {
+            session_->endPreview(false, label);
+            session_->applyFilterNow(build_(), label);
+            return ok;
+        }
+        session_->previewFilter(build_());
+    }
     session_->endPreview(ok, label, layerCopy);
     return ok;
 }
@@ -3984,6 +4005,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
             return;
         }
         constexpr int limit = 64 * 1024;
+        if (presetTooLarge(&dlg, dlg.windowTitle(), file, limit)) return;
         const auto bytes = file.read(limit + 1);
         if (bytes.size() > limit || !restore(bytes.startsWith('{') ? QJsonDocument::fromJson(bytes).object() : fromShh(bytes)))
             QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Ce fichier de réglages Tons foncés/Tons clairs est invalide."));

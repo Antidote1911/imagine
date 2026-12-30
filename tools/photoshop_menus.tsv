@@ -320,6 +320,7 @@ Layer/New Adjustment Layer	Brightness/Contrast…		layer.newAdjustmentLayer.brig
 Layer/New Adjustment Layer	Color and vibrance…		layer.newAdjustmentLayer.vibrance
 Layer/New Adjustment Layer	Clarity and dehaze…		layer.newAdjustmentLayer.clarityDehaze
 Layer/New Adjustment Layer	Grain…		layer.newAdjustmentLayer.grain
+Layer/New Adjustment Layer	RAW Develop…		layer.newAdjustmentLayer.rawDevelop
 Layer/New Adjustment Layer	---		---
 Layer/New Adjustment Layer	Levels…		layer.newAdjustmentLayer.levels
 Layer/New Adjustment Layer	Curves…		layer.newAdjustmentLayer.curves

@@ -5,10 +5,14 @@
 #include "batchdialog.h"
 #include "camerarawdialog.h"
 #include "core/imagefile.h"
+#include "core/parallel.h"
 #include "documentio.h"
 #include "imageio.h"
 #include "imageprocessor.h"
 #include "psdfiles.h"
+
+#include <QtEndian>
+#include <zlib.h>
 
 // Images lues et écrites par bandes, lots et actions
 class UiTest461Fichiers : public UiTests {
@@ -57,6 +61,18 @@ private slots:
                 QVERIFY2(worst < 24, qPrintable(QString::number(worst)));
             }
         }
+    }
+
+    // L'avancement d'un JPEG XL suit son calcul : libjxl demande les rangées au fur et à mesure
+    void jxlTellsItsProgress()
+    {
+        const img::Document doc = shaded(64, 4300, false);
+        std::atomic<int> at{0};
+        const img::ProgressScope scope(&at);
+        QString error;
+        imageio::WriteOptions options;
+        QVERIFY2(!imageio::write(doc, QStringLiteral("jxl"), options, error).isEmpty(), qPrintable(error));
+        QCOMPARE(at.load(), 950);
     }
 
     // Traitement par lots de photos RAW : la première demande ses réglages dans Camera Raw et les suivantes les prennent ; la case
@@ -204,6 +220,57 @@ private slots:
         QCOMPARE(psd.layerCount(), 2);
         QCOMPARE(int(psd.layer(0).pixelAt(20, 20).r), 255);
         QCOMPARE(int(psd.layer(1).pixelAt(5, 5).r), 55);
+    }
+
+    // Un PNG avec les blocs annexes d'ImageMagick (fond, bits utiles) passe par bandes ; un PNG entrelacé a les mêmes pixels
+    void pngWithBackgroundGoesByBands()
+    {
+        const int w = 3001, h = 2801;
+        QImage image(w, h, QImage::Format_RGB32);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) reinterpret_cast<QRgb*>(image.scanLine(y))[x] = qRgb(x / 12, y / 11, (x + y) / 23);
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG", 90));
+        const auto chunk = [](const char* kind, const QByteArray& body) {
+            const QByteArray inside = QByteArray(kind, 4) + body;
+            QByteArray size(4, 0), crc(4, 0);
+            qToBigEndian<quint32>(quint32(body.size()), size.data());
+            qToBigEndian<quint32>(quint32(crc32(0, reinterpret_cast<const Bytef*>(inside.constData()), uInt(inside.size()))), crc.data());
+            return QByteArray(size + inside + crc);
+        };
+        QTemporaryDir dir;
+        const auto read = [&](const QByteArray& file, img::Document& doc, QImage& shown) {
+            QFile f(dir.filePath(QStringLiteral("a.png")));
+            QString error;
+            return f.open(QIODevice::WriteOnly) && f.write(file) == file.size() && (f.close(), imageio::read(f.fileName(), {}, doc, error, &shown));
+        };
+        img::Document doc;
+        QImage shown;
+        QVERIFY(read(bytes.first(33) + chunk("sBIT", QByteArray(3, 8)) + chunk("bKGD", QByteArray(6, 1)) + bytes.mid(33), doc, shown));
+        QVERIFY(shown.isNull()); // aucune image entière
+        // Entrelacé : les sept passes, sans filtre
+        QByteArray raw;
+        constexpr int x0[] = {0, 4, 0, 2, 0, 1, 0}, y0[] = {0, 0, 4, 0, 2, 0, 1}, dx[] = {8, 8, 4, 4, 2, 2, 1}, dy[] = {8, 8, 8, 4, 4, 2, 2};
+        for (int pass = 0; pass < 7; ++pass)
+            for (int y = y0[pass]; y < h; y += dy[pass]) {
+                raw.append(char(0));
+                for (int x = x0[pass]; x < w; x += dx[pass]) {
+                    const QRgb c = image.pixel(x, y);
+                    raw.append(char(qRed(c))).append(char(qGreen(c))).append(char(qBlue(c)));
+                }
+            }
+        QByteArray head = bytes.mid(16, 13);
+        head[12] = 1;
+        img::Document woven;
+        QVERIFY(read(bytes.first(8) + chunk("IHDR", head) + chunk("IDAT", qCompress(raw, 1).mid(4)) + chunk("IEND", {}), woven, shown));
+        QCOMPARE(woven.width(), w);
+        for (int y = 0; y < h; y += 7)
+            for (int x = 0; x < w; x += 5) {
+                const QRgb c = image.pixel(x, y);
+                const img::Rgba8 want{uint8_t(qRed(c)), uint8_t(qGreen(c)), uint8_t(qBlue(c)), 255};
+                QVERIFY(doc.layer(0).pixels.pixel(x, y) == want && woven.layer(0).pixels.pixel(x, y) == want);
+            }
     }
 };
 

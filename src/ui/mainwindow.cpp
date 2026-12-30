@@ -363,25 +363,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     infoButton_->setPopupMode(QToolButton::InstantPopup);
     infoButton_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
     {
-        auto* menu = new QMenu(infoButton_);
-        auto* group = new QActionGroup(menu);
-        const std::pair<StatusInfo, QString> items[] = {
-            {StatusInfo::DocumentSizes, tr("Tailles du document")},         {StatusInfo::DocumentProfile, tr("Profil du document")},
-            {StatusInfo::DocumentDimensions, tr("Dimensions du document")}, {StatusInfo::MeasurementScale, tr("Échelle de mesure")},
-            {StatusInfo::ScratchSizes, tr("Tailles du disque de travail")}, {StatusInfo::Efficiency, tr("Efficacité")},
-            {StatusInfo::Timing, tr("Durée")},                              {StatusInfo::CurrentTool, tr("Outil actif")},
-            {StatusInfo::Exposure32, tr("Exposition 32 bits")},             {StatusInfo::SaveProgress, tr("Progression de l'enregistrement")},
-            {StatusInfo::SmartObjects, tr("Objets dynamiques")},            {StatusInfo::LayerCount, tr("Nombre de calques")}};
         statusInfo_ = static_cast<StatusInfo>(std::clamp(QSettings().value(QStringLiteral("status/info"), 0).toInt(), 0, 11));
-        for (const auto& [info, label] : items) {
-            QAction* a = menu->addAction(label);
-            a->setData(static_cast<int>(info));
-            a->setCheckable(true);
-            a->setChecked(info == statusInfo_);
-            a->setActionGroup(group);
-            connect(a, &QAction::triggered, this, [this, info] { setStatusInfo(info); });
-        }
-        infoButton_->setMenu(menu);
+        infoButton_->setMenu(statusMenu(infoButton_, [this] { return currentCanvas(); }));
     }
     statusBar()->addWidget(zoomField_);
     // Exposition 32 bits : un curseur qui ne change que l'aperçu ; un double-clic le remet à zéro
@@ -1270,7 +1253,7 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::fieldLeft, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->setFocus();
     });
-    connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
+    connect(layersPanel_, &LayersPanel::editAdjustment, this, [this](int layer) { editAdjustmentLayer(layer); });
     connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
     connect(layersPanel_, &LayersPanel::editSmartFilterRequested, this, [this](int layer, int k) {
         QTimer::singleShot(0, this, [this, layer, k] { editSmartFilter(layer, k); }); // après le double-clic
@@ -1362,7 +1345,7 @@ void MainWindow::createDocks()
     connect(propertiesPanel_, &PropertiesPanel::rulerUnitRequested, this, &MainWindow::setRulerUnit);
     connect(propertiesPanel_, &PropertiesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(propertiesPanel_, &PropertiesPanel::mergeShapesRequested, this, [this] { combineShapes(-1); });
-    connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
+    connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, [this](int layer) { editAdjustmentLayer(layer); });
     connect(propertiesPanel_, &PropertiesPanel::smartInterpolationRequested, this, &MainWindow::setSmartInterpolation);
     connect(layersPanel_, &LayersPanel::thumbnailClicked, propertiesPanel_, &PropertiesPanel::showLayerMask);
     connect(layersPanel_, &LayersPanel::propertiesRequested, this, &MainWindow::showProperties);
@@ -2640,7 +2623,8 @@ void MainWindow::showEvent(QShowEvent* e)
 
 void MainWindow::closeEvent(QCloseEvent* e)
 {
-    if (!closeViews(nullptr, false, true)) {
+    // Quitter vient aussi du système, qui passe par-dessus une boîte ouverte : ce qui attend un fichier doit d'abord finir
+    if (watching_ || !closeViews(nullptr, false, true)) {
         e->ignore();
         return;
     }

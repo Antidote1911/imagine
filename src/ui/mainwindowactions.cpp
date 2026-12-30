@@ -146,11 +146,14 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
                     return false;
                 }
         const img::Homography local{{m.a, m.c, 0, m.b, m.d, 0, ph, pv, 1}}, from{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, to{{1, 0, x + dx, 0, 1, y + dy, 0, 0, 1}};
-        s->endTransformProjective(to * local * from, method);
-        return true;
+        const img::Homography whole = to * local * from;
+        const bool fits = s->transformTooLarge(whole).isEmpty();
+        s->endTransformProjective(whole, method);
+        return fits;
     }
+    const bool fits = s->transformTooLarge(img::homographyOf(m)).isEmpty();
     s->endTransform(&m, method);
-    return true;
+    return fits;
 }
 
 std::vector<std::string> MainWindow::actionValues(const img::ActionStep& step) const
@@ -1765,7 +1768,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
                 l.color = static_cast<uint8_t>(o.color);
             },
             name, tr(k->name), static_cast<img::BlendMode>(o.mode), o.opacity, true, true);
-        if (at >= 0) editAdjustmentLayer(at);
+        if (at >= 0) editAdjustmentLayer(at, false);
         return at >= 0;
     }
     if (const img::Layer* l = s->doc().activeLayer(); l && l->smart && !s->grayTarget()) return std::nullopt; // un filtre dynamique : par sa boîte

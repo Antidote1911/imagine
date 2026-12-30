@@ -89,7 +89,7 @@ GradientTaskBar::GradientTaskBar(CanvasWidget* canvas, ToolState* tools)
         addWidget(b);
         return b;
     };
-    swatch_ = button("gradientTaskPreset", "blend", tr("Dégradé prédéfini"));
+    swatch_ = button("gradientTaskPreset", "gradient", tr("Dégradé prédéfini"));
     swatch_->setIconSize(QSize(72, 18));
     swatch_->setFixedWidth(96);
     auto* menu = new QMenu(swatch_);

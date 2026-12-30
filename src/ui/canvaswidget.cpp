@@ -38,7 +38,9 @@
 #include <QScopedValueRollback>
 #include <QContextMenuEvent>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QKeyEvent>
+#include <QPromise>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QStyle>
@@ -61,6 +63,7 @@
 #include <QPointingDevice>
 #include <QStyleHints>
 #include <QTabletEvent>
+#include <QThreadPool>
 #include <QTimer>
 #include <QWheelEvent>
 
@@ -246,6 +249,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         updateCursorShape();
         update();
     });
+    casRest_.setSingleShot(true);
+    casRest_.setInterval(150);
+    connect(&casRest_, &QTimer::timeout, this, &CanvasWidget::refineContentAware);
     grabGesture(Qt::PinchGesture);
     setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
@@ -525,7 +531,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (!strokeTimed()) {
             std::vector<img::SmoothPoint> out;
             smoother_->settle(out);
-            for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+            for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q));
             if (mirrorSmoother_) {
                 out.clear();
                 mirrorSmoother_->settle(out);
@@ -820,6 +826,7 @@ CanvasWidget::~CanvasWidget()
 {
     disconnect(qApp, nullptr, this, nullptr); // ~QWidget rend la saisie : focusChanged lirait une vue déjà détruite
     brushPreview_.reset(); // attend son fil
+    if (casStop_) *casStop_ = true;
     if (apart_) stopping_.push_back(std::move(apart_));
     for (const auto& job : stopping_) job->cancel = true;
     for (const auto& job : stopping_) job->thread.join();
@@ -850,8 +857,17 @@ img::Rect CanvasWidget::composedFor(const img::Rect& r, double zoom, const img::
 bool CanvasWidget::composesApart() const
 {
     const img::Document& doc = session_->doc();
-    return drag_ == Drag::None && !patternPreview_ && !text_ && isVisible() && doc.filterMargin() >= 0 && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
+    const bool still = drag_ == Drag::None || drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_);
+    return still && !patternPreview_ && !text_ && isVisible() && (doc.filterMargin() >= 0 || wideLate_) && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
            composesPlainly() && !session_->layerDropPreview() && !frameDrag_.shown && !familyPreview_.shown && !isTransforming() && pyramid_.allocatedTiles() > 0;
+}
+
+// Un changement qui oblige à recomposer sur place plus de wideArea pixels
+bool CanvasWidget::changesWide(const img::Rect& r) const
+{
+    if (static_cast<int64_t>(r.w) * r.h <= wideArea || pyramid_.look().source) return false;
+    const img::Rect again = composedFor(seen(), zoom_ * devicePixelRatioF(), session_->doc().bounds()).intersected(r);
+    return static_cast<int64_t>(again.w) * again.h > wideArea;
 }
 
 void CanvasWidget::composeApart()
@@ -893,12 +909,15 @@ void CanvasWidget::apartDone(const Apart* job)
     }
     pyramid_.setReady(done->pixels, done->covered);
     pyramid_.invalidate(toRect(done->changed));
+    if (late_.isEmpty()) wideLate_ = false;
+    apartReady_ = session_->doc().filterMargin() < 0;
     update(); // le document a changé depuis : cette image se montre, et la suivante se compose
     emit pictureChanged();
 }
 
 void CanvasWidget::finishPicture()
 {
+    wideLate_ = false;
     if (!pictureLate()) return;
     QRect changed = std::exchange(late_, {});
     if (apart_) {
@@ -998,6 +1017,7 @@ void CanvasWidget::showLateStroke()
 void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std::vector<img::Rect> covered, bool fresh)
 {
     finishPicture();
+    apartReady_ = false;
     pyramid_.setReady(std::move(pixels), std::move(covered));
     if (!fresh) return;
     pyramid_.invalidate(pyramid_.extent(0));
@@ -1007,6 +1027,7 @@ void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std:
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    if (changesWide(toRect(changed))) wideLate_ = true;
     const bool apart = composesApart();
     if (!apart) {
         finishPicture();
@@ -1060,10 +1081,52 @@ const QImage& CanvasWidget::contentAwareImage(QSize size)
     const TransformState& t = tools_->transform;
     const QString key = QStringLiteral("%1 %2 %3 %4 %5").arg(size.width()).arg(size.height()).arg(t.casAmount).arg(t.casProtect).arg(t.casSkin);
     if (key != casPreviewKey_) {
+        clearContentAware();
         casPreviewKey_ = key;
-        casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin, 256);
+        casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin)(false);
+        casSize_ = size;
+        casRest_.start();
     }
     return casPreview_;
+}
+
+void CanvasWidget::clearContentAware()
+{
+    casRest_.stop();
+    if (casStop_) *casStop_ = true;
+    casStop_.reset();
+    casPreview_ = QImage();
+    casPreviewKey_.clear();
+}
+
+// Sur 256 pixels, les coutures ne passent pas où la validation les fera passer : une ligne droite se tord, un sujet change de
+// place. PhotoCraft en reste là
+void CanvasWidget::refineContentAware()
+{
+    const TransformState& t = tools_->transform;
+    if (!isTransforming() || !t.contentAware || casPreviewKey_.isEmpty()) return;
+    const auto image = std::make_shared<QImage>();
+    const auto stop = casStop_ = std::make_shared<std::atomic<bool>>(false);
+    auto* watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, image, stop] {
+        watcher->deleteLater();
+        if (casStop_ != stop || image->isNull()) return; // la boîte a changé
+        casPreview_ = *image;
+        maskedPreview_.contentAware.clear();
+        update();
+    });
+    const auto job = std::make_shared<QPromise<void>>();
+    watcher->setFuture(job->future());
+    QThreadPool::globalInstance()->start(img::withColorSettings([image, stop, job, draw = session_->contentAwarePreview(casSize_, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin)] {
+        job->start();
+        try {
+            const img::ShareScope half(2); // l'autre moitié des cœurs reste au dessin
+            const img::CancelScope until(stop.get());
+            *image = draw(true);
+        } catch (...) { // arrêté, ou pas assez de mémoire : l'aperçu réduit reste
+        }
+        job->finish();
+    }));
 }
 
 const img::Document& CanvasWidget::displayDocument()
@@ -1217,6 +1280,9 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
         if (!visible.isEmpty()) appendTiles(f, pyramid_, drawn, level, scale, origin, visible, preview.get());
     }
+    // Les tuiles montrées ont pris ce qu'elles devaient à l'image composée à part. Sans calque de filtre, c'est celle du
+    // document : la lâcher maintenant évite de tout périmer au changement suivant
+    if (std::exchange(apartReady_, false)) pyramid_.dropReady();
     return f;
 }
 
@@ -6275,6 +6341,7 @@ void CanvasWidget::removeFinish(bool alt)
         return;
     }
     if (tools_->remove.afterEach && !area.subtract) {
+        const Session::Later later(session_);
         QApplication::setOverrideCursor(Qt::WaitCursor);
         session_->removeStrokes({std::move(area)}, tools_->remove);
         QApplication::restoreOverrideCursor();
@@ -6294,9 +6361,20 @@ bool CanvasWidget::commitRemove()
     const std::vector<img::RemoveArea> strokes = std::move(removeWaiting_);
     removeWaiting_.clear();
     removeChanged();
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    session_->removeStrokes(strokes, tools_->remove);
-    QApplication::restoreOverrideCursor();
+    {
+        const Session::Later later(session_);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        session_->removeStrokes(strokes, tools_->remove);
+        QApplication::restoreOverrideCursor();
+    }
+    // Abandonné en route : les traits attendent de nouveau, removeLive dit s'ils valent encore
+    if (session_->isWholeLate())
+        connect(session_, &Session::wholeEnded, this, [this, strokes, was = session_->history().stateId(session_->history().index())] {
+            session_->finishLate();
+            if (session_->history().stateId(session_->history().index()) != was || !removeWaiting_.empty()) return;
+            removeWaiting_ = strokes;
+            if (removeLive()) removeChanged();
+        }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     return true;
 }
 
@@ -6372,8 +6450,22 @@ img::SmoothingSettings CanvasWidget::strokeSmoothing() const
 bool CanvasWidget::strokeTimed() const
 {
     const Tool t = tools_->tool;
-    return t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::AdjustmentBrush ||
+    return pacedStroke() || t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::AdjustmentBrush ||
            ((t == Tool::Dodge || t == Tool::Burn || t == Tool::HistoryBrush) && tools_->activeBrush().buildUp);
+}
+
+// Case Pas décochée : les tampons suivent le temps (img::SpeedSpacing)
+bool CanvasWidget::pacedStroke() const
+{
+    const Tool t = tools_->tool;
+    return (t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::Smudge) && !tools_->activeBrush().spacingEnabled;
+}
+
+img::PenPose CanvasWidget::pacedPose(const img::SmoothPoint& q) const
+{
+    img::PenPose pose = q.pose;
+    pose.ms = pacedStroke() ? q.time : 0;
+    return pose;
 }
 
 // Crayon : un point à portée d'un repère s'y pose, sur le pixel d'après, ou le dernier du canevas quand le repère est à son
@@ -6480,7 +6572,7 @@ void CanvasWidget::finishPaint(bool commit)
         // Rattrapage à la fin du trait, et dernier arc
         std::vector<img::SmoothPoint> out;
         smoother_->finish(out);
-        for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+        for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q));
         if (mirrorSmoother_) {
             out.clear();
             mirrorSmoother_->finish(out);
@@ -6660,12 +6752,12 @@ void CanvasWidget::showTail()
         // lui, revient à ce qu'elle était. Rien de la fin n'entre dans le pas suivant (PhotoCraft, LiveMixer::push).
         const img::MixerState load = tools_->mixerState;
         img::MixerStroke copy = *mixer_;
-        for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+        for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
         tools_->mixerState = load;
     } else {
         const auto follow = [&](img::BrushStroke copy) {
-            for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
-            for (const img::SmoothPoint& q : mirrored) tail_ = tail_.united(copy.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+            for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
+            for (const img::SmoothPoint& q : mirrored) tail_ = tail_.united(copy.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
             tail_ = tail_.united(copy.finish());
         };
         follow(*stroke_);
@@ -6716,9 +6808,12 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
         return;
     }
     dropTail();
-    const double ms = strokeMs();
-    if (tape_) tape_->push_back({QPointF(x, y), p, pose, ms, ms});
-    showPaintChange(paintStep(x, y, p, pose));
+    // Case Pas décochée : le trait garde le temps de chaque point, et zéro au bout d'une ligne ; rejoué, il pose les mêmes tampons
+    const double ms = !pacedStroke() || playedMs_ ? strokeMs() : pose.ms;
+    img::PenPose at = pose;
+    at.ms = pacedStroke() ? ms : 0;
+    if (tape_) tape_->push_back({QPointF(x, y), p, at, ms, ms});
+    showPaintChange(paintStep(x, y, p, at));
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
         showPaintChange(eachStroke([ms](img::BrushStroke& s) { return s.advanceTime(ms); }));
         if (!airTimer_.isActive() && !playedMs_) airTimer_.start();
@@ -6735,14 +6830,14 @@ void CanvasWidget::paintMirror(const std::vector<img::SmoothPoint>& points)
 {
     if (!stroke_ || points.empty()) return;
     dropTail();
-    for (const img::SmoothPoint& q : points) showPaintChange(eachStroke([&](img::BrushStroke& s) { return s.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose); }));
+    for (const img::SmoothPoint& q : points) showPaintChange(eachStroke([&](img::BrushStroke& s) { return s.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)); }));
 }
 
 void CanvasWidget::paintThrough(const img::SmoothPoint& point)
 {
     const img::SmoothingSettings cfg = strokeSmoothing();
     if (!cfg.enabled) {
-        paintSegment(static_cast<float>(point.x), static_cast<float>(point.y), point.pressure, point.pose);
+        paintSegment(static_cast<float>(point.x), static_cast<float>(point.y), point.pressure, pacedPose(point));
         return;
     }
     std::vector<img::SmoothPoint> out;
@@ -6772,7 +6867,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
     if (!strokeTimed()) p.time = 0;
     const bool settled = !smoother_->waiting(); // après une pause, le point ne trace rien mais ouvre un arc en attente
     smoother_->push(p, out);
-    for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+    for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q));
     if (mirrorSmoother_) {
         std::vector<img::SmoothPoint> other;
         mirrorSmoother_->push(reflected(p), other);
@@ -9286,6 +9381,15 @@ bool CanvasWidget::commitTransform(const QString& again)
         emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
         return false;
     }
+    // Un résultat trop grand : la boîte reste, à la taille demandée, pour la corriger
+    if (!t.puppet && !t.perspective && !t.contentAware && !t.typeWarp && !(t.warp && t.stored)) {
+        const img::Affine m = t.matrix();
+        const auto h = t.quad || t.placed ? t.docProjection() : std::optional(img::Homography{{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}});
+        if (const QString why = t.warp ? session_->transformTooLarge(*t.warp) : h ? session_->transformTooLarge(*h) : QString(); !why.isEmpty()) {
+            emit message(why);
+            return false;
+        }
+    }
     // Des points d'une forme dynamique : la même question qu'après un glisser ; Non laisse tout en place (#16902)
     if (session_->transformingPath() && !session_->transformingKnots().empty() && !t.isIdentity() && !liveShapeEditAllowed(tr("Sélection directe"))) {
         cancelTransform();
@@ -9339,8 +9443,7 @@ bool CanvasWidget::commitTransform(const QString& again)
         const img::Rgba8 bg = session_->docColor(toRgba8(tools_->background));
         session_->endContentAwareScale(dst, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin,
                                        bg);
-        casPreview_ = QImage();
-        casPreviewKey_.clear();
+        clearContentAware();
     } else if (t.typeWarp) {
         const img::Warp w = std::move(*t.warp);
         const QPointF by = t.typeShift();
@@ -9456,6 +9559,7 @@ void CanvasWidget::cancelTransform()
     perspectivePreview_ = QImage();
     puppetSolver_.reset();
     puppetPreview_ = QImage();
+    clearContentAware();
     session_->endTransform(nullptr, tools_->transform.method);
     session_->finishPlacement(false);
     if (!transformedPoints_.empty()) {
@@ -9484,8 +9588,7 @@ bool CanvasWidget::beginContentAwareScale()
             tools_->transform.casProtect = static_cast<int>(k);
             break;
         }
-    casPreview_ = QImage();
-    casPreviewKey_.clear();
+    clearContentAware();
     openWarpSteps();
     emit transformChanged();
     return true;
@@ -10621,7 +10724,7 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
     } else if (overlay && t.contentAware) {
         // Echelle basée sur le contenu : l'aperçu calculé sur une copie réduite, à la place de l'image étirée
         const QRectF dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized();
-        const QSize size = dst.toAlignedRect().size();
+        const QSize size = contentAwareTarget().size(); // celle de la validation
         p.save();
         p.setTransform(view, true);
         p.setOpacity(layer.opacity / 255.0);

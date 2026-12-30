@@ -7081,6 +7081,7 @@ private slots:
             img::Document d(16, 16);
             d.color.format = {mode, depth};
             d.addLayer("Calque");
+            d.layer(0).pixels.fillRect({0, 0, 16, 16}, {90, 120, 200, 255}); // un calque vide refuse Solarisation, avec un message
             const QString path = dir.filePath(QStringLiteral("mode-%1-%2.imagine").arg(int(mode)).arg(int(depth)));
             QString error;
             QVERIFY(Session(std::move(d), QStringLiteral("mode")).writeNative(path, error) && w.openFile(path));
@@ -9427,8 +9428,12 @@ private slots:
         };
         c->zoomActual();
         c->centerOn({160, 100});
-        QVERIFY(!drop(c->fromDoc({-10, 100}).toPoint()));
+        // Hors du document : pas de calque, l'outil Forme personnalisée prend la forme (PhotoCraft 99ccaed182)
+        QVERIFY(drop(c->fromDoc({-10, 100}).toPoint()));
         QCOMPARE(s->doc().layerCount(), before);
+        QCOMPARE(w.tools().tool, Tool::CustomShape);
+        QVERIFY(w.tools().shape.custom && w.tools().shape.custom->path == preset->path);
+        w.setTool(Tool::Move);
         c->setViewAngle(27);
         c->setViewFlipped(true);
         c->setPixelAspect(1.25, true);

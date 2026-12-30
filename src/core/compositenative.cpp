@@ -11,6 +11,8 @@
 #include "cameraraw.h"
 #include "blendnative.h"
 #include "clarity.h"
+#include "colormanage.h"
+#include "developlayer.h"
 #include "layermask.h"
 #include "lutexport.h"
 #include "parallel.h"
@@ -657,21 +659,26 @@ private:
             // Un calque ne coûte que ce qu'il couvre
             const bool curved = layer(i).advanced.curves.active(c_.format.mode), compares = blendIf(layer(i));
             Rect part = (curved || compares) && layer(i).group && blendIfGroups_ >= 2 ? b.rect : doc_.childReach(children, at, end, b.rect, true);
-            // Des courbes, ou un réglage comparé : là où il n'y a que des pixels qui restent les mêmes, fondus avec eux-mêmes
-            const bool still = curved || (compares && layer(i).adjustment);
-            if (still && part != b.rect && !(foldsStill(layer(i)) && settledAround(b, layer(i).adjustment ? doc_.shownReach(layer(i), part, true) : part))) part = b.rect;
+            // Des courbes, ou un réglage comparé, touchent aussi ce qui est autour : foldAround s'en charge
+            const bool folds = curved || (compares && layer(i).adjustment);
+            if (folds && (probe_ || (!curved && halves_ == 2))) part = b.rect; // relevés, les poids le sont partout
             if (part != b.rect) {
-                if (compares && !still) blendIfAround(layer(i), b, part);
+                // Ce qu'un réglage montre : le reste de part n'est là que pour être lu
+                const Rect shows = folds && layer(i).adjustment ? doc_.shownReach(layer(i), part, true) : part;
+                std::optional<Buf> under;
+                if (folds && !part.empty()) under = cut(b, part);
+                if (folds) foldAround(layer(i), b, shows);
+                else if (compares) blendIfAround(layer(i), b, part);
                 if (part.empty()) {
                     if (layer(i).adjustment) quantize(b);
                     continue;
                 }
-                Buf in = cut(b, part);
+                Buf in = under ? std::move(*under) : cut(b, part);
                 std::optional<Buf> target;
                 if (layer(i).advanced.knockout == 1 && floor) target = cut(*floor, part);
                 else target = knockoutTarget(layer(i), nullptr, part, scope);
                 composite(i, clipped, in, target ? &*target : nullptr, scope);
-                putBack(in, b);
+                putBack(shows == part ? in : cut(in, shows), b);
                 if (layer(i).adjustment) quantize(b);
                 continue;
             }
@@ -759,15 +766,14 @@ private:
         const auto within = [](float v) { return v >= 0.f && v <= 1.f; };
         return p[3] == 1.f && within(p[0]) && within(p[1]) && within(p[2]);
     }
-    // Le mélange de finishCurves rend-il tel quel un pixel fondu avec lui-même ? Pas s'il passe par L*a*b*. Relevés, les poids le sont partout
-    bool foldsStill(const Layer& l) const { return !probe_ && !(space_.lab && l.blend == BlendMode::Normal && !l.adjustment && !l.filterLayer && !hasEffects(l)); }
-    // Fondu avec lui-même, aucun pixel ne change hors de part
+    // Fondu avec lui-même, le pixel ne change pas
+    static bool still(const PxF& p) { return p[3] <= 0.f ? p[0] == 0.f && p[1] == 0.f && p[2] == 0.f : settled(p); }
+    // Aucun ne change hors de part
     static bool settledAround(const Buf& b, Rect part)
     {
         for (int y = 0; y < b.rows(); ++y) {
             const int dy = b.rect.y + y % b.rect.h;
             const PxF* const row = b.row(y);
-            const auto still = [](const PxF& p) { return p[3] <= 0.f ? p[0] == 0.f && p[1] == 0.f && p[2] == 0.f : settled(p); };
             const bool beside = !part.empty() && dy >= part.y && dy < part.bottom();
             const int from = beside ? part.x - b.rect.x : b.rect.w, to = beside ? part.right() - b.rect.x : b.rect.w;
             if (!std::all_of(row, row + from, still) || !std::all_of(row + to, row + b.rect.w, still)) return false;
@@ -795,40 +801,72 @@ private:
         }
     }
     // Avec des courbes de fusion : leurs poids, et ceux des curseurs s'ils agissent dans ce mode
+    struct Fold {
+        std::array<CurveWeight, 2> curves;
+        bool sliders, lab;
+    };
+    Fold foldOf(const Layer& l) const
+    {
+        // Comme le ferait son opacité : un calque Normal d'un document Lab se mélange en L*a*b*
+        return {{CurveWeight(l, c_, 0), CurveWeight(l, c_, 1)}, blendIf(l), space_.lab && l.blend == BlendMode::Normal && !l.adjustment && !l.filterLayer && !hasEffects(l)};
+    }
+    float foldWeight(const CurveWeight& c, const Buf& of, size_t p) const
+    {
+        if (!c.any()) return 1.f;
+        const PxF& v = of.px[p];
+        if (halves_ == 2) {
+            const std::array<float, 4> ink{1.f - v[0], 1.f - v[1], 1.f - v[2], 1.f - of.px[p + of.px.size() / 2][0]};
+            return c.channels(ink.data(), v[3]);
+        }
+        if (c_.format.mode == ColorMode::Cmyk || c_.format.mode == ColorMode::Lab) return c.rgb(v);
+        return curveWeight(c, v);
+    }
+    PxF folded(const Fold& f, const PxF& a, const PxF& b, float k) const
+    {
+        PxF o = mixExact(a, b, k);
+        if (f.lab && o[3] > 0.f && a[3] > 0.f) {
+            const PxF c = compositeExact(BlendMode::Normal, {a[0], a[1], a[2], 1.f}, {b[0], b[1], b[2], 1.f}, std::clamp(b[3] * k / o[3], 0.f, 1.f), space_);
+            o = {c[0], c[1], c[2], o[3]};
+        }
+        for (size_t c = 0; c < 3; ++c) o[c] = std::clamp(o[c], 0.f, 1.f);
+        return o;
+    }
     void finishCurves(const Layer& l, const Buf& before, const Buf& own, Buf& out)
     {
-        const std::array<CurveWeight, 2> curves{CurveWeight(l, c_, 0), CurveWeight(l, c_, 1)};
-        const bool sliders = blendIf(l), note = probe_ && probe_->begin(l.uid);
+        const Fold f = foldOf(l);
+        const bool note = probe_ && probe_->begin(l.uid);
         const size_t n = out.px.size() / static_cast<size_t>(halves_), w = static_cast<size_t>(out.rect.w);
-        // Comme le ferait son opacité : un calque Normal d'un document Lab se mélange en L*a*b*
-        const bool lab = space_.lab && l.blend == BlendMode::Normal && !l.adjustment && !l.filterLayer && !hasEffects(l);
-        const auto mix = [&](const PxF& a, const PxF& b, float k) {
-            const PxF o = mixExact(a, b, k);
-            if (!lab || !(o[3] > 0.f)) return o;
-            const PxF c = compositeExact(BlendMode::Normal, {a[0], a[1], a[2], 1.f}, {b[0], b[1], b[2], 1.f}, std::clamp(b[3] * k / o[3], 0.f, 1.f), space_);
-            return a[3] > 0.f ? PxF{c[0], c[1], c[2], o[3]} : o;
-        };
-        const auto weight = [&](const Buf& of, size_t p, size_t side) {
-            const CurveWeight& c = curves[side];
-            if (!c.any()) return 1.f;
-            const PxF& v = of.px[p];
-            if (halves_ == 2) {
-                const std::array<float, 4> ink{1.f - v[0], 1.f - v[1], 1.f - v[2], 1.f - of.px[p + n][0]};
-                return c.channels(ink.data(), v[3]);
-            }
-            if (c_.format.mode == ColorMode::Cmyk || c_.format.mode == ColorMode::Lab) return c.rgb(v);
-            return curveWeight(c, v);
-        };
         for (size_t p = 0; p < n; ++p) {
-            float k = weight(own, p, 0) * weight(before, p, 1);
+            float k = foldWeight(f.curves[0], own, p) * foldWeight(f.curves[1], before, p);
             if (note) probe_->note(out.rect, static_cast<int>(p % w), static_cast<int>(p / w), k);
-            if (sliders) k *= blendIfWeight(l.advanced, own.px[p]) * blendIfWeight(l.advanced, before.px[p], 1);
+            if (f.sliders) k *= blendIfWeight(l.advanced, own.px[p]) * blendIfWeight(l.advanced, before.px[p], 1);
             if (k >= 1.f) continue;
-            for (size_t q = p; q < out.px.size(); q += n) {
-                out.px[q] = mix(before.px[q], out.px[q], k);
-                for (size_t c = 0; c < 3; ++c) out.px[q][c] = std::clamp(out.px[q][c], 0.f, 1.f);
-            }
+            for (size_t q = p; q < out.px.size(); q += n) out.px[q] = folded(f, before.px[q], out.px[q], k);
         }
+    }
+    // Le même calcul hors de shows, où le calque ne peint rien : un pixel fondu avec lui-même ne change que s'il est à demi
+    // transparent, dépasse 1, ou passe par L*a*b*. Un réglage y a pourtant une couleur, que son masque cache et qui compte
+    void foldAround(const Layer& l, Buf& b, Rect shows)
+    {
+        const Fold f = foldOf(l);
+        if (!f.lab && settledAround(b, shows)) return;
+        std::optional<Buf> own;
+        if (l.adjustment && (f.curves[0].any() || f.sliders)) {
+            own = b;
+            adjust(l, *own);
+        }
+        const size_t n = b.px.size() / static_cast<size_t>(halves_);
+        size_t p = 0;
+        for (int y = b.rect.y; y < b.rect.bottom(); ++y)
+            for (int x = b.rect.x; x < b.rect.right(); ++x, ++p) {
+                if (y >= shows.y && y < shows.bottom() && x >= shows.x && x < shows.right()) continue;
+                if (!f.lab && still(b.px[p]) && (halves_ == 1 || still(b.px[p + n]))) continue;
+                float k = foldWeight(f.curves[1], b, p);
+                if (own) k *= foldWeight(f.curves[0], *own, p);
+                if (f.sliders) k *= (own ? blendIfWeight(l.advanced, own->px[p]) : 1.f) * blendIfWeight(l.advanced, b.px[p], 1);
+                if (k >= 1.f) continue;
+                for (size_t q = p; q < b.px.size(); q += n) b.px[q] = folded(f, b.px[q], b.px[q], k);
+            }
     }
     // Les niveaux et le gris de Fusion si ; la lumière linéaire est d'abord recodée
     float curveWeight(const CurveWeight& c, const PxF& p) const
@@ -980,6 +1018,19 @@ private:
                 const GrainNoise grain(a, doc_.bounds());
                 for (int y = 0; y < b.rect.h; ++y)
                     grain.rgba(b.row(y)->data(), b.rect.w, b.rect.x, b.rect.y + y, c_.format.sample == SampleType::F32);
+                return;
+            }
+            if (a.kind == Adjustment::Kind::CameraRaw) {
+                if (!a.develop) return;
+                CameraRaw settings = *a.develop;
+                if (lutBackground_) {
+                    if (a.needsFullFrame()) return;
+                    settings.grainAmount = 0; // une table de couleurs ne garde pas un bruit lié à la position
+                }
+                const Rect part = halves_ == 1 && !shown.empty() ? shown.translated(-b.rect.x, -b.rect.y) : Rect{};
+                const bool gray = c_.format.mode == ColorMode::Grayscale || c_.format.mode == ColorMode::Duotone;
+                developLayer(b.px.data(), settings,
+                             {b.rect.x, b.rect.y, b.rect.w, b.rect.h, part, static_cast<uint32_t>(a.grainSeed), cameraRawGamma(c_.profile ? c_.profile : workingProfile(c_.format.mode)), a.reduced, c_.format.sample == SampleType::F32, gray});
                 return;
             }
             CameraRaw settings;

@@ -976,6 +976,7 @@ private slots:
         QSettings().setValue(QStringLiteral("prefs/springTimingMs"), 2000);
         QSettings().setValue(QStringLiteral("dialogs/editContentsSkip"), true); // le conseil d'Éditer le contenu, vu par son seul essai
         QSettings().setValue(QStringLiteral("dialogs/paragraphStyleDeleteSkip"), true); // de même, la question de Supprimer un style de paragraphe
+        QSettings().setValue(QStringLiteral("dialogs/patternPreviewSkip"), true); // la note d'Aperçu du motif : test_472_divers.cpp
         MainWindow::saveWaitMs = 60000; // un essai relit le fichier dès la fin de la commande ; test_442_objetsb.cpp essaie l'attente
         if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
             QVERIFY2(QDir().mkpath(dir), qPrintable(dir));

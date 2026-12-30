@@ -16,7 +16,9 @@
 #include "smoothing.h"
 #include "symmetry.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -171,7 +173,7 @@ struct BrushSettings {
     // Rotation de la vue à l'appui (degrés, sens horaire à l'écran) : une pointe qui suit l'écran (tipFollowsScreen) y garde son
     // angle (PhotoCraft #28481). Posée par la vue pour un trait, ni gardée ni enregistrée.
     float viewAngle = 0;
-    bool spacingEnabled = true; // case Pas
+    bool spacingEnabled = true; // case Pas ; décochée, les tampons suivent le temps (SpeedSpacing)
     ShapeDynamics shapeDynamics{};
     Scattering scattering{};
     BrushTransfer transfer{};
@@ -325,6 +327,38 @@ private:
     std::shared_ptr<T> part_;
 };
 
+// Case Pas décochée : un tampon toutes les 8 ms du trait, quelle que soit la distance, sans jamais en poser deux à moins d'un
+// demi-pixel en moyenne (PhotoCraft, SPEED_SPACING_MS). Un segment sans horodatage garde l'espacement en distance.
+class SpeedSpacing {
+public:
+    static constexpr double kMs = 8;
+    // Un segment de longueur dist finit à l'instant ms : place(t) pour chaque tampon, t dans [0, 1]. false : pas d'horodatage
+    template <typename Place> bool segment(double ms, double dist, const Place& place)
+    {
+        const double dt = ms - at_;
+        if (!(ms > 0) || !std::isfinite(ms)) return false;
+        at_ = std::max(at_, ms);
+        if (!(dist > 0)) return true; // sans bouger, le temps passe
+        if (!(dt > 0)) return false;
+        acc_ += dt;
+        const double most = std::max(1.0, std::ceil(dist / 0.5));
+        double n = 0;
+        for (; acc_ >= kMs && n < most; ++n) {
+            acc_ -= kMs;
+            place(static_cast<float>(std::clamp((dt - acc_) / dt, 0.0, 1.0)));
+        }
+        if (n >= most) acc_ = std::fmod(acc_, kMs);
+        return true;
+    }
+
+private:
+    double at_ = 0, acc_ = 0;
+};
+
+// Les temps (ms) d'un aperçu de trait, qui part lentement puis accélère : ses tampons, à 8 ms l'un de l'autre, vont du
+// recouvrement à l'écart, comme dans Photoshop (PhotoCraft #9916)
+std::vector<double> previewTimes(const std::vector<std::array<float, 2>>& points, double size);
+
 // Un passage du trait : son chemin, et ce qu'il a couvert. La symétrie en ajoute un par copie
 struct BrushPass {
 protected:
@@ -343,6 +377,7 @@ protected:
     PenPose pen_{}, penLast_{}, penTo_{}; // stylet du tampon en cours, et des deux bouts du segment
     float x_ = 0, y_ = 0, p_ = 1;
     float next_ = 0; // distance restante avant le prochain tampon
+    SpeedSpacing speed_;
     std::optional<std::array<float, 3>> cell_; // Crayon fin : dernier pixel posé (centre du tampon, pression)
     float steppedX_ = 0, steppedY_ = 0;        // dernier pas du trait
     uint64_t step_ = 0, index_ = 0; // pas du trait (fondu), numéro du tampon (hasard)

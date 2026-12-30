@@ -3,6 +3,8 @@
 
 #include "adjustnative.h"
 
+#include "camerasettings.h"
+#include "developlayer.h"
 #include "layer.h"
 #include "parallel.h"
 #include "translate.h"
@@ -1593,8 +1595,15 @@ int nextGrainSeed()
 
 void assignGrainSeed(Adjustment& a)
 {
-    if (a.kind == Adjustment::Kind::Grain && a.grainAmount > 0 && a.grainSeed == 0) a.grainSeed = nextGrainSeed();
+    if (a.needsGrainSeed() && a.grainSeed == 0) a.grainSeed = nextGrainSeed();
 }
+
+bool Adjustment::needsGrainSeed() const
+{
+    return kind == Kind::Grain ? grainAmount > 0 : kind == Kind::CameraRaw && develop && develop->grainAmount > 0;
+}
+
+bool Adjustment::developNeedsFrame() const { return develop && img::developNeedsFrame(*develop); }
 
 Adjustment adjustmentBrushStart(Adjustment::Kind kind)
 {
@@ -2880,6 +2889,9 @@ template <class IO, class A> void fields(IO& io, A& a)
         io.num(a.shadows);
         io.num(a.whites);
         io.num(a.blacks);
+    } else if (a.kind == Adjustment::Kind::CameraRaw) {
+        io.num(a.grainSeed);
+        io.develop(a.develop);
     }
 }
 
@@ -2927,6 +2939,13 @@ struct Out {
         if (l)
             for (float v : *l) w.f(v);
     }
+    // Le texte des filtres dynamiques, précédé de sa longueur
+    void develop(const std::shared_ptr<const CameraRaw>& p)
+    {
+        const std::string text = p ? crEncode(*p) : std::string();
+        w.u32(static_cast<uint32_t>(text.size()));
+        w.out.insert(w.out.end(), text.begin(), text.end());
+    }
 };
 
 struct In {
@@ -2946,6 +2965,18 @@ struct In {
             const float x = r.f(), y = r.f();
             c.emplace_back(x, y);
         }
+    }
+    void develop(std::shared_ptr<const CameraRaw>& p)
+    {
+        const uint32_t n = r.u32();
+        if (!r.ok || n > static_cast<size_t>(r.end - r.p)) {
+            r.ok = false;
+            return;
+        }
+        const auto read = crDecode({reinterpret_cast<const char*>(r.p), n});
+        r.p += n;
+        if (!read) r.ok = false;
+        else p = std::make_shared<const CameraRaw>(boundedDevelop(*read)); // hors bornes, comme les autres outils le gardent : le plus proche
     }
     void stops(std::vector<std::pair<float, std::array<float, 3>>>& s)
     {
@@ -3067,7 +3098,7 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
     In in{Unbytes{data, data + size}};
     if (in.r.u32() != kAdjustmentVersion) return std::nullopt;
     const uint32_t kind = in.r.u32();
-    if (kind > static_cast<uint32_t>(Adjustment::Kind::Light)) return std::nullopt;
+    if (kind > static_cast<uint32_t>(Adjustment::Kind::CameraRaw)) return std::nullopt;
     Adjustment a;
     a.kind = static_cast<Adjustment::Kind>(kind);
     fields(in, a);
