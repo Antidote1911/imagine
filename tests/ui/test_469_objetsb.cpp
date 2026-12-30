@@ -230,6 +230,41 @@ private slots:
         QVERIFY(picture(other->doc()) == picture(s->doc()));
     }
 
+    // imagine-cli : les réglages par leur nom, les mêmes que ceux du filtre, et l'état du document
+    void developLayerFromTheCommandLine()
+    {
+        QTemporaryDir dir;
+        QImage image(48, 36, QImage::Format_RGB32);
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < 48; ++x) image.setPixelColor(x, y, QColor(x * 5, y * 7, (x / 6 + y / 6) % 2 * 200));
+        QVERIFY(image.save(dir.filePath(QStringLiteral("a.png"))));
+        const auto play = [&](const char* id, const char* params, const QString& out) {
+            return imagineCli(dir.path(), {QStringLiteral("run"), QStringLiteral("a.png"), QStringLiteral("--cmd"), QLatin1String(id), QStringLiteral("--params"), QString::fromUtf8(params), QStringLiteral("--out"), out});
+        };
+        const char* params = R"({"exposure":1,"dehaze":20,"hslSat":[0,0,50,0,0,0,0,0],"gradeShadows":{"hue":40,"sat":30},"pointCurve":[[0,0],[128,160],[255,255]],"grainAmount":40,"seed":5})";
+        CliRun r = play("layer.newAdjustmentLayer.rawDevelop", params, QStringLiteral("calque.png"));
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        r = play("filter.cameraRaw", params, QStringLiteral("filtre.png"));
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        const QImage layer = QImage(dir.filePath(QStringLiteral("calque.png"))).convertToFormat(QImage::Format_RGB32), filter = QImage(dir.filePath(QStringLiteral("filtre.png"))).convertToFormat(QImage::Format_RGB32);
+        QCOMPARE(layer.size(), image.size());
+        QVERIFY(layer != image);
+        int off = 0;
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < 48; ++x) {
+                const QRgb a = layer.pixel(x, y), b = filter.pixel(x, y);
+                off = std::max({off, std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)), std::abs(qBlue(a) - qBlue(b))});
+            }
+        QVERIFY2(off <= 1, qPrintable(QString::number(off)));
+        r = play("layer.newAdjustmentLayer.rawDevelop", R"({"exposure":1,"hslSat":[0,0,50,0,0,0,0,0],"vignetteStyle":"paintOverlay","name":"Ciel"})", QStringLiteral("c.imagine"));
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        r = imagineCli(dir.path(), {QStringLiteral("info"), QStringLiteral("c.imagine")});
+        QVERIFY2(r.code == 0, qPrintable(r.err));
+        QVERIFY2(r.out.contains(QLatin1String("rawDevelop")) && r.out.contains(QLatin1String("paintOverlay")) && r.out.contains(QLatin1String("Ciel")), qPrintable(r.out));
+        r = play("layer.newAdjustmentLayer.rawDevelop", R"({"hslHue":[1]})", QStringLiteral("refus.png"));
+        QVERIFY(r.code != 0 && r.err.contains(QStringLiteral("hslHue")));
+    }
+
     // Les textes du calque en anglais
     void developLayerEnglish()
     {

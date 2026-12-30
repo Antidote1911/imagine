@@ -710,6 +710,8 @@ constexpr PhotoFilter kPhotoFilters[] = {
     {"deepRed", {255, 0, 0}},      {"deepBlue", {0, 34, 205}},    {"deepEmerald", {0, 140, 0}},  {"deepYellow", {255, 213, 0}}, {"underwater", {0, 194, 177}},
 };
 
+img::CameraRaw developOf(const Given& g);
+
 Adjustment adjustmentOf(const QString& name, const Given& g, const img::Document* doc, bool held)
 {
     using K = Adjustment::Kind;
@@ -719,7 +721,8 @@ Adjustment adjustmentOf(const QString& name, const Given& g, const img::Document
         {QStringLiteral("colorBalance"), K::ColorBalance}, {QStringLiteral("blackWhite"), K::BlackWhite}, {QStringLiteral("photoFilter"), K::PhotoFilter},
         {QStringLiteral("channelMixer"), K::ChannelMixer}, {QStringLiteral("invert"), K::Invert}, {QStringLiteral("posterize"), K::Posterize},
         {QStringLiteral("threshold"), K::Threshold}, {QStringLiteral("gradientMap"), K::GradientMap}, {QStringLiteral("selectiveColor"), K::SelectiveColor},
-        {QStringLiteral("colorLookup"), K::ColorLookup}, {QStringLiteral("clarityDehaze"), K::ClarityDehaze}, {QStringLiteral("grain"), K::Grain}};
+        {QStringLiteral("colorLookup"), K::ColorLookup}, {QStringLiteral("clarityDehaze"), K::ClarityDehaze}, {QStringLiteral("grain"), K::Grain},
+        {QStringLiteral("rawDevelop"), K::CameraRaw}};
     Adjustment a;
     a.kind = kinds.at(name);
     const auto number = [&](const char* key) { return static_cast<float>(g.number(key)); };
@@ -830,6 +833,10 @@ Adjustment adjustmentOf(const QString& name, const Given& g, const img::Document
         a.grainSize = number("size");
         a.grainRoughness = number("roughness");
         a.grainSeed = static_cast<int>(std::clamp(g.number("seed"), -2147483648.0, 2147483647.0));
+        break;
+    case K::CameraRaw:
+        a.develop = std::make_shared<const img::CameraRaw>(developOf(g));
+        a.grainSeed = static_cast<int>(static_cast<uint32_t>(g.number("seed")));
         break;
     default: break;
     }
@@ -1005,8 +1012,13 @@ std::optional<img::ActionStep> made(const QString& id, const Given& g, const img
     return seed ? stepOf(id, {kSeed + std::to_string(seed)}) : std::optional<img::ActionStep>();
 }
 
+// Le filtre et le calque de réglage Développement RAW ont les mêmes réglages
+constexpr const char* kCameraRaw =
+    R"({"temperature":-100..100=0,"tint":-100..100=0,"exposure":-5..5=0,"contrast":-100..100=0,"highlights":-100..100=0,"shadows":-100..100=0,"whites":-100..100=0,"blacks":-100..100=0,"texture":-100..100=0,"clarity":-100..100=0,"dehaze":-100..100=0,"vibrance":-100..100=0,"saturation":-100..100=0,"curveHighlights":-100..100=0,"curveLights":-100..100=0,"curveDarks":-100..100=0,"curveShadows":-100..100=0,"curveSplits":json,"pointCurve":json,"pointCurveRed":json,"pointCurveGreen":json,"pointCurveBlue":json,"hslHue":json,"hslSat":json,"hslLum":json,"gradeShadows":json,"gradeMidtones":json,"gradeHighlights":json,"gradeGlobal":json,"gradeBlending":0..100=50,"gradeBalance":-100..100=0,"shadowTint":-100..100=0,"calibrationHue":json,"calibrationSat":json,"sharpenAmount":0..150=0,"sharpenRadius":0.5..3=1,"sharpenDetail":0..100=25,"sharpenMasking":0..100=0,"noiseLuminance":0..100=0,"noiseLuminanceDetail":0..100=50,"noiseColor":0..100=0,"noiseColorDetail":0..100=50,"grainAmount":0..100=0,"grainSize":0..100=25,"grainRoughness":0..100=50,"vignetteAmount":-100..100=0,"vignetteMidpoint":0..100=50,"vignetteRoundness":-100..100=0,"vignetteFeather":0..100=50,"vignetteHighlights":0..100=0,"vignetteStyle":"highlightPriority|colorPriority|paintOverlay","seed":u32=0})";
+
 const char* adjustmentSchema(const QString& kind)
 {
+    if (kind == QLatin1String("rawDevelop")) return kCameraRaw;
     const auto a = std::ranges::find(kAdjustments, kind, [](const auto& p) { return QString(QLatin1String(p.first)); });
     return a == std::end(kAdjustments) ? nullptr : a->second;
 }
@@ -1039,8 +1051,7 @@ constexpr std::pair<const char*, const char*> kFilters[] = {
     {"filter.render.lightingEffects",
      R"({"lightType":"spot|point|infinite","intensity":-100..100=75,"lightX":0..1=0.25,"lightY":0..1=0.2,"lightZ":0..2=0.6,"targetX":0..1=0.5,"targetY":0..1=0.55,"cone":1..89=45,"hotspot":0..100=50,"angle":-180..180=135,"elevation":0..90=45,"gloss":-100..100=0,"metallic":-100..100=0,"exposure":-100..100=0,"ambience":-100..100=8,"texture":"none|red|green|blue|alpha|luminance","height":0..100=50,"whiteIsHigh":bool=true,"radius":0.01..10=0.8,"color":color,"lights":json})"},
     {"filter.filterGallery", R"({"effects":json,"foreground":color,"background":color,"list":bool})"},
-    {"filter.cameraRaw",
-     R"({"temperature":-100..100=0,"tint":-100..100=0,"exposure":-5..5=0,"contrast":-100..100=0,"highlights":-100..100=0,"shadows":-100..100=0,"whites":-100..100=0,"blacks":-100..100=0,"texture":-100..100=0,"clarity":-100..100=0,"dehaze":-100..100=0,"vibrance":-100..100=0,"saturation":-100..100=0,"curveHighlights":-100..100=0,"curveLights":-100..100=0,"curveDarks":-100..100=0,"curveShadows":-100..100=0,"curveSplits":json,"pointCurve":json,"pointCurveRed":json,"pointCurveGreen":json,"pointCurveBlue":json,"hslHue":json,"hslSat":json,"hslLum":json,"gradeShadows":json,"gradeMidtones":json,"gradeHighlights":json,"gradeGlobal":json,"gradeBlending":0..100=50,"gradeBalance":-100..100=0,"shadowTint":-100..100=0,"calibrationHue":json,"calibrationSat":json,"sharpenAmount":0..150=0,"sharpenRadius":0.5..3=1,"sharpenDetail":0..100=25,"sharpenMasking":0..100=0,"noiseLuminance":0..100=0,"noiseLuminanceDetail":0..100=50,"noiseColor":0..100=0,"noiseColorDetail":0..100=50,"grainAmount":0..100=0,"grainSize":0..100=25,"grainRoughness":0..100=50,"vignetteAmount":-100..100=0,"vignetteMidpoint":0..100=50,"vignetteRoundness":-100..100=0,"vignetteFeather":0..100=50,"vignetteHighlights":0..100=0,"vignetteStyle":"highlightPriority|colorPriority|paintOverlay","seed":u32=0})"},
+    {"filter.cameraRaw", kCameraRaw},
 };
 
 constexpr QLatin1String kGallery("filter.gallery.");
@@ -1365,7 +1376,7 @@ img::ActionStep displace(const QString& id, const Given& g)
                        kMap + map.dump()});
 }
 
-img::ActionStep cameraRaw(const QString& id, const Given& g)
+img::CameraRaw developOf(const Given& g)
 {
     img::CameraRaw p;
     std::map<std::string, img::CrField> fields;
@@ -1413,8 +1424,13 @@ img::ActionStep cameraRaw(const QString& id, const Given& g)
     const QString style = g.string("vignetteStyle");
     p.vignetteStyle = style == QLatin1String("colorPriority") ? img::CrVignetteStyle::ColorPriority : style == QLatin1String("paintOverlay") ? img::CrVignetteStyle::PaintOverlay
                                                                                                                                              : img::CrVignetteStyle::HighlightPriority;
+    return p;
+}
+
+img::ActionStep cameraRaw(const QString& id, const Given& g)
+{
     // Son champ caché pose tous les réglages : seul donné, il est trouvé où qu'il soit
-    return stepOf(id, {"l:" + img::crEncode(p), kSeed + std::to_string(static_cast<uint32_t>(g.number("seed")))});
+    return stepOf(id, {"l:" + img::crEncode(developOf(g)), kSeed + std::to_string(static_cast<uint32_t>(g.number("seed")))});
 }
 
 // Un objet dynamique garde les réglages de ses filtres : hors de la plage de leur boîte, ceux-ci y restent refusés
