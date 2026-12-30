@@ -358,6 +358,7 @@ struct LensSpec {
     bool mono = false;
     uint32_t seed = 0;
     int previewStep = 1; // 1 pour le résultat final et l'aperçu précis
+    bool fullNoise = false; // document RVB 8 bits : le bruit entier ; lensBlur le règle elle-même sur ses couleurs
 };
 // Réduction du seul aperçu rapide, limitée par le zoom en pixels physiques.
 int lensPreviewStep(int width, int height, double zoom);

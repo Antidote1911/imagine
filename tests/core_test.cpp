@@ -8982,6 +8982,91 @@ static void testFillsSpreadOverTiles476()
 }
 
 // Gomme magique : l'effacement réparti sur les tuiles et la région, contre la formule appliquée pixel par pixel
+static void testExtrudePyramids481()
+{
+    // Pyramides d'Extrusion : quatre faces mesurées par PhotoCraft (#29799), en haut, à gauche, à droite et en bas
+    const auto run = [](int w, int h, float base, img::Rect cell, float inside, float size, float depth) {
+        img::FloatImage px(static_cast<size_t>(w * h) * 4, 1.f);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) std::fill_n(&px[static_cast<size_t>(y * w + x) * 4], 3, cell.contains(x, y) ? inside : base);
+        img::extrude(px, w, h, {.pyramids = true, .size = size, .depth = depth, .levelBased = true, .solidFront = false, .maskIncomplete = false, .seed = 1});
+        return px;
+    };
+    const auto level = [](const img::FloatImage& px, int w, int x, int y) { return static_cast<int>(std::lround(px[static_cast<size_t>(y * w + x) * 4] * 255)); };
+    for (const int size : {16, 32}) {
+        const auto px = run(64, 64, 128 / 255.f, {}, 0, static_cast<float>(size), 30);
+        const int mid = size / 2;
+        CHECK(std::abs(level(px, 64, mid, 1) - 149) <= 2 && std::abs(level(px, 64, 1, mid) - 111) <= 2);
+        CHECK(std::abs(level(px, 64, size - 2, mid) - 102) <= 2 && std::abs(level(px, 64, mid, size - 2) - 95) <= 2);
+    }
+    // À 255 de profondeur, les quatre faces d'une case claire restent bien distinctes
+    for (const float grey : {64.f, 128.f, 191.f, 255.f}) {
+        const auto px = run(32, 32, grey / 255, {}, 0, 32, 255);
+        const int f[] = {level(px, 32, 16, 1), level(px, 32, 1, 16), level(px, 32, 30, 16), level(px, 32, 16, 30)};
+        CHECK(f[0] - f[1] > 4 && f[1] - f[2] > 4 && f[2] - f[3] > 4 && f[3] > 0);
+    }
+    // La pointe s'écarte du milieu de l'image, d'autant plus que la case est haute, sans sortir de sa case
+    const auto tip = [&](img::Rect cell, float depth) {
+        const auto px = run(256, 256, 0, cell, 1, 32, depth);
+        std::set<int> levels;
+        for (int y = 0; y < 256; ++y)
+            for (int x = 0; x < 256; ++x) {
+                const int v = level(px, 256, x, y);
+                if (cell.contains(x, y)) levels.insert(v);
+                else CHECK(v == 0);
+            }
+        CHECK(levels.size() == 4);
+        const std::vector<int> v(levels.begin(), levels.end()); // en bas, à droite, à gauche, en haut
+        int left = cell.x, right = cell.right() - 1, top = cell.y, bottom = cell.bottom() - 1;
+        for (int y = cell.y; y < cell.bottom(); ++y)
+            for (int x = cell.x; x < cell.right(); ++x) {
+                const int at = level(px, 256, x, y);
+                if (at == v[2]) left = std::max(left, x);
+                else if (at == v[1]) right = std::min(right, x);
+                else if (at == v[3]) top = std::max(top, y);
+                else bottom = std::min(bottom, y);
+            }
+        return std::pair{(left + right + 1) / 2.f, (top + bottom + 1) / 2.f};
+    };
+    const auto ten = tip({192, 192, 32, 32}, 10), twenty = tip({192, 192, 32, 32}, 20), far = tip({0, 0, 32, 32}, 20), near = tip({0, 0, 32, 32}, 18);
+    CHECK(std::abs(ten.first - 213) <= 2 && std::abs(ten.second - 213) <= 2);
+    CHECK(std::abs(twenty.first - 218) <= 2 && std::abs(twenty.second - 218) <= 2);
+    CHECK(far.first < near.first && near.first < 16 && far.second < near.second);
+}
+
+static void testLensBlurNoise481()
+{
+    // Bruit du Flou de l'objectif : l'écart mesuré sur un gris en RVB 8 bits, plus faible ailleurs (PhotoCraft #30685)
+    using namespace img;
+    const auto spread = [](float noise, bool gaussian, std::optional<PixelFormat> format) {
+        constexpr int side = 200;
+        FloatImage px(side * side * 4, 128 / 255.f), black;
+        for (size_t i = 3; i < px.size(); i += 4) px[i] = 1;
+        LensSpec l;
+        l.radius = 0;
+        l.noise = noise;
+        l.gaussian = gaussian;
+        l.seed = 27;
+        if (format) lensBlur(px, black, *format, side, side, 0, 0, l);
+        else lensBlur(px, side, side, 0, 0, l);
+        double sum = 0, squares = 0;
+        for (size_t i = 0; i < px.size(); i += 4) {
+            const double v = std::clamp(px[i], 0.f, 1.f) * 255.0;
+            sum += v;
+            squares += v * v;
+        }
+        const double n = side * side;
+        return std::sqrt(squares / n - sum / n * (sum / n));
+    };
+    const PixelFormat bytes{ColorMode::Rgb, SampleType::U8}, deep{ColorMode::Rgb, SampleType::U16};
+    for (const auto& [noise, gaussian, wanted] : {std::tuple{10.f, false, 14.4}, {50.f, false, 72.0}, {100.f, false, 103.0}, {50.f, true, 91.0}, {100.f, true, 110.0}}) {
+        CHECK(std::abs(spread(noise, gaussian, std::nullopt) - wanted) <= wanted * 0.05);
+        CHECK(std::abs(spread(noise, gaussian, bytes) - wanted) <= wanted * 0.05);
+        const double less = spread(noise, gaussian, deep);
+        CHECK(less > 0 && less < wanted * 0.5);
+    }
+}
+
 static void testMagicErasePixelByPixel476()
 {
     const int W = 700, H = 560;
@@ -54315,6 +54400,16 @@ void testFilterGallery()
             g::apply({e}, black, 81, 1, area.x, area.y, area);
             CHECK(std::equal(half.begin(), half.begin() + 4 * 40, black.begin()));
             CHECK(half[39 * 4] == 0);
+            // Une couleur de 32 bits qui n'est pas un nombre ne change pas la lueur autour d'elle (PhotoCraft #28679)
+            for (const float odd : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+                img::FloatImage grey(4 * 81, 0.5f), broken;
+                for (int j = 0; j < 81; ++j) grey[4 * j + 3] = 1;
+                broken = grey;
+                std::fill_n(&broken[4 * 40], 3, odd);
+                g::apply({e}, grey, 81, 1, area.x, area.y, area);
+                g::apply({e}, broken, 81, 1, area.x, area.y, area);
+                CHECK(std::equal(grey.begin(), grey.begin() + 4 * 40, broken.begin()) && std::equal(grey.begin() + 4 * 41, grey.end(), broken.begin() + 4 * 41));
+            }
         }
         auto p = line(0, 81);
         CHECK(p[24 * 4] == 0 && p[25 * 4] == 1.f / 255 && p[39 * 4] == 112.f / 255);
@@ -62400,6 +62495,8 @@ static void testEllipseEdge()
     X(testSmoothingPerSampleAndCorners) \
     X(testHeldBrushKeepsItsArc476) \
     X(testMagicErasePixelByPixel476) \
+    X(testExtrudePyramids481) \
+    X(testLensBlurNoise481) \
     X(testFillsSpreadOverTiles476) \
     X(testContentAndSparseMasks476) \
     X(testFiltersApart476) \

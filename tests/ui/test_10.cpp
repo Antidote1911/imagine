@@ -943,6 +943,7 @@ private slots:
         for (const auto& [id, why] : {std::pair{"image.adjustments.selectiveColor", "le calque actif est vide"}, {"filter.pixelate.crystallize", "commande : la zone sélectionnée est vide"},
                                       {"filter.pixelate.facet", "commande : la zone sélectionnée est vide"}, {"filter.pixelate.fragment", "commande : la zone sélectionnée est vide"},
                                       {"filter.noise.reduceNoise", "commande : la zone sélectionnée est vide"}, {"filter.video.deInterlace", "commande : la zone sélectionnée est vide"}, {"filter.blur.boxBlur", "Flou uniforme : la zone sélectionnée est vide"},
+                                      {"filter.other.minimum", "Minimum : la zone sélectionnée est vide"},
                                       {"filter.blur.radialBlur", why18}, {"filter.blur.smartBlur", why18}, {"filter.distort.pinch", why18}, {"filter.distort.ripple", why18},
                                       {"filter.distort.spherize", why18}, {"filter.distort.twirl", why18}, {"filter.distort.wave", why18}, {"filter.distort.zigZag", why18},
                                       {"filter.noise.median", why18}, {"filter.other.hsbHsl", why18}, {"filter.pixelate.mezzotint", why18}, {"filter.pixelate.pointillize", why18},

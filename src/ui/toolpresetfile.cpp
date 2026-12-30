@@ -348,6 +348,7 @@ void transferOptions(Fields& o, Tool tool)
         o.field("eraseToHistory", "erase_to_history");
         break;
     case Tool::Pencil: o.field("autoErase", "pencil_auto_erase"); break;
+    case Tool::AdjustmentBrush: o.field("subtract", "adjustment_brush_subtract"); break;
     case Tool::CloneStamp:
         o.field("aligned", "clone_aligned");
         o.field("sample", "clone_sample", {"current", "currentAndBelow", "all"});

@@ -521,6 +521,7 @@ static std::optional<LastFilter> configureSurfaceBlur(QWidget* parent, Session* 
     // (PhotoCraft #32145)
     if (!layer && !session->smartFilterTarget()) radius->setProperty(ActionsPanel::kRecordedLimit, 225);
     QDoubleSpinBox* threshold = field(dlg, QObject::tr("Seuil :"), 2, 255, remembered(QStringLiteral("surfaceThreshold"), 15), 0, QObject::tr("niveaux"));
+    threshold->setProperty("rangeUnit", QString()); // l'alerte dit 2 et 255, sans l'unité (PhotoCraft #32142)
     resetsToFactory(dlg, {{radius, 5}, {threshold, 15}});
     const auto r = runFilter(dlg, session, QObject::tr("Flou de surface"), [radius, threshold] {
         const int rv = static_cast<int>(radius->value());
@@ -1136,6 +1137,7 @@ std::optional<LastFilter> runPinch(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Contraction"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -100, 100, remembered(QStringLiteral("pinchAmount"), 50), 0, QStringLiteral("%"));
+    dlg.nameKey(amount);
     amount->setProperty("rangeAlert", QObject::tr("Contraction")); // PhotoCraft #31157
     amount->setProperty("rangeValue", true);
     const img::Rect frame = frameOf(session);

@@ -14331,7 +14331,7 @@ void Session::layerFromBackground(const QString& name, img::BlendMode mode, int 
     if (!layer || !layer->background) return;
     // Un nouvel identifiant : une source d'historique d'avant ne correspond plus au calque (PhotoCraft #12621)
     backgroundUid_ = layer->uid;
-    layer->uid = fromBackgroundUid_ = img::newLayerUid();
+    layer->renameUid(fromBackgroundUid_ = img::newLayerUid());
     retargetLinks(doc_, backgroundUid_, layer->uid);
     layer->background = false;
     layer->name = name.toStdString();
@@ -14348,8 +14348,11 @@ bool Session::backgroundFromLayer(img::Rgba8 fill)
     if (!img::makeBackground(doc_, doc_.active(), fill)) return false;
     doc_.layer(0).name = tr("Arrière-plan").toStdString();
     // L'ancien arrière-plan rend son identifiant s'il est libre (PhotoCraft #17804)
-    if (backgroundUid_ && std::ranges::none_of(doc_.layers(), [this](const img::Layer& l) { return l.uid == backgroundUid_; }))
-        retargetLinks(doc_, std::exchange(doc_.layer(0).uid, backgroundUid_), backgroundUid_);
+    if (backgroundUid_ && std::ranges::none_of(doc_.layers(), [this](const img::Layer& l) { return l.uid == backgroundUid_; })) {
+        const uint64_t was = doc_.layer(0).uid;
+        doc_.layer(0).renameUid(backgroundUid_);
+        retargetLinks(doc_, was, backgroundUid_);
+    }
     editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());

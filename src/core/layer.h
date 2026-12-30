@@ -298,6 +298,14 @@ struct PropertyLink {
 // Calque de pixels. La copie est légère (tuiles partagées) et garde l'identifiant.
 struct Layer : Plane {
     uint64_t uid = newLayerUid();
+    // Identifiant à la création d'un calque passé par l'arrière-plan, valable tant que uid est renamedUid ; suit l'historique
+    uint64_t renamedUid = 0, createdUid = 0;
+    uint64_t firstUid() const { return renamedUid == uid ? createdUid : uid; }
+    void renameUid(uint64_t to)
+    {
+        createdUid = firstUid();
+        uid = renamedUid = to;
+    }
     std::string name; // UTF-8
     bool visible = true;
     uint8_t opacity = 255;

@@ -1603,12 +1603,15 @@ void MainWindow::chooseToolPreset(int index)
     tools_.toolPresetId = p.id;
     if (p.color) {
         tools_.foreground = *p.color;
+        tools_.adjustmentBrush.seen = {}; // Ajouter ou Soustraire se relit de cette couleur, même inchangée
         colorsChanged();
     }
     setTool(p.tool);
     // Le cadre affiché prend la proportion choisie, comme depuis la barre d'options (PhotoCraft #7143)
     if (canvas && p.tool == Tool::Crop && cropRatio() != ratioBefore) canvas->refitCrop();
-    if (const Session* s = currentSession(); s && adjustmentBrushMode(tools_, subtract, s->doc().activeLayer(), s->doc().color.format)) colorsChanged();
+    // La couleur gardée par l'outil prédéfini passe avant le mode enregistré (PhotoCraft 39cd306cdb)
+    if (const Session* s = currentSession(); s && !p.color && p.options.contains(QStringLiteral("subtract")) &&
+                                                 adjustmentBrushMode(tools_, subtract, s->doc().activeLayer(), s->doc().color.format)) colorsChanged();
     if (ToolState::typeTool(p.tool)) syncTextOptions();
     optionsBar_->refresh();
     brushChanged();
