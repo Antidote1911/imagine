@@ -39,7 +39,7 @@ class UiTest451Peinture : public UiTests {
             auto* dlg = dynamic_cast<D*>(QApplication::activeModalWidget());
             if (!dlg) return;
             const auto closes = qScopeGuard([dlg = QPointer<QDialog>(dlg)] { if (dlg && dlg->isVisible()) dlg->reject(); });
-            QTest::qWait(30);
+            if (!stepsKept(dlg)) return dlg->reject();
             seen = true;
             body(dlg);
         });

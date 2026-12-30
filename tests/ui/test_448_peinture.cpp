@@ -29,7 +29,7 @@ class UiTest448Peinture : public UiTests {
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
             if (!dlg) return;
-            QTest::qWait(30);
+            if (!stepsKept(dlg)) return dlg->reject();
             body(dlg);
             seen = true;
             if (dlg->isVisible()) dlg->reject();

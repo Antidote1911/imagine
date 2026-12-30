@@ -992,11 +992,32 @@ public:
             connect(new QShortcut(back ? QKeySequence::Undo : QKeySequence::Redo, dialog), &QShortcut::activated, this, [this, back] { step(back); });
         new UndoKeys(dialog, [this](bool back) { step(back); });
         // Les réglages d'un filtre dynamique ou d'une action n'arrivent qu'après l'affichage
-        QTimer::singleShot(0, this, [this] { QTimer::singleShot(0, this, [this] { if (now_.empty()) now_ = read(); }); });
+        QTimer::singleShot(0, this, [this] { QTimer::singleShot(0, this, &DialogSteps::open); });
+        qApp->installEventFilter(this); // une machine lente peut livrer le premier geste avant ce relevé
     }
     void changed() { settle_.start(0); }
 
+protected:
+    bool eventFilter(QObject* object, QEvent* e) override
+    {
+        switch (e->type()) {
+        case QEvent::KeyPress: case QEvent::ShortcutOverride: case QEvent::MouseButtonPress: case QEvent::MouseButtonDblClick: case QEvent::Wheel:
+        case QEvent::TabletPress: case QEvent::TouchBegin: case QEvent::InputMethod:
+            if (const auto* widget = qobject_cast<QWidget*>(object); widget && widget->window() == dialog_) open();
+            break;
+        default: break;
+        }
+        return false;
+    }
+
 private:
+    // Les valeurs d'ouverture, que le dernier Annuler rend
+    void open()
+    {
+        qApp->removeEventFilter(this);
+        if (now_.empty()) now_ = read();
+        setProperty("ready", true);
+    }
     struct State {
         std::vector<std::string> values; // les champs, puis le réglage entier encodé d'une boîte qui en a un
         QStringList presets;             // le nom montré par chaque liste de préréglages
