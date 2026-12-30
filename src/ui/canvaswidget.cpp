@@ -2455,7 +2455,7 @@ void CanvasWidget::syncQuickCursor()
 bool CanvasWidget::brushTipCentre() const
 {
     const Tool tool = tools_->tool;
-    const bool alt = QGuiApplication::keyboardModifiers() & Qt::AltModifier;
+    const bool alt = QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier;
     const bool show = extras_.prefs.showCrosshairInBrushTip;
     if (tool == Tool::SelectionBrush || (tool == Tool::QuickSelection && brushCursorMark())) return false;
     if (tool == Tool::CloneStamp || tool == Tool::Healing) return alt || show;
@@ -2468,7 +2468,7 @@ bool CanvasWidget::brushTipCentre() const
 bool CanvasWidget::sampleTargetCursor() const
 {
     const Tool tool = tools_->tool;
-    const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
+    const Qt::KeyboardModifiers held = QGuiApplication::queryKeyboardModifiers();
     const bool sampler = tool == Tool::Healing || ((tool == Tool::CloneStamp || tool == Tool::SpotHealing) && !(held & Qt::ControlModifier));
     return sampler && (held & Qt::AltModifier) && drag_ == Drag::None && extras_.prefs.paintingCursor == static_cast<int>(img::PaintingCursor::NormalTip) &&
            !CapsLock::instance().on();
@@ -3320,7 +3320,7 @@ void CanvasWidget::updateCursorShape()
 {
     brushPointer_ = false;
     quickMove_ = quickShowsMove();
-    const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
+    const Qt::KeyboardModifiers held = QGuiApplication::queryKeyboardModifiers();
     // Autres curseurs : Précis donne la croix aux outils qui montrent leur icône ; Verr. maj inverse le réglage (PhotoCraft)
     const bool precise = (extras_.prefs.otherCursors == 1) != CapsLock::instance().on();
     const auto zoomCursor = [this](bool out) {
@@ -4367,7 +4367,7 @@ int CanvasWidget::moveLabelBoard(QPointF pos) const
 bool CanvasWidget::moveOverLabel() const
 {
     return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && !text_ && !isTransforming() &&
-           !(QGuiApplication::keyboardModifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) && !moveTakesPixels() && moveLabelBoard(lastPos_) >= 0;
+           !(QGuiApplication::queryKeyboardModifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) && !moveTakesPixels() && moveLabelBoard(lastPos_) >= 0;
 }
 
 // Outil Déplacement avec Ctrl, au-dessus de l'image : la pointe de flèche pleine, sans la croix. Relevé sans sélection sous
@@ -4383,19 +4383,19 @@ bool CanvasWidget::moveShowsHead(Qt::KeyboardModifiers held) const
 bool CanvasWidget::moveShowsArrow() const
 {
     // Dans la sélection aussi, quelles que soient les touches sauf Alt (PhotoCraft, inside_selection)
-    if (tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && !(QGuiApplication::keyboardModifiers() & Qt::AltModifier) && session_->doc().hasSelection()) {
+    if (tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && !(QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier) && session_->doc().hasSelection()) {
         const QPointF d = toDoc(lastPos_);
         const int x = static_cast<int>(std::floor(d.x())), y = static_cast<int>(std::floor(d.y()));
         if (session_->docRect().contains(x, y) && session_->doc().selection().at(x, y) > 0) return true;
     }
     // En mode Masque sans sélection à l'entrée ni depuis, tant qu'aucune couche alpha n'est ciblée (PhotoCraft #19629)
-    if (tools_->tool == Tool::Move && (drag_ == Drag::None || drag_ == Drag::LayerMarquee) && !(QGuiApplication::keyboardModifiers() & Qt::AltModifier) && !session_->doc().hasSelection()) {
+    if (tools_->tool == Tool::Move && (drag_ == Drag::None || drag_ == Drag::LayerMarquee) && !(QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier) && !session_->doc().hasSelection()) {
         const auto& channels = session_->doc().channels;
         const int target = session_->alphaTarget();
         const bool alpha = target >= 0 && !channels[static_cast<size_t>(target)].quickMask;
         if (!alpha && std::any_of(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask && c.fromNothing; })) return true;
     }
-    return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && tools_->move.autoSelect && QGuiApplication::keyboardModifiers() == Qt::NoModifier &&
+    return tools_->tool == Tool::Move && drag_ == Drag::None && hover_ && tools_->move.autoSelect && QGuiApplication::queryKeyboardModifiers() == Qt::NoModifier &&
            !(tools_->move.transformControls && moveControlsRect()) && !moveOverLabel() && moveOverEmptyBoard(lastPos_);
 }
 

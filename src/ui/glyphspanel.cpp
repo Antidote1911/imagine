@@ -33,6 +33,12 @@ constexpr int kForSelection = 1; // « Variantes pour la sélection »
 class GlyphDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+    // Toute la case : la liste donne à toutes la taille de la première, vide quand la police commence par un glyphe sans caractère
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const auto* grid = qobject_cast<const QListView*>(parent());
+        return grid ? grid->gridSize() : QStyledItemDelegate::sizeHint(option, index);
+    }
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QStyledItemDelegate::paint(painter, option, index);
@@ -239,6 +245,10 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     root->addWidget(grid_, 1);
     // Bas du panneau, comme Photoshop : police et style ; taille des glyphes, puis des cases
     auto* bottom = new QHBoxLayout;
+    // Leur plus long nom ne doit pas élargir la page : le panneau ne défile pas en largeur, il la couperait
+    family_->setMinimumWidth(90);
+    style_->setMinimumWidth(70);
+    category_->setMinimumWidth(90);
     bottom->addWidget(family_, 3);
     bottom->addWidget(style_, 2);
     root->addLayout(bottom);

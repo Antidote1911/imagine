@@ -2472,7 +2472,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.antialias = new QComboBox;
     page.antialias->setObjectName(QStringLiteral("textAntialias"));
     page.antialias->setToolTip(tr("Définir la méthode de lissage"));
-    page.antialias->addItems({tr("Aucun"), tr("Net"), tr("Vif"), tr("Fort"), tr("Doux"), tr("LCD Windows"), tr("Windows")}); // libellés du menu Texte › Lissage
+    page.antialias->addItems({tr("Sans"), tr("Net"), tr("Précis"), tr("Fort"), tr("Léger"), tr("Windows LCD"), tr("Windows")}); // libellés du menu Texte › Lissage
     l->addWidget(page.antialias);
     // Alignement : à gauche, au centre, à droite (en haut, au centre, en bas pour le texte vertical)
     const char* alignIcons[3] = {"text-align-start", "text-align-center", "text-align-end"};

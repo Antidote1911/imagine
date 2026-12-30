@@ -83,9 +83,11 @@ public:
     static QStringList foundFaces(const QString& typed); // « Famille\tStyle »
 
 protected:
+    bool event(QEvent* e) override;
     bool eventFilter(QObject* o, QEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
+    void focusOutEvent(QFocusEvent* e) override;
 
 private:
     void dropRecents();
@@ -99,6 +101,8 @@ private:
     bool enterPicks(); // Entrée après une frappe
     QCompleter* search_;
     bool typed_ = false; // le texte du champ est une recherche
+    bool edited_ = false; // le prochain changement du champ vient de la frappe
+    QString before_; // la famille montrée avant la recherche : une frappe sans réponse la rend
     QStringList recents_; // les lignes de tête du moment
     // Afficher les polices similaires (PhotoCraft #17347) : à la famille survolée en dernier, sinon à celle du texte. La liste ne
     // montre alors qu'elles, jusqu'à la fermeture du menu
@@ -109,6 +113,7 @@ private:
     std::thread finder_;
     int searches_ = 0; // la réponse d'une recherche remplacée ne compte pas
     std::atomic<bool> cancel_{false};
+    QWidget* foot_;       // la case, sous la liste
     QWidget* line_;       // le trait qui les sépare de la liste
     bool stepping_ = false; // une flèche ou la molette passe d'une famille à l'autre : ce n'est pas un choix
 };

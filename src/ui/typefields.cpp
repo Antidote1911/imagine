@@ -330,7 +330,9 @@ FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget
         if (const QString family = itemText(i); !stepping_ && !family.isEmpty()) noteRecent(family);
     });
     // Sous la liste, dans son menu
-    auto* foot = new QWidget;
+    auto* foot = foot_ = new QWidget;
+    foot->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed); // la liste garde toute la hauteur
+    foot->setAutoFillBackground(true); // sur le fond d'un menu, la case se confondrait avec lui
     auto* row = new QHBoxLayout(foot);
     row->setContentsMargins(6, 2, 6, 2);
     similar_ = new QCheckBox(QCoreApplication::translate("TypeFields", "Afficher les polices similaires"));
@@ -354,8 +356,14 @@ FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget
     search_->setMaxVisibleItems(14);
     search_->setWidget(this);
     lineEdit()->installEventFilter(this);
+    before_ = currentText();
+    connect(lineEdit(), &QLineEdit::textChanged, this, [this](const QString& text) {
+        if (std::exchange(edited_, false)) return;
+        typed_ = false;
+        before_ = text;
+    });
     connect(lineEdit(), &QLineEdit::textEdited, this, [this, rows](const QString& text) {
-        typed_ = true;
+        typed_ = edited_ = true; // Qt annonce la frappe avant le changement
         rows->clear();
         for (const QString& face : foundFaces(text)) {
             auto* row = new QStandardItem(QString(face).replace(QLatin1Char('\t'), QLatin1Char(' ')));
@@ -472,7 +480,10 @@ bool FamilyBox::enterPicks()
         return true;
     }
     const QStringList found = foundFaces(text);
-    if (found.isEmpty()) return false;
+    if (found.isEmpty()) { // aucune police : le champ ne garde pas un nom que le texte n'a pas
+        setEditText(before_);
+        return true;
+    }
     pickFace(found.first());
     return true;
 }
@@ -498,7 +509,28 @@ void FamilyBox::showPopup()
     }
     showRecents();
     QFontComboBox::showPopup();
+    // Qt compte la hauteur des seules lignes : la case s'y ajoute, s'il reste de la place en bas de l'écran
+    if (QWidget* list = view()->window(); list != window() && list->isVisible()) {
+        const int more = foot_->sizeHint().height(), top = mapToGlobal(QPoint()).y();
+        const QRect room = screen()->availableGeometry();
+        if (list->y() < top && list->y() - more >= room.top()) list->move(list->x(), list->y() - more), list->resize(list->width(), list->height() + more);
+        else if (list->y() >= top && list->geometry().bottom() + more <= room.bottom()) list->resize(list->width(), list->height() + more);
+    }
+    // La liste s'ouvre sur la famille du texte : les lignes ajoutées en tête la lui font oublier la première fois
+    if (const QModelIndex now = model()->index(currentIndex(), modelColumn(), rootModelIndex()); now.isValid()) {
+        view()->setCurrentIndex(now);
+        view()->scrollTo(now, QAbstractItemView::PositionAtCenter);
+    }
     placeLine();
+}
+
+bool FamilyBox::event(QEvent* e)
+{
+    const bool done = QFontComboBox::event(e);
+    // Qt fige la liste aux cinq tiers du champ : un champ étroit couperait les exemples
+    if (e->type() == QEvent::Resize && view()->window() != window())
+        view()->window()->setFixedWidth(std::max(width() * 5 / 3, view()->minimumWidth() + 2));
+    return done;
 }
 
 void FamilyBox::showRecents()
@@ -570,6 +602,13 @@ void FamilyBox::keyPressEvent(QKeyEvent* e)
     stepping_ = !view()->isVisible() && e->key() != Qt::Key_Return && e->key() != Qt::Key_Enter;
     QFontComboBox::keyPressEvent(e);
     stepping_ = false;
+}
+
+void FamilyBox::focusOutEvent(QFocusEvent* e)
+{
+    QFontComboBox::focusOutEvent(e);
+    // Une recherche laissée sans choix ; les listes prennent le clavier un moment
+    if (typed_ && e->reason() != Qt::PopupFocusReason && e->reason() != Qt::ActiveWindowFocusReason && !search_->popup()->isVisible() && !view()->isVisible()) setEditText(before_);
 }
 
 void FamilyBox::wheelEvent(QWheelEvent* e)

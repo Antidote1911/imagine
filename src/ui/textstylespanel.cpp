@@ -196,7 +196,9 @@ void TextStylesPanel::refresh()
 {
     const QSignalBlocker block(list_);
     const std::vector<std::string> several = list_->selectedItems().size() > 1 ? selectedNames() : std::vector<std::string>();
-    list_->clear();
+    list_->setCurrentRow(-1);
+    list_->clearSelection();
+    int rows = 0; // les lignes restent les mêmes : Qt ne reconnaît pas un double-clic si son premier clic les refait
     const img::TextStyles empty;
     const img::TextStyles& styles = session_ ? session_->doc().textStyles : empty;
     // Le style du texte visé, s'il est partout le même (sans texte : celui de l'outil Texte)
@@ -210,7 +212,9 @@ void TextStylesPanel::refresh()
         return img::textStyleOverridden(styles, t, paragraph_) || (paragraph_ && !atCaret() && img::textStyleOverridden(styles, t, false));
     });
     const auto add = [&](const std::string& name, const QString& shown) {
-        auto* item = new QListWidgetItem(shown + (used == name && overridden ? QStringLiteral("+") : QString()), list_);
+        if (rows == list_->count()) list_->addItem(QString());
+        QListWidgetItem* item = list_->item(rows++);
+        item->setText(shown + (used == name && overridden ? QStringLiteral("+") : QString()));
         item->setData(kNameRole, QString::fromStdString(name));
         item->setToolTip(name.empty() && !paragraph_ ? tr("Aucun style de caractère")
                                                      : tr("Cliquez pour appliquer, double-cliquez pour les options de style"));
@@ -218,6 +222,7 @@ void TextStylesPanel::refresh()
     };
     add(std::string(), paragraph_ ? tr("Style de paragraphe de base") : tr("Aucun"));
     for (const img::TextStyle& s : paragraph_ ? styles.paragraph : styles.character) add(s.name, QString::fromStdString(s.name));
+    while (list_->count() > rows) delete list_->takeItem(rows);
     if (std::ranges::any_of(several, [&](const std::string& name) { return img::findTextStyle(styles, paragraph_, name) != nullptr; })) {
         list_->clearSelection();
         for (int k = 0; k < list_->count(); ++k)
