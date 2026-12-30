@@ -192,8 +192,7 @@ bool FilterLayer::local() const
     case SurfaceBlur: return params[0] < 10;
     case SmartSharpen: return remove != SharpenBlur::Lens && !tones[0].fade && !tones[1].fade;
     case BoxBlur:
-    case Custom:
-    case Displace:
+    case Displace: // des positions en virgule flottante, comptées depuis le coin de l'image : apply les reprend avec whole
     case ReduceNoise:
     case OilPaint:
     case LensBlur: return false;
@@ -206,10 +205,12 @@ Rect FilterLayer::source(Rect part, Rect whole) const
     if (!valid() || part.empty()) return whole;
     using enum Kind;
     const int around = reach();
-    if (local()) return Rect{part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around}.intersected(whole);
+    if (local() || kind == Displace) return Rect{part.x - around, part.y - around, part.w + 2 * around, part.h + 2 * around}.intersected(whole);
     // Une somme qui glisse part du bord gauche ou du haut : ce qui suit la portée ne change rien, ce qui précède si
     if (kind == GaussianBlur || kind == BoxBlur || kind == HighPass || kind == ReduceNoise || kind == OilPaint)
         return Rect{whole.x, whole.y, part.right() + around - whole.x, part.bottom() + around - whole.y}.intersected(whole);
+    // Les sommes de Flou de l'objectif courent sur chaque ligne, depuis son début
+    if (kind == LensBlur) return Rect{whole.x, part.y - around, part.right() + around - whole.x, part.h + 2 * around}.intersected(whole);
     if (kind != SurfaceBlur) return whole;
     // Les sommes par rang se font par carreaux, comptés depuis le coin : ceux de part, entiers, avec leur portée
     const auto tile = [](int at) { return at / kSurfaceTile * kSurfaceTile; };
@@ -293,7 +294,7 @@ FilterLayer FilterLayer::reduced(double scale) const
     return out;
 }
 
-void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, int x, int y) const
+void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, int x, int y, Rect whole) const
 {
     if (area.empty() || !valid() || px.size() != static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4) return;
     using enum Kind;
@@ -379,9 +380,10 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     }
     case Count: break;
     case Displace:
-        if (!displacement) displaceBySelf(px, w, h, sample, a, b);
+        if (whole.empty()) whole = area;
+        if (!displacement) displaceBySelf(px, w, h, sample, a, b, area.x - whole.x, area.y - whole.y);
         else if (const auto map = displacementMap(*displacement))
-            displacePlaced(px, w, h, {0, 0, w, h}, displacement->link->frame.translated(x - area.x, y - area.y), *map, a, b, false);
+            displacePlaced(px, w, h, {0, 0, w, h}, displacement->link->frame.translated(x - whole.x, y - whole.y), *map, a, b, false, 1, area.x - whole.x, area.y - whole.y);
         break;
     }
 }

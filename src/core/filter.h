@@ -479,9 +479,9 @@ struct Displacement {
 void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings, float scale = 1);
 // La carte posée sur place (dans l'image, à l'échelle scale), ses bords prolongés autour ; les pixels déplacés sont ceux de
 // extent, où joue aussi Boucler
-void displacePlaced(FloatImage& px, int w, int h, Rect extent, Rect place, const DisplaceMap& map, float scaleX, float scaleY, bool wrap, float scale = 1);
+void displacePlaced(FloatImage& px, int w, int h, Rect extent, Rect place, const DisplaceMap& map, float scaleX, float scaleY, bool wrap, float scale = 1, int left = 0, int top = 0);
 // L'image est sa propre carte (calque de filtre Dispersion, « ce qui se trouve sous le calque »)
-void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scaleX, float scaleY);
+void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scaleX, float scaleY, int left = 0, int top = 0);
 // Ce que retient la carte d'une couche v de couverture a : la valeur du document, ramenée vers « aucun décalage » là où il
 // est transparent
 inline uint8_t mapLevel8(float v, float a) { return static_cast<uint8_t>(std::lround(128 + (std::isfinite(v) ? std::clamp(v, 0.f, 1.f) * 255 - 128 : 0.f) * std::clamp(a, 0.f, 1.f))); }

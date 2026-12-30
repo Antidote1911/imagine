@@ -959,7 +959,8 @@ private:
         return ownHaze(b);
     }
 
-    void adjust(const Layer& l, Buf& b)
+    // shown : hors de lui, le résultat ne sert pas ; Lumière n'y pose pas ce qu'elle a analysé partout. Vide : tout sert
+    void adjust(const Layer& l, Buf& b, Rect shown = {})
     {
         if (l.adjustment->spatial()) {
             const auto& a = *l.adjustment;
@@ -997,6 +998,7 @@ private:
             CrInputs inputs;
             inputs.originX = b.rect.x;
             inputs.originY = b.rect.y;
+            if (halves_ == 1) inputs.shown = shown.empty() ? Rect{} : shown.translated(-b.rect.x, -b.rect.y);
             cameraRawDevelop(rgba, b.rect.w, b.rect.h, settings, inputs, c_.format.sample == SampleType::F32);
             std::memcpy(b.px.data(), rgba.data(), b.px.size() * sizeof(PxF));
             return;
@@ -1047,15 +1049,15 @@ private:
                 const Rect wide = l.filterLayer->source(part, b.rect);
                 Buf in = cut(b, part);
                 if (wide == b.rect) filterOn(i, clipped, b, in);
-                else filterOn(i, clipped, cut(b, wide), in);
+                else filterOn(i, clipped, cut(b, wide), in, b.rect);
                 putBack(in, b);
                 return;
             }
         }
         filterOn(i, clipped, b, b);
     }
-    // source : ce que lit le filtre, au moins aussi grand que b
-    void filterOn(int i, const std::vector<int>& clipped, const Buf& source, Buf& b)
+    // source : ce que lit le filtre, au moins aussi grand que b ; whole : le rectangle dont il est une partie
+    void filterOn(int i, const std::vector<int>& clipped, const Buf& source, Buf& b, Rect whole = {})
     {
         const Layer& l = layer(i);
         const std::vector<float> m = masks(l, b.rect);
@@ -1065,7 +1067,7 @@ private:
             static_assert(sizeof(PxF) == sizeof(float) * 4);
             std::vector<float> pixels(4 * source.px.size());
             std::memcpy(pixels.data(), source.px.data(), source.px.size() * sizeof(PxF));
-            l.filterLayer->apply(pixels, source.rect, doc_.color.format.sample, l.x, l.y);
+            l.filterLayer->apply(pixels, source.rect, doc_.color.format.sample, l.x, l.y, whole);
             if (quantum_ > 0)
                 for (float& v : pixels) v = std::clamp(v, 0.f, 1.f);
             const size_t row = static_cast<size_t>(b.rect.w) * sizeof(PxF), from = static_cast<size_t>(b.rect.x - source.rect.x) * 4;
@@ -1162,7 +1164,9 @@ private:
             const std::vector<float> m = masks(l, r);
             if (!m.empty() && std::all_of(m.begin(), m.end(), [](float v) { return v <= 0.f; })) return;
             Buf adjusted = b;
-            adjust(l, adjusted);
+            // Un calque écrêté qui lit autour de lui verrait ce que les masques cachent
+            const bool all = probe_ || r.x < 0 || std::any_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); });
+            adjust(l, adjusted, all ? Rect{} : doc_.shownReach(l, r, true));
             clip(clipped, adjusted);
             blendBack(l, adjusted, m, b);
             return;

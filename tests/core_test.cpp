@@ -40900,6 +40900,177 @@ static void testCurvesLightAndSumsCostTheirArea()
     }
 }
 
+// Autre, Dispersion, Flou de l'objectif et les quatre réglages mesurés de Lumière : les mêmes pixels, au bit près, que lorsque deux
+// points très loin du tracé font tout calculer
+static void testKernelsLensAndMeasuredLightCostTheirArea()
+{
+    using K = FilterLayer::Kind;
+    const auto carried = [] { // une carte posée sur une partie de l'image, en 16 bits
+        DisplaceMap m;
+        m.w = 90;
+        m.h = 70;
+        for (size_t c = 0; c < 2; ++c)
+            for (size_t i = 0; i < size_t{90} * 70; ++i) m.words[c].push_back(static_cast<uint16_t>((i * 7919 + c * 31 + i / 90 * 4177) % 65536));
+        DisplaceLink link;
+        link.frame = {40, 30, 260, 210};
+        return std::make_shared<const Displacement>(Displacement{std::make_shared<const DisplaceMap>(std::move(m)), 23, -31, true, false, link});
+    }();
+    std::vector<FilterLayer> filters;
+    const auto add = [&](K kind, std::array<float, 3> params, std::vector<float> more, std::shared_ptr<const Displacement> map = nullptr) {
+        FilterLayer f;
+        f.kind = kind;
+        f.params = params;
+        f.more = std::move(more);
+        f.more.resize(FilterLayer::moreCount(kind));
+        f.displacement = std::move(map);
+        if (f.seeded()) f.seed = 77;
+        CHECK(f.valid());
+        filters.push_back(std::move(f));
+    };
+    std::vector<float> kernel(24);
+    for (size_t i = 0; i < kernel.size(); ++i) kernel[i] = static_cast<float>(static_cast<int>(i * 5 % 7) - 3);
+    add(K::Custom, {4, 3, 9}, kernel);
+    kernel[3] = 250; // un poids sans rapport avec les autres
+    add(K::Custom, {7, -12, 9}, kernel);
+    add(K::Displace, {27, -19, 0}, {});
+    add(K::Displace, {23, -31, 0}, {}, carried);
+    add(K::LensBlur, {9, 3, 20}, {15, 0, 0, 0, 60, 150, 0, 0, 0});
+    add(K::LensBlur, {13.5f, 1, 0}, {70, 1, 90, 1, 0, 255, 30, 1, 0});
+
+    // Ce que lit le filtre suffit, partout dans une grande zone
+    const Rect all{5, 9, 830, 610};
+    std::vector<float> image(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
+    for (size_t i = 0; i < image.size(); ++i) image[i] = static_cast<float>((i * 7919 + i / 600 * 104729) % 1021) / 1020.f;
+    const auto cut = [](const std::vector<float>& from, Rect r, Rect in) {
+        std::vector<float> o;
+        for (int y = in.y; y < in.bottom(); ++y) {
+            const auto at = from.begin() + ((static_cast<std::ptrdiff_t>(y) - r.y) * r.w + (in.x - r.x)) * 4;
+            o.insert(o.end(), at, at + static_cast<std::ptrdiff_t>(in.w) * 4);
+        }
+        return o;
+    };
+    for (const FilterLayer& f : filters)
+        for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            std::vector<float> full = image;
+            f.apply(full, all, depth, 3, -4);
+            for (const Rect part : {Rect{5, 9, 20, 20}, Rect{61, 48, 23, 17}, Rect{290, 270, 40, 30}, Rect{255, 130, 12, 200}, Rect{800, 600, 35, 19}}) {
+                const Rect wide = f.source(part, all);
+                CHECK(wide != all);
+                std::vector<float> small = cut(image, all, wide);
+                f.apply(small, wide, depth, 3, -4, all);
+                CHECK(cut(full, all, part) == cut(small, wide, part));
+            }
+        }
+
+    // Lumière seule : ce qui n'est pas montré ne change rien au reste, dans les deux tailles de calcul
+    for (const auto& [w, h] : {std::pair{230, 170}, {1700, 60}}) {
+        std::vector<float> px(image.begin(), image.begin() + static_cast<std::ptrdiff_t>(w) * h * 4);
+        for (int k = 1; k < 16; ++k) {
+            CameraRaw p;
+            p.exposure = k % 3 ? .2f : 0;
+            p.contrast = k % 2 ? 25.f : 0;
+            p.highlights = k & 1 ? -60.f : 0;
+            p.shadows = k & 2 ? 45.f : 0;
+            p.whites = k & 4 ? 35.f : 0;
+            p.blacks = k & 8 ? -40.f : 0;
+            std::vector<float> full = px, some = px;
+            CrInputs in;
+            cameraRawDevelop(full, w, h, p, in, k % 2);
+            in.shown = {31, 7, 77, 41};
+            cameraRawDevelop(some, w, h, p, in, k % 2);
+            CHECK(cut(full, {0, 0, w, h}, in.shown) == cut(some, {0, 0, w, h}, in.shown));
+            CHECK(full != some);
+        }
+    }
+
+    // Dans un document : filtres, puis Lumière avec et sans calque écrêté
+    const auto scene = [&](int w, int h, int ground, size_t what, bool everywhere) {
+        Document d(w, h);
+        Layer base;
+        base.background = ground == 0;
+        for (int k = 0; k < 40; ++k) {
+            const int a = ground != 1 ? 255 : 40 + (k * 53) % 216;
+            base.pixels.fillRect(ground != 1 && !k ? d.bounds() : Rect{(k * 97) % w, (k * 61) % h, w / 5, h / 5}.intersected(d.bounds()),
+                                 {static_cast<uint8_t>((k * 31) % (a + 1)), static_cast<uint8_t>((k * 77) % (a + 1)), static_cast<uint8_t>((k * 13) % (a + 1)), static_cast<uint8_t>(a)});
+        }
+        std::vector<Layer> out{base};
+        for (int k = 0; k < 2; ++k) {
+            Layer l;
+            Path p = ellipseShape((k * 83) % (w - 60) - 10, 30 + k * 47, 61.3, 47.6);
+            if (everywhere)
+                for (const double at : {-50.0, 9000.0}) {
+                    Subpath dot;
+                    dot.closed = true;
+                    dot.knots.push_back(Knot::corner(at, at));
+                    p.subpaths.push_back(dot);
+                }
+            l.vmask = VectorMask{p};
+            if (what < filters.size()) l.filterLayer = std::make_shared<const FilterLayer>(filters[what]);
+            else {
+                Adjustment a;
+                a.kind = Adjustment::Kind::Light;
+                a.contrast = 20;
+                const size_t bits = what - filters.size() + 1;
+                if (bits & 1) a.shadows = 40;
+                if (bits & 2) a.highlights = -50;
+                if (bits & 4) a.whites = 30;
+                if (bits & 8) a.blacks = -30;
+                l.adjustment = std::make_shared<const Adjustment>(a);
+            }
+            if (k) l.blend = BlendMode::Multiply, l.opacity = 170;
+            out.push_back(l);
+            if (k || what < filters.size()) continue;
+            Layer over; // écrêté : Clarté, qui lit autour d'elle, ou des pixels
+            over.clipped = true;
+            if (what % 2) {
+                Adjustment a;
+                a.kind = Adjustment::Kind::ClarityDehaze;
+                a.clarity = 60;
+                over.adjustment = std::make_shared<const Adjustment>(a);
+            } else over.pixels.fillRect({20, 20, 60, 60}, {90, 10, 40, 120});
+            out.push_back(over);
+        }
+        d.restore(std::move(out), 0);
+        return d;
+    };
+    for (const int ground : {0, 1})
+        for (const SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+            for (size_t what = 0; what < filters.size() + 15; ++what) {
+                Document quick = scene(420, 300, ground, what, false), whole = scene(420, 300, ground, what, true);
+                for (Document* d : {&quick, &whole})
+                    if (depth != SampleType::U8) CHECK(convertDepth(*d, depth, false, "Fond", "Fusion"));
+                for (const Rect r : {quick.bounds(), Rect{130, 40, 256, 200}}) {
+                    const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4;
+                    std::vector<uint8_t> a(n), b(n);
+                    quick.composite(r, a.data(), r.w * 4);
+                    whole.composite(r, b.data(), r.w * 4);
+                    CHECK(a == b);
+                    std::vector<float> fa(n), fb(n);
+                    quick.compositeNative(r, fa.data());
+                    whole.compositeNative(r, fb.data());
+                    CHECK(fa == fb);
+                    if (a != b || fa != fb) std::fprintf(stderr, "  calque %d, fond %d, profondeur %d\n", static_cast<int>(what), ground, static_cast<int>(depth));
+                }
+            }
+
+    // Le temps de calcul (processeur) suit la surface. Pas pour Lumière, dont l'analyse lit toujours toute l'image
+    for (const size_t what : {size_t{1}, size_t{2}, size_t{3}, size_t{4}}) {
+        const auto best = [&](bool everywhere) {
+            double least = 1e30;
+            for (int k = 0; k < 2; ++k) {
+                const Document d = scene(1800, 1000, 0, what, everywhere);
+                std::vector<float> out(static_cast<size_t>(1800) * 1000 * 4);
+                const std::clock_t from = std::clock();
+                d.compositeNative(d.bounds(), out.data());
+                least = std::min(least, static_cast<double>(std::clock() - from));
+            }
+            return least;
+        };
+        const double quick = best(false), whole = best(true);
+        CHECK(quick * 1.5 < whole);
+    }
+}
+
 static void testBlendCurves()
 {
     // Bornes, neutre, égalité
@@ -60394,6 +60565,7 @@ static void testEllipseEdge()
     X(testPropertyLinkGroups) \
     X(testPropertyLinkFiles) \
     X(testCurvesLightAndSumsCostTheirArea) \
+    X(testKernelsLensAndMeasuredLightCostTheirArea) \
     X(testBlendCurves) \
     X(testBlendCurvePaths) \
     X(testBlendCurveFiles) \

@@ -73,8 +73,9 @@ struct FilterLayer {
     Rect source(Rect part, Rect whole) const;
     // Le même effet sur une image réduite de scale (0,5 : deux fois plus petite), pour un aperçu
     FilterLayer reduced(double scale) const;
-    // La Dispersion lit la profondeur du document et la place (x, y) du calque
-    void apply(std::vector<float>& rgba, Rect area, SampleType sample, int x = 0, int y = 0) const;
+    // La Dispersion lit la profondeur du document et la place (x, y) du calque. whole : l'image dont area est la partie donnée par
+    // source, pour y rendre les mêmes pixels ; vide : area
+    void apply(std::vector<float>& rgba, Rect area, SampleType sample, int x = 0, int y = 0, Rect whole = {}) const;
 };
 
 } // namespace img

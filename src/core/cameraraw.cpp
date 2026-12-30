@@ -150,6 +150,14 @@ template <class F> void forRows(size_t rows, size_t work, F fn)
     }
 }
 
+// Les mêmes, dans un rectangle : fn(rangée, première colonne, colonne de fin)
+template <class F> void forShown(Rect r, F fn)
+{
+    if (r.empty()) return;
+    const auto x = static_cast<size_t>(r.x), y = static_cast<size_t>(r.y), w = static_cast<size_t>(r.w), h = static_cast<size_t>(r.h);
+    forRows(h, w * h, [&](size_t row) { fn(y + row, x, x + w); });
+}
+
 // L'encodage des valeurs : la courbe du sRVB (gamma 0) ou une loi de puissance
 struct Encoding {
     float g = 0;
@@ -1222,7 +1230,8 @@ float logLuma(const float* q, Encoding enc)
     return std::log2(fmaxR(luma(lin), 0.0f) + kLogFloor);
 }
 
-void localToneStage(std::vector<float>& px, size_t w, size_t h, float shadows, float highlights, Encoding enc)
+// shown : là seulement se pose le changement, mesuré sur toute l'image
+void localToneStage(std::vector<float>& px, size_t w, size_t h, float shadows, float highlights, Encoding enc, Rect shown)
 {
     const std::vector<TonePass> passes = tonePasses(shadows, highlights);
     if (passes.empty() || w < 2 || h < 2) return;
@@ -1251,8 +1260,8 @@ void localToneStage(std::vector<float>& px, size_t w, size_t h, float shadows, f
     for (const TonePass& pass : passes) o = pass.run(o);
     for (size_t i = 0; i < o.v.size(); ++i) o.v[i] -= working.v[i];
     if (factor == 1) {
-        forRows(h, w * h, [&](size_t y) {
-            for (size_t x = 0; x < w; ++x) {
+        forShown(shown, [&](size_t y, size_t from, size_t to) {
+            for (size_t x = from; x < to; ++x) {
                 float* q = &px[(y * w + x) * 4];
                 const float gain = std::exp2(o.v[y * w + x]);
                 for (int c = 0; c < 3; ++c) q[c] = enc.encode(enc.decode(q[c]) * gain);
@@ -1276,8 +1285,8 @@ void localToneStage(std::vector<float>& px, size_t w, size_t h, float shadows, f
     }
     const std::vector<float> slope = mean(a), offset = mean(b);
     const float scaleX = static_cast<float>(sw) / static_cast<float>(w), scaleY = static_cast<float>(sh) / static_cast<float>(h);
-    forRows(h, w * h, [&](size_t y) {
-        for (size_t x = 0; x < w; ++x) {
+    forShown(shown, [&](size_t y, size_t from, size_t to) {
+        for (size_t x = from; x < to; ++x) {
             float* q = &px[(y * w + x) * 4];
             const float sx = (static_cast<float>(x) + 0.5f) * scaleX - 0.5f;
             const float sy = (static_cast<float>(y) + 0.5f) * scaleY - 0.5f;
@@ -1432,7 +1441,7 @@ std::pair<float, float> wbAmounts(float whites, float blacks, float bp, float wp
     return {clampR(w, kWhitesRange[0], kWhitesRange[1]), clampR(b, kBlacksRange[0], kBlacksRange[1])};
 }
 
-void whitesBlacksStage(std::vector<float>& px, size_t width, size_t height, float w, float b, Encoding enc)
+void whitesBlacksStage(std::vector<float>& px, size_t width, Rect shown, float w, float b, Encoding enc)
 {
     if (w == 0.0f && b == 0.0f) return;
     const auto grey = [&](float v) {
@@ -1440,8 +1449,8 @@ void whitesBlacksStage(std::vector<float>& px, size_t width, size_t height, floa
         return b != 0.0f ? blacksCurve(v, b) : v;
     };
     const bool perChannel = w > 0.0f || b < 0.0f;
-    forRows(height, width * height, [&](size_t y) {
-        for (size_t x = 0; x < width; ++x) {
+    forShown(shown, [&](size_t y, size_t from, size_t to) {
+        for (size_t x = from; x < to; ++x) {
             float* q = &px[(y * width + x) * 4];
             const C3 lin{enc.decode(q[0]), enc.decode(q[1]), enc.decode(q[2])};
             if (perChannel) {
@@ -1770,14 +1779,17 @@ void cameraRawDevelop(std::vector<float>& px, int width, int height, const Camer
         });
     // 2. Correction du voile
     if (const auto d = Dehaze::make(p, w, h)) dehazeStage(px, w, h, *d);
+    // Le Détail, à la fin, lit autour de chaque pixel ; les tons mesurés après Tons clairs et Ombres veulent toute l'image
+    const Rect all{0, 0, width, height}, shown = in.shown.empty() || Detail::make(p, in) ? all : in.shown.intersected(all);
+    const bool measured = p.whites != 0.0f || p.blacks != 0.0f || p.clarity != 0.0f || p.texture != 0.0f;
     // 3. Tons clairs et Ombres (filtre laplacien local), puis Clarté, Texture et Contraste
-    if (p.highlights != 0.0f || p.shadows != 0.0f) localToneStage(px, w, h, p.shadows, p.highlights, enc);
+    if (p.highlights != 0.0f || p.shadows != 0.0f) localToneStage(px, w, h, p.shadows, p.highlights, enc, measured ? all : shown);
     midtonesStage(px, w, h, p, in);
     // 3b. Blancs et Noirs : courbes globales adaptées aux points noir et blanc de l'image
     if (p.whites != 0.0f || p.blacks != 0.0f) {
         const auto [bp, wp] = luminancePoints(px, w, h, enc);
         const auto [xw, xb] = wbAmounts(clampR(p.whites, -100.0f, 100.0f), clampR(p.blacks, -100.0f, 100.0f), bp, wp);
-        whitesBlacksStage(px, w, h, xw, xb, enc);
+        whitesBlacksStage(px, w, shown, xw, xb, enc);
     }
     // 4 à 7 : étapes de couleur par pixel
     const bool hsl = !hslNeutral(p), grade = !gradeNeutral(p);
