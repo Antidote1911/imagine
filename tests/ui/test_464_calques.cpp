@@ -347,6 +347,63 @@ private slots:
     }
 
 
+    // Glyphes : deux boutons changent la taille du glyphe dans sa case, qui garde la sienne ; un groupe bas fait défiler le
+    // panneau ; un récent garde sa police (PhotoCraft #30332, #30342, #30288)
+    void glyphScale()
+    {
+        const auto clean = [] {
+            for (const char* key : {"glyphs/recent", "glyphs/scale", "glyphs/size"}) QSettings().remove(QLatin1String(key));
+        };
+        clean();
+        const auto after = qScopeGuard(clean);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(400, 200, true)->session();
+        w.command(QStringLiteral("window.panel.glyphs"))->trigger();
+        GlyphsPanel* panel = w.glyphsPanel();
+        QVERIFY(panel && panel->isVisible());
+        panel->family()->setCurrentFont(QFont(QStringLiteral("DejaVu Sans")));
+        auto* smaller = panel->findChild<QToolButton*>(QStringLiteral("glyphsSmaller"));
+        auto* larger = panel->findChild<QToolButton*>(QStringLiteral("glyphsLarger"));
+        QVERIFY(smaller && larger && smaller->isEnabled() && larger->isEnabled());
+        const auto size = [&] { return panel->grid()->model()->index(0, 0).data(Qt::FontRole).value<QFont>().pixelSize(); };
+        const QSize cell = panel->grid()->gridSize();
+        const int start = size();
+        larger->click();
+        QVERIFY(size() > start && panel->grid()->gridSize() == cell);
+        for (int i = 0; i < 10 && larger->isEnabled(); ++i) larger->click();
+        QVERIFY(!larger->isEnabled() && smaller->isEnabled());
+        QCOMPARE(QSettings().value(QStringLiteral("glyphs/scale")).toInt(), 150);
+        for (int i = 0; i < 12 && smaller->isEnabled(); ++i) smaller->click();
+        QVERIFY(!smaller->isEnabled() && size() < start && panel->grid()->gridSize() == cell);
+        larger->click();
+        QVERIFY(smaller->isEnabled());
+        // Un groupe bas
+        auto* area = panel->findChild<QScrollArea*>(QStringLiteral("glyphsScroll"));
+        QVERIFY(area);
+        area->setFixedHeight(120);
+        QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+        // Le récent inséré après un changement de police du panneau
+        img::TextContent t;
+        t.text = "ab";
+        t.family = "DejaVu Sans";
+        t.size = 30;
+        t.m = {1, 0, 0, 1, 20, 100};
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("t"));
+        s->setActiveLayer(layer);
+        QCOMPARE(panel->family()->currentFont().family(), QStringLiteral("DejaVu Sans"));
+        emit panel->grid()->doubleClicked(panel->grid()->model()->index(40, 0));
+        QTRY_COMPARE(panel->recent()->count(), 1);
+        const auto styled = [&] { return s->doc().layer(layer).text->styleAt(int(QString::fromStdString(s->doc().layer(layer).text->text).size()) - 1).family; };
+        QCOMPARE(styled(), std::string("DejaVu Sans"));
+        const QString other = QFontDatabase::hasFamily(QStringLiteral("Inter")) ? QStringLiteral("Inter") : QStringLiteral("DejaVu Serif");
+        if (!QFontDatabase::hasFamily(other)) QSKIP("Une seule police");
+        panel->family()->setCurrentFont(QFont(other));
+        QCOMPARE(panel->recent()->item(0)->font().family(), QStringLiteral("DejaVu Sans"));
+        s->setUnsaved(false);
+    }
 };
 static const UiTestsIn<UiTest464Calques> registered;
 

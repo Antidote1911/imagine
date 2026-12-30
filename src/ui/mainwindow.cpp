@@ -1810,7 +1810,7 @@ void MainWindow::createDocks()
     connect(glyphsPanel_, &GlyphsPanel::glyphChosen, this, [this](const QString& ch, const GlyphSource& chosen) {
         GlyphSource source = chosen;
         // À la place de plusieurs polices, un caractère prend la première
-        if (CanvasWidget* c = currentCanvas(); c && c->isEditingText() && !source.alternate && (tools_.textMixed.fields & (img::CharPatch::Family | img::CharPatch::FontStyle)))
+        if (CanvasWidget* c = currentCanvas(); c && c->isEditingText() && !source.alternate && !source.recent && (tools_.textMixed.fields & (img::CharPatch::Family | img::CharPatch::FontStyle)))
             source.family.clear();
         const auto change = [&source](const img::CharStyle& at) { return source.change(at); };
         // Dans le texte en cours de saisie (à la place de la sélection), sinon à la fin du calque de texte actif

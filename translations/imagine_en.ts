@@ -8830,6 +8830,14 @@ or drop a file in the window.</translation>
 <context>
     <name>GlyphsPanel</name>
     <message>
+        <source>Réduire les glyphes</source>
+        <translation>Scale down glyphs</translation>
+    </message>
+    <message>
+        <source>Agrandir les glyphes</source>
+        <translation>Scale up glyphs</translation>
+    </message>
+    <message>
         <source>Trier les glyphes par GID/CID</source>
         <translation>Sort Glyphs by GID/CID</translation>
     </message>
