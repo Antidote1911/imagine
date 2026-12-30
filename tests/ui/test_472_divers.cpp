@@ -30,11 +30,12 @@ private slots:
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         Session* s = w.newDocument(40, 30, true)->session();
-        auto* panel = w.findChild<ChannelsPanel*>();
+        QWidget* dock = w.panel(QStringLiteral("channels"));
+        auto* panel = dock ? dock->findChild<ChannelsPanel*>() : nullptr;
+        if (!panel) panel = qobject_cast<ChannelsPanel*>(dock);
         QVERIFY(panel);
         auto* add = panel->findChild<QToolButton*>(QStringLiteral("newChannel"));
         QVERIFY(add);
-        w.panel(QStringLiteral("channels"));
         QSignalSpy asked(panel, &ChannelsPanel::newSpotRequested);
         QString shown;
         QTimer::singleShot(0, &w, [&] {
