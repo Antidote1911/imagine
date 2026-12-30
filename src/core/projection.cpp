@@ -37,6 +37,18 @@ double keysWeight(double x, double a)
     return 0;
 }
 
+// keysWeight(t - (k - 1), -0.75) pour k de 0 à 3, t de 0 à 1 : sans branche, les quatre se calculent ensemble
+inline void cubicWeights(double t, float* w)
+{
+    constexpr double a = -0.75;
+    const auto near = [](double x) { return ((a + 2) * x - (a + 3)) * x * x + 1; };
+    const auto far = [](double x) { return a * (((x - 5) * x + 8) * x - 4); };
+    w[0] = static_cast<float>(far(t + 1));
+    w[1] = static_cast<float>(near(t));
+    w[2] = static_cast<float>(near(1 - t));
+    w[3] = static_cast<float>(far(2 - t));
+}
+
 struct Keys {
     double a = -0.75, stretch = 1;
 };
@@ -671,9 +683,10 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
     // Par rangées de tuiles d'arrivée : la mémoire reste bornée pour les très grandes images
     const auto floorTile = [](int v) { return floorDiv(v, kTile); };
     std::vector<T> band;
+    const int tileRows = keys ? 1 : static_cast<int>(std::clamp<int64_t>((int64_t(64) << 20) / (int64_t(dst.w) * kTile * channels * static_cast<int>(sizeof(T))), 1, 16));
     for (int y0 = dst.y; y0 < dst.bottom();) {
-        const int y1 = std::min(dst.bottom(), (floorTile(y0) + 1) * kTile);
-        band.assign(static_cast<size_t>(dst.w) * static_cast<size_t>(y1 - y0) * channels, T{});
+        const int y1 = std::min(dst.bottom(), (floorTile(y0) + tileRows) * kTile);
+        band.resize(static_cast<size_t>(dst.w) * static_cast<size_t>(y1 - y0) * channels); // chaque rangée est écrite plus bas
         if (keys) {
             // Lignes source utiles, filtrées en largeur d'abord
             std::map<int, size_t> rows;
@@ -712,19 +725,51 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
         } else {
             // Étendue d'un pixel d'arrivée dans la source, prise au milieu de chaque tuile
             std::vector<std::array<double, 2>> foot;
-            const int t0 = floorTile(dst.x);
-            for (int t = t0; t <= floorTile(dst.right() - 1); ++t) {
-                const double mx = (std::max(dst.x, t * kTile) + std::min(dst.right(), (t + 1) * kTile)) / 2.0, my = (y0 + y1) / 2.0;
-                const auto o = inv.apply(mx, my), dx = inv.apply(mx + 1, my), dy = inv.apply(mx, my + 1);
-                foot.push_back({extent(std::abs(dx.first - o.first) + std::abs(dy.first - o.first)), extent(std::abs(dx.second - o.second) + std::abs(dy.second - o.second))});
-            }
+            const int t0 = floorTile(dst.x), r0 = floorTile(y0), columns = floorTile(dst.right() - 1) - t0 + 1;
+            for (int row = r0; row <= floorTile(y1 - 1); ++row)
+                for (int t = t0; t < t0 + columns; ++t) {
+                    const double mx = (std::max(dst.x, t * kTile) + std::min(dst.right(), (t + 1) * kTile)) / 2.0;
+                    const double my = (std::max(dst.y, row * kTile) + std::min(dst.bottom(), (row + 1) * kTile)) / 2.0;
+                    const auto o = inv.apply(mx, my), dx = inv.apply(mx + 1, my), dy = inv.apply(mx, my + 1);
+                    foot.push_back({extent(std::abs(dx.first - o.first) + std::abs(dy.first - o.first)), extent(std::abs(dx.second - o.second) + std::abs(dy.second - o.second))});
+                }
             const auto px = [&](int x, int y) { return s.at(std::clamp(x, edge.x, edge.right() - 1), std::clamp(y, edge.y, edge.bottom() - 1)); };
+            // Une boîte où l'interpolation bicubique d'une transformation sans perspective ne touche aucun bord
+            const Rect whole = edge.intersected(s.r);
+            const bool flat = !variant && method != Resample::Nearest && method != Resample::Bilinear && front == 0 && inv.m[6] == 0 && inv.m[7] == 0 && inv.m[8] == 1;
+            double reachU = 0, reachV = 0;
+            for (const auto& [footU, footV] : foot) reachU = std::max(reachU, footU), reachV = std::max(reachV, footV);
+            const std::array<double, 4> safe{std::max(span[0] + reachU, whole.x + 2.5), std::max(span[1] + reachV, whole.y + 2.5), std::min(span[2] - reachU, whole.right() - 2.5),
+                                             std::min(span[3] - reachV, whole.bottom() - 2.5)};
             parallelFor(static_cast<size_t>(y1 - y0), [&](size_t j) {
                 T* o = band.data() + j * static_cast<size_t>(dst.w) * channels;
+                std::fill_n(o, static_cast<size_t>(dst.w) * channels, T{});
                 const double cy = y0 + static_cast<int>(j) + 0.5;
+                const std::array<double, 2>* const feet = &foot[static_cast<size_t>(floorTile(y0 + static_cast<int>(j)) - r0) * static_cast<size_t>(columns)];
                 for (int i = 0; i < dst.w; ++i, o += channels) {
                     const double cx = dst.x + i + 0.5;
                     if (keep && !keep->contains(dst.x + i, y0 + static_cast<int>(j))) continue;
+                    if (flat) {
+                        // Loin du bord, la couverture vaut 1 et aucun des seize pixels ne sort de la source : les mêmes calculs que
+                        // plus bas, sans leurs divisions ni leurs bornes
+                        const double uc = inv.m[0] * cx + inv.m[1] * cy + inv.m[2], vc = inv.m[3] * cx + inv.m[4] * cy + inv.m[5];
+                        if (uc >= safe[0] && vc >= safe[1] && uc <= safe[2] && vc <= safe[3]) {
+                            const double u = uc - 0.5, v = vc - 0.5;
+                            const int ix = static_cast<int>(u), iy = static_cast<int>(v); // positifs ou ramenés plus bas
+                            const int fx = ix - (u < ix), fy = iy - (v < iy);
+                            float acc[channels] = {}, wu[4], wv[4];
+                            cubicWeights(u - fx, wu);
+                            cubicWeights(v - fy, wv);
+                            const T* line = s.row(fy - 1) + static_cast<size_t>(fx - 1 - s.r.x) * channels;
+                            for (int b = 0; b < 4; ++b, line += static_cast<size_t>(s.r.w) * channels)
+                                for (int a = 0; a < 4; ++a) {
+                                    const float m = wu[a] * wv[b];
+                                    for (int c = 0; c < channels; ++c) acc[c] += m * line[a * channels + c];
+                                }
+                            kind.store(acc, 1.f, o);
+                            continue;
+                        }
+                    }
                     if (front != 0 && front * w(inv, cx, cy) <= 0) continue;
                     const auto [uc, vc] = inv.apply(cx, cy);
                     const double u = uc - 0.5, v = vc - 0.5;
@@ -733,7 +778,7 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
                         std::copy_n(s.at(static_cast<int>(std::floor(u + 0.5)), static_cast<int>(std::floor(v + 0.5))), channels, o);
                         continue;
                     }
-                    const auto& [footU, footV] = foot[static_cast<size_t>(floorTile(dst.x + i) - t0)];
+                    const auto& [footU, footV] = feet[floorTile(dst.x + i) - t0];
                     const double cu = hard ? 1.0 : std::clamp(std::min(uc - span[0], span[2] - uc) / footU + 0.5, 0.0, 1.0);
                     const double cv = hard ? 1.0 : std::clamp(std::min(vc - span[1], span[3] - vc) / footV + 0.5, 0.0, 1.0);
                     if (cu * cv <= 0) continue;
