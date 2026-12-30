@@ -13715,7 +13715,47 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
         return endPreview(true, label, true);
     }
     if (allInks()) return eachInk([&] { return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label); });
-    return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label);
+    return changeTarget(filter, label);
+}
+
+// L'état présent est celui de l'historique, sans préparatif (calque ajouté, arrière-plan détaché) qu'un abandon laisserait
+bool Session::changesTargetLate() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    const img::Layer* kept = layer ? history_.currentLayer(layer->uid) : nullptr;
+    return later_ && bigEnoughForLate() && !allInks() && !capturing_ && !smartFilterPending() && !editingFilterMask() && kept &&
+           kept->background == layer->background;
+}
+
+// Le même calcul sur la cible d'une copie du document, que la fenêtre n'attend pas ; il ne lit pas la session
+bool Session::changeTarget(const Filter& filter, const QString& label)
+{
+    if (previewing() || !changesTargetLate()) return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label);
+    struct Made {
+        img::Plane plane;
+        img::Rect changed;
+    };
+    const auto made = std::make_shared<Made>();
+    const auto kept = std::make_shared<bool>(false);
+    changeWhole(label, [made, filter, channel = alphaTarget(), mask = editingMask(), color = img::coverageColor(doc_.color.format.sample)](img::Document& doc) {
+        img::Plane* target = nullptr;
+        if (channel >= 0) {
+            if (channel < static_cast<int>(doc.channels.size())) target = &doc.channels[static_cast<size_t>(channel)].plane;
+            if (target && target->pixels.color() != color) target->pixels.setColor(color);
+        } else if (img::Layer* layer = doc.activeLayer()) {
+            target = mask ? static_cast<img::Plane*>(doc.chosenMask()) : layer->hasPixels() ? layer : nullptr;
+        }
+        if (!target) return false;
+        made->changed = filter(*target, doc.bounds(), doc.selection());
+        made->plane = *target;
+        return !made->changed.empty();
+    }, [this, made, kept, label](const img::Document&) {
+        img::Plane* target = paintTarget();
+        if (!target) return;
+        *target = std::move(made->plane);
+        *kept = painted(made->changed, label);
+    });
+    return *kept || isWholeLate();
 }
 
 bool Session::adjust(const img::Adjustment& adj, const QString& label)
@@ -13725,7 +13765,7 @@ bool Session::adjust(const img::Adjustment& adj, const QString& label)
     // Sur un objet dynamique (ou rejoué), le réglage devient un filtre dynamique (PhotoCraft adjust_as_smart_filter)
     if (capturing_ || smartFilterPending())
         return applyFilterNow([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); }, label);
-    return painted(img::applyAdjustment(*paintTarget(), doc_.bounds(), adj, doc_.selection()), label);
+    return changeTarget([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); }, label);
 }
 
 bool Session::equalize(bool wholeLayer)
@@ -13733,7 +13773,7 @@ bool Session::equalize(bool wholeLayer)
     if (!canAdjust() || filterMaskKept()) return false;
     if (capturing_ || smartFilterPending())
         return applyFilterNow([wholeLayer](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::equalize(p, doc, sel, wholeLayer); }, tr("Egaliser"));
-    return painted(img::equalize(*paintTarget(), doc_.bounds(), doc_.selection(), wholeLayer), tr("Egaliser"));
+    return changeTarget([wholeLayer](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::equalize(p, doc, sel, wholeLayer); }, tr("Egaliser"));
 }
 
 void Session::previewAdjustment(const img::Adjustment& adj)

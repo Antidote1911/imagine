@@ -850,8 +850,17 @@ img::Rect CanvasWidget::composedFor(const img::Rect& r, double zoom, const img::
 bool CanvasWidget::composesApart() const
 {
     const img::Document& doc = session_->doc();
-    return drag_ == Drag::None && !patternPreview_ && !text_ && isVisible() && doc.filterMargin() >= 0 && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
+    const bool still = drag_ == Drag::None || drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_);
+    return still && !patternPreview_ && !text_ && isVisible() && (doc.filterMargin() >= 0 || wideLate_) && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
            composesPlainly() && !session_->layerDropPreview() && !frameDrag_.shown && !familyPreview_.shown && !isTransforming() && pyramid_.allocatedTiles() > 0;
+}
+
+// Un changement qui oblige à recomposer sur place plus de wideArea pixels
+bool CanvasWidget::changesWide(const img::Rect& r) const
+{
+    if (static_cast<int64_t>(r.w) * r.h <= wideArea || pyramid_.look().source) return false;
+    const img::Rect again = composedFor(seen(), zoom_ * devicePixelRatioF(), session_->doc().bounds()).intersected(r);
+    return static_cast<int64_t>(again.w) * again.h > wideArea;
 }
 
 void CanvasWidget::composeApart()
@@ -893,12 +902,15 @@ void CanvasWidget::apartDone(const Apart* job)
     }
     pyramid_.setReady(done->pixels, done->covered);
     pyramid_.invalidate(toRect(done->changed));
+    if (late_.isEmpty()) wideLate_ = false;
+    apartReady_ = session_->doc().filterMargin() < 0;
     update(); // le document a changé depuis : cette image se montre, et la suivante se compose
     emit pictureChanged();
 }
 
 void CanvasWidget::finishPicture()
 {
+    wideLate_ = false;
     if (!pictureLate()) return;
     QRect changed = std::exchange(late_, {});
     if (apart_) {
@@ -998,6 +1010,7 @@ void CanvasWidget::showLateStroke()
 void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std::vector<img::Rect> covered, bool fresh)
 {
     finishPicture();
+    apartReady_ = false;
     pyramid_.setReady(std::move(pixels), std::move(covered));
     if (!fresh) return;
     pyramid_.invalidate(pyramid_.extent(0));
@@ -1007,6 +1020,7 @@ void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std:
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    if (changesWide(toRect(changed))) wideLate_ = true;
     const bool apart = composesApart();
     if (!apart) {
         finishPicture();
@@ -1217,6 +1231,9 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
         if (!visible.isEmpty()) appendTiles(f, pyramid_, drawn, level, scale, origin, visible, preview.get());
     }
+    // Les tuiles montrées ont pris ce qu'elles devaient à l'image composée à part. Sans calque de filtre, c'est celle du
+    // document : la lâcher maintenant évite de tout périmer au changement suivant
+    if (std::exchange(apartReady_, false)) pyramid_.dropReady();
     return f;
 }
 

@@ -1263,7 +1263,15 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     // L'aperçu complet des derniers réglages est le résultat ; sinon (petite image, action enregistrée ou rejouée) il se calcule ici
     const bool made = live_ && live_->complete() && !previewBuild_ && !pending_ && session_->previewing();
     if (live_) live_->stop();
-    if (ok && build_ && !made) session_->previewFilter(build_());
+    if (ok && build_ && !made) {
+        // Un aperçu à part, comme celui du Flou de l'objectif : le calcul complet se fait hors du fil de la fenêtre
+        if (!layerCopy && session_->changesTargetLate()) {
+            session_->endPreview(false, label);
+            session_->applyFilterNow(build_(), label);
+            return ok;
+        }
+        session_->previewFilter(build_());
+    }
     session_->endPreview(ok, label, layerCopy);
     return ok;
 }
