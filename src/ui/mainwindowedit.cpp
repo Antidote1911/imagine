@@ -758,13 +758,13 @@ void MainWindow::paste(bool inPlace, int into)
     }
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = ownClip(data);
-    const bool layers = own && exactClip().layers && s->canPasteLayers();
+    const bool layers = own && exactClip().layers && s->canPasteLayers(into == 0);
     if (into != 0 && layers && clipboardIsLayer()) {
         statusBar()->showMessage(tr("Le presse-papiers contient un calque entier : copiez avec une sélection."), 5000);
         return;
     }
     if (into != 0 && !s->canPasteInto()) return;
-    if ((s->colorsTargeted() || (s->editingMask() && !s->editingDynamicMask() && !s->pastesAboveAdjustment())) && !canPaint(s)) return; // le collage écrit dans le calque actif
+    if (!layers && (s->colorsTargeted() || (s->editingMask() && !s->editingDynamicMask() && !s->pastesAboveAdjustment())) && !canPaint(s)) return; // le collage écrit dans le calque actif
     Session::PastePlacement placement;
     placement.view = QRectF(c->toDoc({}), c->toDoc(QPointF(c->width(), c->height())));
     if (own || (inPlace && origin.size() >= 2)) placement.origin = QPoint(origin[0].toInt(), origin[1].toInt());
@@ -774,7 +774,7 @@ void MainWindow::paste(bool inPlace, int into)
     // Des profils différents : convertir ou garder les valeurs. Une couche ou un masque n'ont pas de profil, et une action ne
     // s'arrête pas
     auto colors = colorui::PasteColors::Usual;
-    if (own && exactClip().color && !s->colorsTargeted() && (!s->grayTarget() || s->pastesAboveAdjustment()) && !(actionsPanel_ && actionsPanel_->playing())) {
+    if (own && exactClip().color && !s->colorsTargeted() && (!s->grayTarget() || s->pastesAboveAdjustment() || layers) && !(actionsPanel_ && actionsPanel_->playing())) {
         const auto answer = colorui::askPasteProfile(this, *exactClip().color, s->doc().color);
         if (!answer) return;
         colors = *answer;

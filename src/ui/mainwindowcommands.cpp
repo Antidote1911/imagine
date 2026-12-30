@@ -1365,7 +1365,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              QSize size(d.width(), d.height()); // celle du plan le plus haut de la pile, sinon celle du document
              for (const img::Layer& l : d.layers())
                  if (l.artboard) size = QSize(l.artboard->rect.w, l.artboard->rect.h);
-             auto c = askArtboard(this, tr("Nouveau plan de travail"), name, size);
+             auto c = askArtboard(this, tr("Nouveau plan de travail"), name, size, d.resolution);
              if (!c) return;
              c->board.color = s->keptColor(c->board.color);
              const std::string n = c->name.toStdString();
@@ -1388,7 +1388,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              for (int k : d.selectedBlocks()) b = b.united(img::shownBounds(d, k));
              if (b.empty()) b = d.bounds();
              const QString name = QString::fromStdString(img::nextArtboardName(d, tr("Plan de travail").toStdString()));
-             auto c = askArtboard(this, tr("Plan de travail d'après des calques"), name, QSize(b.w, b.h));
+             auto c = askArtboard(this, tr("Plan de travail d'après des calques"), name, QSize(b.w, b.h), d.resolution);
              if (!c) return;
              c->board.color = s->keptColor(c->board.color);
              const std::string n = c->name.toStdString();

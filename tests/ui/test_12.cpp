@@ -9988,7 +9988,8 @@ private slots:
         s->setUnsaved(false);
     }
 
-    // Copier sans sélection avec un masque, ou une couche, ciblé : lui en entier, qui se colle dans un autre masque (PhotoCraft #2928)
+    // Tout sélectionner et copier avec un masque ciblé : lui en entier, qui se colle dans un autre masque ; une couche, sans sélection
+    // aussi (PhotoCraft #2928). Sans sélection, un masque ciblé laisse copier le calque (#22344)
     void copyWholeMask()
     {
         MainWindow w;
@@ -10003,9 +10004,11 @@ private slots:
         s->commit(QStringLiteral("Masque"));
         QVERIFY(w.command(QStringLiteral("edit.copy"))->isEnabled());
         QVERIFY(!w.command(QStringLiteral("edit.cut"))->isEnabled() && !w.command(QStringLiteral("edit.copyMerged"))->isEnabled());
+        run("select.all");
         const int states = s->history().index();
         run("edit.copy");
         QCOMPARE(s->history().index(), states);
+        run("select.deselect");
         const QImage copied = QApplication::clipboard()->image();
         QCOMPARE(copied.size(), QSize(60, 40)); // le blanc de départ compris
         QCOMPARE(copied.pixelColor(0, 0), QColor(Qt::white));

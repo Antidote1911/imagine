@@ -83,7 +83,7 @@ struct ArtboardChoice {
     int width = 0, height = 0;
     img::Artboard board; // le fond
 };
-std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title, const QString& name, QSize size);
+std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title, const QString& name, QSize size, double ppi);
 // Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre : « Ajouter un cadre au calque », nom, largeur et
 // hauteur (4 à 32 000 px, comme PhotoCraft)
 struct FrameChoice {

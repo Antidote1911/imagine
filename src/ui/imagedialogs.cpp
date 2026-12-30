@@ -984,7 +984,34 @@ std::optional<GroupChoice> askNewGroup(QWidget* parent, const QString& name, boo
     return askNameModeOpacity(parent, fromLayers ? QCoreApplication::translate("ImageDialogs", "Nouveau groupe d'après des calques") : QCoreApplication::translate("ImageDialogs", "Nouveau groupe"), name, true, 0, format);
 }
 
-std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title, const QString& name, QSize size)
+namespace {
+// Une taille en pixels entiers, tapée aussi dans une autre unité (3 cm : 85 px à 72 ppp) ; un texte qui n'en est pas une vaut le
+// minimum, sans alerte (PhotoCraft #18316), ou laisse la valeur du champ quand own est nul (PhotoCraft #25783)
+class FrameSideField final : public QDoubleSpinBox {
+public:
+    FrameSideField(double ppi, double own) : ppi_(ppi), own_(own) {}
+
+protected:
+    QValidator::State validate(QString&, int&) const override { return QValidator::Acceptable; }
+    double valueFromText(const QString& text) const override
+    {
+        // « px » reste au bout du champ quand on tape une autre unité
+        const QString typed = (text.endsWith(suffix()) ? text.chopped(suffix().size()) : text).trimmed();
+        if (own_ > 0 && typed.endsWith(QLatin1Char('%'))) { // de la taille du calque (PhotoCraft #20578)
+            const double share = CropSettings::parseLength(typed.chopped(1), 0).value;
+            return std::isfinite(share) ? std::round(share / 100 * own_) : none();
+        }
+        const CropLength l = CropSettings::parseLength(typed, 0);
+        return std::isfinite(l.value) ? std::round(l.value * Preferences::unitPixels(l.unit, 0, ppi_)) : none();
+    }
+
+private:
+    double none() const { return own_ > 0 ? minimum() : value(); }
+    double ppi_, own_;
+};
+} // namespace
+
+std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title, const QString& name, QSize size, double ppi)
 {
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("artboardDialog"));
@@ -998,10 +1025,11 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
     preset->addItem(QCoreApplication::translate("ImageDialogs", "Personnalisé"), -1);
     for (size_t k = 0; k < img::artboardPresets().size(); ++k) preset->addItem(QString::fromUtf8(img::artboardPresets()[k].name), static_cast<int>(k));
     form->addRow(QCoreApplication::translate("ImageDialogs", "Définir le plan de travail sur le paramètre prédéfini :"), preset);
-    const auto side = [](const QString& objectName, int v) {
-        auto* sp = new QSpinBox;
+    const auto side = [ppi](const QString& objectName, int v) {
+        auto* sp = new FrameSideField(ppi, 0);
         sp->setObjectName(objectName);
-        sp->setRange(1, img::kMaxDocumentSide);
+        sp->setRange(4, 32000);
+        sp->setDecimals(0);
         sp->setSuffix(QStringLiteral(" px"));
         sp->setValue(v);
         return sp;
@@ -1027,8 +1055,8 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
         height->setValue(img::artboardPresets()[static_cast<size_t>(k)].height);
     });
     // Une autre taille que celle du préréglage : Personnalisé
-    for (QSpinBox* side : {width, height})
-        QObject::connect(side, &QSpinBox::valueChanged, &dlg, [preset, width, height] {
+    for (QDoubleSpinBox* side : {width, height})
+        QObject::connect(side, &QDoubleSpinBox::valueChanged, &dlg, [preset, width, height] {
             const int k = preset->currentData().toInt();
             if (k < 0) return;
             const auto& p = img::artboardPresets()[static_cast<size_t>(k)];
@@ -1042,39 +1070,13 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     ArtboardChoice c;
     c.name = nameEdit->text().trimmed().isEmpty() ? name : nameEdit->text().trimmed();
-    c.width = width->value();
-    c.height = height->value();
+    c.width = qRound(width->value());
+    c.height = qRound(height->value());
     c.board.background = static_cast<img::Artboard::Background>(background->currentIndex());
     if (const int k = preset->currentData().toInt(); k >= 0) c.board.preset = img::artboardPresets()[static_cast<size_t>(k)].name;
     c.board.color = toToolColor(other);
     return c;
 }
-
-namespace {
-// Une taille en pixels entiers, tapée aussi dans une autre unité (3 cm : 85 px à 72 ppp) ; un texte qui n'en est pas une vaut le
-// minimum, sans alerte (PhotoCraft #18316)
-class FrameSideField final : public QDoubleSpinBox {
-public:
-    FrameSideField(double ppi, double own) : ppi_(ppi), own_(own) {}
-
-protected:
-    QValidator::State validate(QString&, int&) const override { return QValidator::Acceptable; }
-    double valueFromText(const QString& text) const override
-    {
-        // « px » reste au bout du champ quand on tape une autre unité
-        const QString typed = (text.endsWith(suffix()) ? text.chopped(suffix().size()) : text).trimmed();
-        if (typed.endsWith(QLatin1Char('%'))) { // de la taille du calque (PhotoCraft #20578)
-            const double share = CropSettings::parseLength(typed.chopped(1), 0).value;
-            return std::isfinite(share) ? std::round(share / 100 * own_) : minimum();
-        }
-        const CropLength l = CropSettings::parseLength(typed, 0);
-        return std::isfinite(l.value) ? std::round(l.value * Preferences::unitPixels(l.unit, 0, ppi_)) : minimum();
-    }
-
-private:
-    double ppi_, own_;
-};
-} // namespace
 
 std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF size, double ppi, bool ownSize)
 {

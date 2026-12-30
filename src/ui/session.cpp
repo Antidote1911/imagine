@@ -5843,7 +5843,7 @@ static std::optional<QPoint> canvasCentre(const Session::PastePlacement& p, cons
 static QPoint resizedPlace(const Session::PastePlacement& p, const img::Rect& ink, const img::Document& doc);
 static bool plainPixels(const img::Layer& l) { return l.hasPixels() && !l.text && !l.smart && !l.shape && !l.video; }
 
-bool Session::canCopyLayers() const { return !doc_.hasSelection() && doc_.activeLayer() && canPasteLayers(); }
+bool Session::canCopyLayers() const { return !doc_.hasSelection() && doc_.activeLayer() && canPasteLayers(true); }
 bool Session::canCopyWholeTarget() const
 {
     if (doc_.hasSelection() || allInks()) return false;
@@ -5851,7 +5851,7 @@ bool Session::canCopyWholeTarget() const
     return grayTarget() || (colorsTargeted() && l && l->hasPixels());
 }
 img::Mask Session::copyArea() const { return doc_.hasSelection() ? doc_.selection() : img::Mask::all(doc_.width(), doc_.height()); }
-bool Session::canPasteLayers() const { return (!grayTarget() || pastesAboveAdjustment()) && !colorsTargeted() && layerModeRefusal().isEmpty(); }
+bool Session::canPasteLayers(bool whole) const { return (!grayTarget() || pastesAboveAdjustment() || (whole && layersPassMask())) && !colorsTargeted() && layerModeRefusal().isEmpty(); }
 
 bool Session::copiedAsLayer(const img::Document& copied)
 {
@@ -5934,7 +5934,7 @@ std::shared_ptr<const img::Document> Session::copyLayers(QImage* image, QPoint* 
 
 bool Session::pasteLayers(const img::Document& copied, const PastePlacement& placement, QSize size, QString* error)
 {
-    if (!canPasteLayers() || !copied.hasActive()) return false;
+    if (!canPasteLayers(true) || !copied.hasActive()) return false;
     const std::vector<int> blocks = copied.selectedBlocks();
     const bool one = blocks.size() == 1, plain = one && copied.layerCount() == 1 && plainPixels(copied.layer(0));
     LayerLanding landing{.kind = LayerLanding::Kind::Offset, .step = copiedAsLayer(copied) ? tr("Dupliquer le calque") : tr("Coller")};

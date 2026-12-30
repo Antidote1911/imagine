@@ -18229,6 +18229,10 @@ Do you want to continue?</translation>
         <translation>Could not read “%1” as footage.</translation>
     </message>
     <message>
+        <source>« %1 » est une image fixe qui ne fait pas partie d&apos;une suite numérotée.</source>
+        <translation>“%1” is a still image that is not part of a numbered series.</translation>
+    </message>
+    <message>
         <source>Groupe</source>
         <translation>Group</translation>
     </message>

@@ -749,7 +749,7 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
     }
     singleLayer(doc, ColorMode::Indexed, px, transparent >= 0 ? index : background, transparent < 0);
     if (rgb) doc.color.setProfile(rgb);
-    if (transparent >= 0 && o.palette == PaletteKind::Exact) doc.layer(0).locks = kIndexLocks;
+    if (transparent >= 0) doc.layer(0).locks = kIndexLocks;
     doc.color.table = std::make_shared<const ColorTable>(ColorTable{std::move(pal), transparent});
     if (transparent >= 0) std::ranges::replace(entries, static_cast<uint8_t>(transparent), noEntry(transparent)); // ces pixels étaient vides avant la table
     doc.color.indices = std::make_shared<const Mask>(Mask::fromBytes(doc.width(), doc.height(), entries.data(), doc.width()));

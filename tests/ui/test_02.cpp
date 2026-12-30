@@ -78,12 +78,16 @@ private slots:
         QVERIFY(!other->doc().hasSelection() && other->doc().activeLayer()->opacity == 128);
         other->undo();
         QVERIFY(other->doc().hasSelection());
-        // Dans un masque ciblé, ce sont ses pixels
+        // Dans un masque ciblé et montré, ce sont ses pixels ; sans l'affichage du masque, le calque entier (PhotoCraft #22344)
         other->deselect();
         other->doc().addLayer("Masqué");
         other->commit(QStringLiteral("Masqué"));
         run("layer.layerMask.revealAll");
         QVERIFY(other->editingMask());
+        run("edit.paste");
+        QCOMPARE(other->doc().layerCount(), 3);
+        other->undo();
+        other->setMaskView(1);
         run("edit.paste");
         QCOMPARE(other->doc().layerCount(), 2);
         // Un texte copié entier reste un texte

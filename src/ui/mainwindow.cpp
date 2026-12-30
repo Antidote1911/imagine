@@ -100,6 +100,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QMimeData>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMenu>
@@ -185,6 +186,17 @@ protected:
     {
         auto* floating = qobject_cast<ads::CFloatingDockContainer*>(obj);
         if (floating && e->type() == QEvent::Move && floating->isVisible() && (QGuiApplication::mouseButtons() & Qt::LeftButton)) main_->trackPanelDrag(floating);
+        // Des fichiers déposés sur un panneau flottant s'ouvrent, comme sur un panneau de la fenêtre principale
+        if (floating && (e->type() == QEvent::DragEnter || e->type() == QEvent::DragMove || e->type() == QEvent::Drop)) {
+            auto* drop = static_cast<QDropEvent*>(e);
+            if (!drop->mimeData()->hasUrls()) return false;
+            drop->acceptProposedAction();
+            QStringList files;
+            for (const QUrl& url : drop->mimeData()->urls())
+                if (url.isLocalFile()) files << url.toLocalFile();
+            if (e->type() == QEvent::Drop) main_->openFiles(MainWindow::inNameOrder(files));
+            return true;
+        }
         if (e->type() == QEvent::KeyPress && run_) { // la touche dont la commande vient d'être trouvée : pour elle seule
             qApp->removeEventFilter(this);
             const auto run = std::exchange(run_, nullptr);
@@ -290,7 +302,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(dm_, &DM::dockAreaCreated, this, &MainWindow::installPanelMenu);
     auto* floatingParent = new FloatingParent(this);
     connect(dm_, &DM::floatingWidgetCreated, floatingParent,
-            [floatingParent](ads::CFloatingDockContainer* f) {
+            [this, floatingParent](ads::CFloatingDockContainer* f) {
+                f->setAcceptDrops(true);
+                f->setStyleSheet(dm_->styleSheet()); // sans parent, elle n'en hérite pas : l'onglet actif ne se distinguait pas
                 // Qt ne dit au gestionnaire de fenêtres X11 à quelle fenêtre elle appartient que pour ce genre de fenêtre : sinon, un
                 // panneau rétabli avec l'espace de travail restait derrière la principale
                 if (QGuiApplication::platformName() == QLatin1String("xcb")) {
@@ -1114,6 +1128,12 @@ void MainWindow::createBars()
     key("Shift+F", [cycle] { cycle(-1); });
 }
 
+// La fenêtre flottante d'un panneau prend sa taille : jamais montré, il aurait les 640 × 480 de Qt
+static void ownSize(ads::CDockWidget* d, const QWidget* content)
+{
+    if (content) d->resize(content->sizeHint().expandedTo(content->minimumSize()).expandedTo(QSize(260, 240)).boundedTo(QSize(480, 600)) + QSize(0, 60));
+}
+
 void MainWindow::createDocks()
 {
     // Zone centrale de l'espace de travail, également accessible sans document par Échap depuis l'accueil.
@@ -1206,6 +1226,7 @@ void MainWindow::createDocks()
         // La colonne des calques, des couches et des tracés va plus bas que les autres (PhotoCraft #28299)
         const bool narrow = d->objectName() == QLatin1String("layers") || d->objectName() == QLatin1String("channels") || d->objectName() == QLatin1String("paths");
         content->setMinimumSize(std::max(content->minimumWidth(), narrow ? LayersPanel::kLeastWidth : 250), std::max(content->minimumHeight(), 100));
+        ownSize(d, content);
         docks_.insert(QLatin1String(id), d);
         return d;
     };
@@ -1734,6 +1755,10 @@ void MainWindow::createDocks()
         clip->setChecked(layersPanel_->clipThumbnails());
         connect(clip, &QAction::triggered, this, [this](bool on) { layersPanel_->setThumbnails(layersPanel_->thumbnailSize(), on); });
     });
+    const auto floatSized = [this](ads::CDockWidget* d, const QWidget* content) {
+        ownSize(d, content);
+        return dm_->addDockWidgetFloating(d);
+    };
     // Les panneaux de la colonne d'icônes ont aussi leur panneau ADS, fermé tant qu'ils restent dans la colonne.
     // Tiré hors de la colonne (icône ou onglet du volet), le panneau devient un panneau ordinaire qu'on ancre où
     // l'on veut, comme dans Photoshop ; fermé, il quitte l'espace de travail, et Fenêtre le ramène dans la colonne.
@@ -1746,7 +1771,7 @@ void MainWindow::createDocks()
             content->setMinimumSize(std::max(content->minimumWidth(), 250), std::max(content->minimumHeight(), 100));
         setIconDockContent(d, nullptr);
         docks_.insert(id, d);
-        dm_->addDockWidgetFloating(d);
+        floatSized(d, panelIcons_->content(id));
         d->toggleView(false);
     }
     // Annotations : panneau flottant, fermé par défaut, comme dans Photoshop
@@ -1766,7 +1791,7 @@ void MainWindow::createDocks()
     connect(stylesPanel_, &StylePicker::newRequested, this, &MainWindow::newStylePreset);
     connect(stylesPanel_, &StylePicker::message, this, [this](const QString& t) { statusBar()->showMessage(t, 8000); });
     ads::CDockWidget* stylesDock = dock("styles", tr("Styles"), stylesPanel_);
-    dm_->addDockWidgetFloating(stylesDock);
+    floatSized(stylesDock, stylesDock->widget());
     stylesDock->toggleView(false);
     // Caractère : panneau flottant, fermé par défaut, comme dans « Les indispensables » de Photoshop
     characterPanel_ = new CharacterPanel(&tools_);
@@ -1798,7 +1823,7 @@ void MainWindow::createDocks()
     // Caractère et Paragraphe : un groupe flottant, fermé par défaut, comme dans Photoshop
     ads::CDockWidget* characterDock = dock("character", tr("Caractère"), characterPanel_);
     ads::CDockWidget* paragraphDock = dock("paragraph", tr("Paragraphe"), paragraphPanel_);
-    ads::CFloatingDockContainer* textFloat = dm_->addDockWidgetFloating(characterDock);
+    ads::CFloatingDockContainer* textFloat = floatSized(characterDock, characterDock->widget());
     dm_->addDockWidgetTabToArea(paragraphDock, characterDock->dockAreaWidget());
     characterDock->setAsCurrentTab();
     (void)textFloat;
@@ -1858,13 +1883,13 @@ void MainWindow::createDocks()
         if (dialog.exec() == QDialog::Accepted && !dialog.selectedFiles().isEmpty()) exportMeasurements(dialog.selectedFiles().front(), ids);
     });
     ads::CDockWidget* logDock = dock("measurementLog", tr("Journal des mesures"), measureLogPanel_);
-    dm_->addDockWidgetFloating(logDock);
+    floatSized(logDock, logDock->widget());
     logDock->toggleView(false);
     connect(logDock, &ads::CDockWidget::viewToggled, measureLogPanel_, [this](bool open) { // pas l'onglet caché derrière un autre
         if (!open) measureLogPanel_->resetWidths();
     });
     ads::CDockWidget* glyphsDock = dock("glyphs", tr("Glyphes"), glyphsPanel_);
-    dm_->addDockWidgetFloating(glyphsDock);
+    floatSized(glyphsDock, glyphsDock->widget());
     glyphsDock->toggleView(false);
     // Styles de caractères et de paragraphes : fermés dans « Les indispensables »
     characterStylesPanel_ = new TextStylesPanel(&tools_, false);
@@ -1906,7 +1931,7 @@ void MainWindow::createDocks()
                            return std::min(a, b) == 0 && std::max(a, b) == c->editedText().size();
                        }});
     ads::CDockWidget* charStylesDock = dock("characterStyles", tr("Styles de caractères"), characterStylesPanel_);
-    dm_->addDockWidgetFloating(charStylesDock);
+    floatSized(charStylesDock, charStylesDock->widget());
     ads::CDockWidget* paraStylesDock = dock("paragraphStyles", tr("Styles de paragraphes"), paragraphStylesPanel_);
     dm_->addDockWidgetTabToArea(paraStylesDock, charStylesDock->dockAreaWidget()); // un seul groupe (PhotoCraft #27594)
     charStylesDock->setAsCurrentTab();
@@ -1914,7 +1939,7 @@ void MainWindow::createDocks()
     paraStylesDock->toggleView(false);
     ads::CDockWidget* notes = dock("notes", tr("Annotations"), notesPanel_);
     connect(notes, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setNotesPanelVisible);
-    dm_->addDockWidgetFloating(notes);
+    floatSized(notes, notes->widget());
     notes->toggleView(false);
     // Montage : sous les documents, fermé par défaut (PhotoCraft)
     timelinePanel_ = new TimelinePanel;
@@ -1983,7 +2008,7 @@ void MainWindow::createDocks()
     connect(shapes, &QTreeWidget::currentItemChanged, this, refreshShapes);
     refreshShapes();
     ads::CDockWidget* shapesDock = dock("shapes", tr("Formes"), shapesView);
-    dm_->addDockWidgetFloating(shapesDock);
+    floatSized(shapesDock, shapesDock->widget());
     shapesDock->toggleView(false);
     // Source de duplication : panneau flottant, fermé par défaut
     cloneSourcePanel_ = new CloneSourcePanel(&tools_);
@@ -1993,7 +2018,7 @@ void MainWindow::createDocks()
     });
     ads::CDockWidget* cloneDock = dock("cloneSource", tr("Source de duplication"), cloneSourcePanel_);
     connect(cloneDock, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setCloneSourceVisible);
-    dm_->addDockWidgetFloating(cloneDock);
+    floatSized(cloneDock, cloneDock->widget());
     cloneDock->toggleView(false);
     // Outils prédéfinis : panneau flottant, fermé par défaut
     toolPresetsPanel_ = new ToolPresetList(&tools_, false);
@@ -2004,11 +2029,11 @@ void MainWindow::createDocks()
     connect(toolPresetsPanel_, &ToolPresetList::resetRequested, this, [this](bool all) { all ? optionsBar_->askResetTools() : optionsBar_->resetTools(false); });
     connect(optionsBar_, &OptionsBar::allToolsReset, toolBox_, &ToolBox::showDefaults);
     ads::CDockWidget* presetsDock = dock("toolPresets", tr("Outils prédéfinis"), toolPresetsPanel_);
-    dm_->addDockWidgetFloating(presetsDock);
+    floatSized(presetsDock, presetsDock->widget());
     presetsDock->toggleView(false);
     // Touches de modification : panneau flottant, fermé par défaut
     ads::CDockWidget* keysDock = dock("modifierKeys", tr("Touches de modification"), new ModifierKeysPanel);
-    dm_->addDockWidgetFloating(keysDock);
+    floatSized(keysDock, keysDock->widget());
     keysDock->toggleView(false);
     createIconStrips();
 

@@ -293,6 +293,7 @@ PropertiesPanel::PropertiesPanel(CommandLookup commands, ToolState* tools, QWidg
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto* head = new QHBoxLayout;
+    head_ = head;
     head->setContentsMargins(7, 3, 7, 3);
     head->setSpacing(5);
     head->addWidget(icon_ = new QLabel);
@@ -519,6 +520,13 @@ void PropertiesPanel::rebuild()
     v->setContentsMargins(5, 0, 5, 4);
     v->setSpacing(0);
     QString kindText, iconName;
+    const bool tabsHeld = headTabs_ && headTabs_->hasFocus();
+    if (headTabs_) { // un de leurs clics peut être en train d'émettre
+        headTabs_->setObjectName(QString());
+        headTabs_->hide();
+        headTabs_->deleteLater();
+        headTabs_ = nullptr;
+    }
     if (combine) {
         auto* row = new QHBoxLayout;
         row->setSpacing(2);
@@ -570,6 +578,7 @@ void PropertiesPanel::rebuild()
         else kindText = tr("Calque de pixels"), iconName = QStringLiteral("image");
         layerBody(v);
     }
+    if (headTabs_ && tabsHeld) headTabs_->setFocus();
     kind_->setText(kindText);
     updateHeader();
     icon_->setPixmap(iconName.isEmpty() ? QPixmap() : icons::get(iconName).pixmap(16, 16));
@@ -935,8 +944,20 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         tabs->setAccessibleName(invert ? tr("Propriétés du négatif") : tr("Propriétés de l'isohélie"));
         tabs->setDrawBase(false);
         tabs->setExpanding(false);
-        tabs->addTab(tr("Réglage"));
-        tabs->addTab(tr("Masque"));
+        if (invert) { // en icônes, dans la rangée du titre (PhotoCraft #25754)
+            const std::pair<QString, QString> faces[] = {{QStringLiteral("sliders-horizontal"), tr("Réglage")}, {QStringLiteral("square-dashed"), tr("Masque")}};
+            for (const auto& [icon, name] : faces) {
+                const int i = tabs->addTab(icons::get(icon), QString());
+                tabs->setTabToolTip(i, name);
+                tabs->setAccessibleTabName(i, name);
+            }
+            tabs->setIconSize({16, 16});
+            tabs->setStyleSheet(QStringLiteral("QTabBar::tab { width: 16px; padding: 3px 6px; margin: 0; }"));
+            tabs->setUsesScrollButtons(false); // leur place élargirait la barre
+        } else {
+            tabs->addTab(tr("Réglage"));
+            tabs->addTab(tr("Masque"));
+        }
         const int tab = invertTab_ && invertTab_->first == l.uid ? invertTab_->second : 0;
         tabs->setCurrentIndex(tab);
         connect(tabs, &QTabBar::currentChanged, this, [this, uid = l.uid](int i) {
@@ -945,7 +966,10 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
             editor_ = nullptr; // l'autre page prend sa place : les réglages ne sont pas gardés tels quels
             rebuild();
         });
-        v->addWidget(tabs);
+        if (invert) {
+            headTabs_ = tabs;
+            head_->insertWidget(2, tabs);
+        } else v->addWidget(tabs);
     }
     const bool maskTab = paged && invertTab_ && invertTab_->first == l.uid && invertTab_->second == 1;
     auto* host = new QWidget;

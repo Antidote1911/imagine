@@ -8,6 +8,7 @@
 #include "escapewatch.h"
 #include "icons.h"
 #include "imagedialogs.h"
+#include "samerows.h"
 #include "session.h"
 
 #include "core/channels.h"
@@ -16,6 +17,7 @@
 #include <QApplication>
 #include <QBoxLayout>
 #include <QListWidget>
+#include <optional>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -478,11 +480,11 @@ void ChannelsPanel::rebuild()
 {
     building_ = true;
     const int scrolled = list_->verticalScrollBar()->value();
-    list_->clear();
     rows_.clear();
     const bool on = session_ != nullptr;
     setEnabled(on);
     if (!on) {
+        list_->clear();
         building_ = false;
         return;
     }
@@ -495,7 +497,7 @@ void ChannelsPanel::rebuild()
             if (img::channelSlot(layout_, digit) == slot) return QStringLiteral("Ctrl+%1").arg(digit);
         return img::channelSlot(layout_, 0) == slot ? QStringLiteral("Ctrl+~") : QString();
     };
-    rows_.clear();
+    std::optional<SameRows> same(list_);
     const img::Layer* active = doc.activeLayer();
     maskRow_ = active && active->mask;
     const bool gray = session_->maskView() == 1, maskTarget = maskRow_ && session_->editingMask() && session_->alphaTarget() < 0;
@@ -509,7 +511,7 @@ void ChannelsPanel::rebuild()
         else if (inks == 2) names[0] = tr("Bichromie");
     }
     for (int c = img::hasComposite(doc) ? -1 : 0; c < colors; ++c) { // Multicouche : ses encres seules
-        auto* it = new QListWidgetItem(c < 0 ? compositeChannelName(doc.color.format.mode) : names[c], list_);
+        auto* it = same->next(c < 0 ? compositeChannelName(doc.color.format.mode) : names[c]);
         rows_.push_back(c);
         it->setFlags(it->flags() & ~Qt::ItemIsEditable);
         it->setData(kVisibleRole, !gray && (c < 0 ? img::allColorsShown(doc) : doc.colorShown[static_cast<size_t>(c)]));
@@ -517,13 +519,13 @@ void ChannelsPanel::rebuild()
         it->setData(kShortcutRole, shortcut(c + 3));
         if (!samples.rgb.empty()) it->setData(Qt::DecorationRole, imageThumbnail(samples, c, doc.color));
     }
-    firstMask_ = list_->count();
+    firstMask_ = same->used();
     const int masks = maskRow_ ? active->mask->count() : 0;
     for (int m = 0; m < masks; ++m) { // masques composés : une ligne chacun, nommée comme dans le panneau Calques
         const img::LayerMask& mask = active->mask->at(m);
         const QString layer = QString::fromStdString(active->name);
         const bool chosen = m == doc.chosenMaskIndex();
-        auto* it = new QListWidgetItem(masks == 1 ? tr("%1 Masque").arg(layer) : tr("%1 : %2").arg(layer, Session::maskName(mask, m)), list_);
+        auto* it = same->next(masks == 1 ? tr("%1 Masque").arg(layer) : tr("%1 : %2").arg(layer, Session::maskName(mask, m)));
         rows_.push_back(kMask);
         it->setFlags(it->flags() & ~Qt::ItemIsEditable);
         it->setData(kItalicRole, true);
@@ -534,7 +536,7 @@ void ChannelsPanel::rebuild()
     }
     for (size_t k = 0; k < doc.channels.size(); ++k) {
         const img::AlphaChannel& a = doc.channels[k];
-        auto* it = new QListWidgetItem(QString::fromStdString(a.name), list_);
+        auto* it = same->next(QString::fromStdString(a.name));
         rows_.push_back(img::alphaBase(doc) + static_cast<int>(k));
         it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setData(kVisibleRole, a.visible);
@@ -550,6 +552,7 @@ void ChannelsPanel::rebuild()
         }
         it->setData(Qt::DecorationRole, thumb);
     }
+    same.reset();
     // Toutes les encres d'un document Multicouche ne sont pas une couche à charger ni à supprimer (PhotoCraft #19850)
     load_->setEnabled(session_->alphaRow() >= 0 || maskTarget || (session_->alphaTarget() < 0 && img::hasComposite(doc) && !session_->allInks()));
     save_->setEnabled(doc.hasSelection());

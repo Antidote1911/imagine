@@ -156,6 +156,10 @@ bool load(const QString& path, const std::shared_ptr<const img::DocumentColor>& 
                 continue;
             }
         }
+        // Une image fixe, sauf un WebP et la première image d'un PNG animé (PhotoCraft #30185)
+        const QByteArray start = in.peek(65536);
+        const qsizetype animated = start.startsWith("\x89PNG") ? start.indexOf("acTL") : -1;
+        found.still = !info.isDir() && !(start.startsWith("RIFF") && start.mid(8, 4) == "WEBP") && (animated < 0 || animated > start.indexOf("IDAT"));
         in.close();
         img::Document doc;
         QString why;
