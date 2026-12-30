@@ -90,11 +90,14 @@ TextStylesPanel::TextStylesPanel(ToolState* tools, bool paragraph, QWidget* pare
         return any || press;
     });
     connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) return updateButtons(); // choisir, sans appliquer
-        // Hors d'une saisie, Alt + clic sur un style de caractère ne fait rien à un calque de texte (PhotoCraft #27583)
-        const bool alt = QApplication::keyboardModifiers() & Qt::AltModifier;
-        if (alt && !paragraph_ && !(editing_.text && editing_.text()) && !textLayers().empty()) return refresh();
-        applyStyle(item->data(kNameRole).toString().toStdString(), alt);
+        const auto mods = QApplication::keyboardModifiers();
+        // Un calque de texte actif, hors d'une saisie : Maj + clic applique comme un clic, de même Alt + clic sur un style de
+        // paragraphe (PhotoCraft #31493) ; sur un style de caractère, Alt + clic ne fait rien (#27583)
+        const img::Layer* active = session_ ? session_->doc().activeLayer() : nullptr;
+        const bool layer = active && active->text && !(editing_.text && editing_.text()), alt = mods & Qt::AltModifier;
+        if ((mods & Qt::ControlModifier) || ((mods & Qt::ShiftModifier) && !layer)) return updateButtons(); // choisir, sans appliquer
+        if (alt && layer && !paragraph_) return refresh();
+        applyStyle(item->data(kNameRole).toString().toStdString(), alt && !layer);
     });
     connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) { editOptions(item->data(kNameRole).toString().toStdString()); });
     buildOptions();
@@ -210,8 +213,7 @@ void TextStylesPanel::refresh()
         auto* item = new QListWidgetItem(shown + (used == name && overridden ? QStringLiteral("+") : QString()), list_);
         item->setData(kNameRole, QString::fromStdString(name));
         item->setToolTip(name.empty() && !paragraph_ ? tr("Aucun style de caractère")
-                      : !paragraph_                  ? tr("Cliquez pour appliquer, double-cliquez pour les options de style")
-                                                     : tr("Cliquez pour appliquer, Alt + clic pour effacer les remplacements, double-cliquez pour les options de style"));
+                                                     : tr("Cliquez pour appliquer, double-cliquez pour les options de style"));
         if (used == name) list_->setCurrentItem(item);
     };
     add(std::string(), paragraph_ ? tr("Style de paragraphe de base") : tr("Aucun"));

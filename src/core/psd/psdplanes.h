@@ -80,7 +80,7 @@ public:
     void truncate(uint64_t size);
     // Une longueur, remplie par end() une fois le contenu écrit
     uint64_t begin(bool big);
-    void end(uint64_t start, bool big);
+    void end(uint64_t start, bool big, bool intel = false);
 
 private:
     const PsdSink& sink_;
@@ -88,7 +88,9 @@ private:
 };
 
 // Compression puis données d'un plan, comme encodeChannel : une rangée RLE trop longue fait écrire le plan tel quel
-void writePlane(Output& out, Compression c, const PlaneSource& plane, bool big);
+// intel : sa compression et les longueurs de ses rangées en ordre Intel, pour un TIFF
+void writePlane(Output& out, Compression c, const PlaneSource& plane, bool big, bool intel = false);
+void reverseEach(std::span<uint8_t> bytes, size_t width); // chaque nombre de width octets
 // Les plans de l'image fusionnée, dans l'ordre ; Raw ou Rle
 struct MergedPlane {
     PlaneSource source; // sans rows : packed

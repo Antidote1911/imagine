@@ -20598,7 +20598,7 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>All Layers</translation>
     </message>
     <message>
-        <source>Contraindre les dimensions du tracé</source>
+        <source>Contraindre le déplacement du tracé</source>
         <translation>Constrain path dragging</translation>
     </message>
     <message>
@@ -34407,10 +34407,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Aucun style de caractère</source>
         <translation>No Character Style</translation>
-    </message>
-    <message>
-        <source>Cliquez pour appliquer, Alt + clic pour effacer les remplacements, double-cliquez pour les options de style</source>
-        <translation>Click to apply, Alt+click to clear overrides, double-click for style options</translation>
     </message>
     <message>
         <source>Sélectionnez du texte pour appliquer un style de caractère</source>

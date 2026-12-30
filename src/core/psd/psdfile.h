@@ -163,7 +163,13 @@ Bytes writeFile(const File& f);
 class Output;
 void writeFile(Output& out, const File& f);
 Bytes imageSourceData(const File& f);
-void imageSourceData(Output& out, const File& f);
+// Pour une pile en ordre Intel (tifflayers.cpp) : convertissent en place des blocs entiers, et une liste de calques dont ils rendent
+// les rangées de chaque plan
+struct IntelOrder {
+    std::function<void(Bytes&)> blocks;
+    std::function<std::vector<int>(Bytes&)> list;
+};
+void imageSourceData(Output& out, const File& f, const IntelOrder* intel = nullptr);
 void writeResources(Writer& w, const File& f);
 
 // Plans décompressés : gros-boutiste, rangées serrées, « planes » plans à la suite.
