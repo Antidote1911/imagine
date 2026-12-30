@@ -2791,6 +2791,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de paragraphe.
 - Un document de plus de 1000 groupes emboîtés se récupère après un arrêt imprévu. Un TIFF à calques en ordre Intel
   s'enregistre avec moins de mémoire.
+- Panneau **Glyphes** : il montre toute la police, quelle qu'elle soit, et suit celle du texte.
+- La **liste des polices** s'ouvre sur la police du texte et montre plus de noms. Un nom inconnu rend celui d'avant.
+- Un **double-clic sur un style de texte** ouvre ses options.
+- La frappe est plus rapide dans un long texte de plusieurs paragraphes avec **Tsume**, et les actions gardent ce
+  réglage.
+- Les **PNG** RVB 16 bits à couleur transparente s'ouvrent correctement.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

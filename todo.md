@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.49.0
 
+- [ ] Tsume : un seul paragraphe de 6 000 caractères demande 57 à 72 ms par mise en page ; il faudrait resserrer mot par mot.
+- [ ] Tsume dans les actions (`mojiZume`) : l'unité, le pourcentage, est à vérifier sur une vraie action de Photoshop.
+- [ ] À 150 % dans une fenêtre étroite, les barres d'options de Texte et du Correcteur disparaissent au lieu de défiler (#26019).
+- [x] Texte et transformations essayés sur un écran X11 virtuel, série 455 (`test_488_objetsa.cpp`) : grille des glyphes vide avec
+      certaines polices, double-clic sur un style de texte, liste et champ des polices, « & » dans les onglets, flèche de la barre
+      d'état, menu d'un texte en transformation, touche Ctrl pendant la saisie.
+- [x] PNG RVB 16 bits à couleur transparente ouvert rayé (défaut de Qt), série 455 (`pngDeepColorKey488`).
+- [x] Tsume : seul le paragraphe modifié est recalculé ; lu et écrit dans les actions, série 455.
 - [ ] Copie de secours d'un calque placé à plus de 268 millions de pixels : elle s'écrit et ne se relit pas ; voir si l'on peut
       aller si loin.
 - [x] Tracés et styles de texte, série 455 (`test_485_fichiers.cpp`) : la Sélection directe plie un segment courbe (#13214) ; les
