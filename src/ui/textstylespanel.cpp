@@ -613,7 +613,7 @@ QWidget* TextStylesPanel::buildDialog(const std::vector<QGridLayout*>& pages)
     dialog_->setObjectName(QStringLiteral("characterStyleOptions"));
     dialog_->setWindowTitle(tr("Options de style de caractère"));
     dialog_->setModal(true);
-    dialog_->resize(760, 480);
+    dialog_->resize(760, 540);
     auto* all = new QHBoxLayout(dialog_);
     auto* left = new QVBoxLayout;
     all->addLayout(left, 1);
@@ -840,6 +840,39 @@ void TextStylesPanel::buildOptions()
         leading->setEditText(shown);
     });
 
+    // Crénage, casse, position et alignement romain : d'un style de caractère seulement, comme Photoshop (PhotoCraft #28052)
+    if (!paragraph_) {
+        auto* kerning = new QComboBox;
+        kerning->setEditable(true);
+        kerning->setInsertPolicy(QComboBox::NoInsert);
+        kerning->addItems({tr("Métrique"), tr("Optique")});
+        const auto shownKerning = [=] {
+            const img::CharStyle c = chars();
+            return c.kern != 0 || c.kerning == img::CharStyle::Kerning::Zero ? QString::number(c.kern) : kerning->itemText(static_cast<int>(c.kerning));
+        };
+        // Métrique et Optique écrivent aussi un nombre nul : celui du style de paragraphe ne s'y ajoute pas
+        const auto readKerning = [=, this] {
+            const QString text = kerning->currentText().trimmed();
+            bool number = false;
+            const double v = QLocale().toDouble(text, &number);
+            const int named = kerning->findText(text, Qt::MatchFixedString);
+            if ((!number && named < 0) || text == shownKerning()) return kerning->setEditText(shownKerning());
+            setChars(C::Kern, [&](img::CharStyle& c) {
+                c.kern = number ? static_cast<int>(std::lround(std::clamp(v, -1000., 10000.))) : 0;
+                c.kerning = number ? img::CharStyle::Kerning::Zero : static_cast<img::CharStyle::Kerning>(named);
+            });
+        };
+        connect(kerning, &QComboBox::activated, this, readKerning);
+        connect(kerning->lineEdit(), &QLineEdit::editingFinished, this, [=, this] {
+            if (!filling_) readKerning();
+        });
+        character(tr("Crénage :"), "Kerning", kerning, {.fields = C::Kern}, [=] {
+            const int named = kerning->findText(shownKerning());
+            kerning->setCurrentIndex(named);
+            kerning->setEditText(shownKerning());
+        });
+    }
+
     auto* tracking = spin(-1000, 10000, false);
     connect(tracking, &QDoubleSpinBox::valueChanged, this, [=](double v) { setChars(C::Tracking, [&](img::CharStyle& c) { c.tracking = static_cast<int>(v); }); });
     character(tr("Approche :"), "Tracking", tracking, {.fields = C::Tracking}, [=] { tracking->setValue(chars().tracking); });
@@ -849,7 +882,29 @@ void TextStylesPanel::buildOptions()
     connect(tsume, &QDoubleSpinBox::valueChanged, this, [=](double v) { setChars(C::Tsume, [&](img::CharStyle& c) { c.tsume = static_cast<float>(v / 100); }); });
     character(tr("Tsume :"), "Tsume", tsume, {.fields = C::Tsume}, [=] { tsume->setValue(std::round(chars().tsume * 100)); });
 
-    if (!paragraph_) grid = pages[1];
+    if (!paragraph_) {
+        // Le premier choix, Normal, éteint les deux autres
+        const auto choice = [&](const QString& label, const char* key, const QStringList& names, uint8_t first, uint8_t second) {
+            auto* box = new QComboBox;
+            box->addItems(names);
+            const uint8_t both = first | second;
+            connect(box, &QComboBox::activated, this, [=, this](int i) {
+                changeOptions([&](img::TextStyle& s) {
+                    C p;
+                    p.styles = both;
+                    p.value.styles = i == 1 ? first : i == 2 ? second : 0;
+                    s.chars.add(p);
+                });
+            });
+            character(label, key, box, {.styles = both}, [=] {
+                const uint8_t on = chars().styles;
+                box->setCurrentIndex(on & first ? 1 : on & second ? 2 : 0);
+            });
+        };
+        choice(tr("Casse :"), "Case", {tr("Normale"), tr("Tout en capitales"), tr("Petites capitales")}, img::CharStyle::AllCaps, img::CharStyle::SmallCaps);
+        choice(tr("Position :"), "Position", {tr("Normale"), tr("Exposant"), tr("Indice")}, img::CharStyle::Superscript, img::CharStyle::Subscript);
+        grid = pages[1];
+    }
     auto* shift = spin(-1296, 1296, true);
     connect(shift, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Shift, [&](img::CharStyle& c) { c.baselineShift = length(shift); }); });
     character(tr("Décalage vertical :"), "Shift", shift, {.fields = C::Shift}, [=] { showLength(shift, -1296, 1296, chars().baselineShift); });
@@ -893,6 +948,23 @@ void TextStylesPanel::buildOptions()
     }
 
     if (!paragraph_) {
+        auto* upright = new QCheckBox;
+        const auto setUpright = [](img::TextStyle& s, bool on) {
+            C p;
+            p.openType = img::CharStyle::RotateRoman;
+            p.value.openType = on ? 0 : img::CharStyle::RotateRoman;
+            s.chars.add(p);
+        };
+        const auto hasUpright = [](const img::TextStyle& s) { return (s.chars.openType & img::CharStyle::RotateRoman) != 0; };
+        connect(upright, &QCheckBox::clicked, this, [=, this](bool on) { changeOptions([&](img::TextStyle& s) { setUpright(s, on); }); });
+        // Non fixé, l'alignement ne montre pas de coche ; l'inclure redresse donc le texte, quel que soit celui hérité
+        line(tr("Alignement vertical standard des caractères romains"), "Roman", upright, hasUpright, [=](img::TextStyle& s, bool on) {
+            if (on) return setUpright(s, true);
+            C p;
+            p.openType = img::CharStyle::RotateRoman;
+            s.chars.remove(p);
+        }, [=] { upright->setChecked(hasUpright(style()) && !chars().hasFeature(img::CharStyle::RotateRoman)); });
+
         grid = pages[2];
         const std::tuple<QString, const char*, img::CharStyle::OpenType> features[] = {
             {tr("Ligatures standard"), "Liga", img::CharStyle::Liga},         {tr("Variantes contextuelles"), "Calt", img::CharStyle::Calt},
