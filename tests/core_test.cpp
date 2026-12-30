@@ -46347,17 +46347,22 @@ static void testWritingProgress()
     const std::vector<PdfImagePage> pages(3, page);
     const std::string quiet = documentPdf(pages, {});
     std::set<int> steps;
-    std::atomic<bool> over = false;
-    std::string aloud;
-    to = 0;
-    std::thread writer([&] {
-        const ProgressScope scope(&to);
-        aloud = documentPdf(pages, {});
-        over = true;
-    });
-    while (!over) steps.insert(to);
-    writer.join();
-    CHECK(aloud == quiet && to >= 990 && steps.size() > 3);
+    for (int k = 0; k < 20 && steps.size() <= 3; ++k) { // sur une machine chargée, ce fil peut ne rien voir passer
+        steps.clear();
+        std::atomic<bool> over = false;
+        std::string aloud;
+        to = 0;
+        std::thread writer([&] {
+            const ProgressScope scope(&to);
+            aloud = documentPdf(pages, {});
+            over = true;
+        });
+        while (!over) steps.insert(to);
+        writer.join();
+        CHECK(aloud == quiet);
+        CHECK(to >= 990);
+    }
+    CHECK(steps.size() > 3);
     std::atomic<bool> stop = true;
     bool stopped = false;
     try {
