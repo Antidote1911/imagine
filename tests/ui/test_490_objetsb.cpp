@@ -168,7 +168,6 @@ private slots:
         s->setUnsaved(false);
     }
 
-    // Sans calque actif, l'onglet ne nomme rien : « (RVB/8) », jamais « (, RVB/8) »
     // Le carré entre les deux barres de défilement ne montre pas l'image, et un clic n'y peint rien
     void scrollBarsCornerIsPlain()
     {
@@ -190,6 +189,7 @@ private slots:
         QVERIFY(!corner->isVisible());
     }
 
+    // Sans calque actif, l'onglet ne nomme rien : « (RVB/8) », jamais « (, RVB/8) »
     void tabNamesNoLayer()
     {
         MainWindow w;
