@@ -49,13 +49,31 @@ void arc(Poly& p, PathPoint c, double h, double a0, double a1)
     }
 }
 
+// Une ligne brisée. bends : les points d'une courbe découpée, qui n'ont pas d'angle à eux ; vide, tous en ont un
+struct Line {
+    Poly pts;
+    std::vector<bool> bends;
+    bool closed = false;
+    bool bend(size_t i) const { return i < bends.size() && bends[i]; }
+    void add(PathPoint p, bool bend)
+    {
+        pts.push_back(p);
+        bends.push_back(bend);
+    }
+};
+
 // Les morceaux d'un trait d'épaisseur 2h le long d'une ligne brisée (segments, angles, extrémités)
-void strokePolyline(std::vector<Poly>& out, Poly pts, bool closed, double h, const ShapeStroke& s)
+void strokePolyline(std::vector<Poly>& out, const Line& line, double h, const ShapeStroke& s)
 {
     // Points confondus retirés
     Poly q;
-    for (const PathPoint& p : pts)
-        if (q.empty() || len(sub(p, q.back())) > 1e-9) q.push_back(p);
+    std::vector<bool> bends;
+    for (size_t i = 0; i < line.pts.size(); ++i)
+        if (q.empty() || len(sub(line.pts[i], q.back())) > 1e-9) {
+            q.push_back(line.pts[i]);
+            bends.push_back(line.bend(i));
+        }
+    const bool closed = line.closed;
     if (closed && q.size() > 1 && len(sub(q.front(), q.back())) <= 1e-9) q.pop_back();
     const size_t n = q.size();
     if (n == 0) return;
@@ -98,7 +116,9 @@ void strokePolyline(std::vector<Poly>& out, Poly pts, bool closed, double h, con
         const double side = cross > 0 ? -1 : 1;              // côté extérieur du virage
         const PathPoint c = q[v];
         const PathPoint p0 = add(c, mul(nrm[in], side * h)), p1 = add(c, mul(nrm[outSeg], side * h));
-        switch (s.join) {
+        // Le long d'une courbe, le bord suit la courbe : jamais coupé en biseau, quelle que soit la limite de l'onglet (PhotoCraft)
+        const bool bend = bends[v];
+        switch (bend && s.join != LineJoin::Round ? LineJoin::Miter : s.join) {
         case LineJoin::Round: {
             double a0 = std::atan2(p0.y - c.y, p0.x - c.x), a1 = std::atan2(p1.y - c.y, p1.x - c.x);
             // Le petit arc, par l'extérieur
@@ -113,7 +133,7 @@ void strokePolyline(std::vector<Poly>& out, Poly pts, bool closed, double h, con
             const PathPoint u = add(nrm[in], nrm[outSeg]);
             const double ul = len(u);
             const double cosHalf = ul / 2; // cosinus du demi-angle entre les normales
-            if (cosHalf > 1e-9 && 1 / cosHalf <= s.miterLimit) {
+            if (cosHalf > 1e-9 && (bend || 1 / cosHalf <= s.miterLimit)) {
                 const PathPoint m = add(c, mul(u, side * h / (cosHalf * ul)));
                 push(out, {c, p0, m, p1});
                 break;
@@ -147,15 +167,18 @@ bool tooManyDashes(const Poly& pts, bool closed, const std::vector<double>& patt
     return !(length * static_cast<double>(pattern.size()) <= kMaxDashes * period);
 }
 
-// Une ligne brisée coupée en tirets (longueurs en px, alternativement trait et espace)
-std::vector<Poly> dashed(const Poly& pts, bool closed, const std::vector<double>& pattern, double offset)
+// Une ligne brisée coupée en tirets (longueurs en px, alternativement trait et espace). Fermée, un tiret qui passe par son point
+// de départ reste d'une pièce, avec son angle, au lieu d'y avoir deux extrémités (PhotoCraft, dash_polyline)
+std::vector<Line> dashed(const Line& source, const std::vector<double>& pattern, double offset)
 {
-    std::vector<Poly> out;
-    Poly line = pts;
-    if (closed && !pts.empty()) line.push_back(pts.front());
+    constexpr double kTiny = 1e-12;
+    std::vector<Line> out;
+    Line line = source;
+    line.bends.resize(line.pts.size());
+    if (source.closed && !source.pts.empty()) line.add(source.pts.front(), source.bend(0));
     double total = 0;
     for (double v : pattern) total += v;
-    if (total <= 0 || line.size() < 2) return {pts};
+    if (total <= 0 || line.pts.size() < 2) return {{source.pts, source.bends, false}};
     // Position de départ dans le motif
     double pos = std::fmod(offset, total);
     if (pos < 0) pos += total;
@@ -166,20 +189,21 @@ std::vector<Poly> dashed(const Poly& pts, bool closed, const std::vector<double>
     }
     double left = pattern[k] - pos;
     bool on = (k % 2) == 0;
-    Poly cur;
-    if (on) cur.push_back(line.front());
-    for (size_t i = 0; i + 1 < line.size(); ++i) {
-        PathPoint a = line[i];
-        const PathPoint b = line[i + 1];
+    const bool startsOn = on;
+    Line cur;
+    if (on) cur.add(line.pts.front(), line.bend(0));
+    for (size_t i = 0; i + 1 < line.pts.size(); ++i) {
+        PathPoint a = line.pts[i];
+        const PathPoint b = line.pts[i + 1];
         double seg = len(sub(b, a));
-        while (seg > left) {
+        while (seg - left > kTiny) {
             const PathPoint p = add(a, mul(sub(b, a), left / seg));
             if (on) {
-                cur.push_back(p);
+                cur.add(p, false);
                 out.push_back(std::move(cur));
-                cur.clear();
+                cur = {};
             } else {
-                cur = {p};
+                cur = {{p}, {false}};
             }
             on = !on;
             seg -= left;
@@ -187,10 +211,16 @@ std::vector<Poly> dashed(const Poly& pts, bool closed, const std::vector<double>
             k = (k + 1) % pattern.size();
             left = pattern[k];
         }
-        left -= seg;
-        if (on) cur.push_back(b);
+        left = std::max(0.0, left - seg);
+        if (on) cur.add(b, line.bend(i + 1));
     }
-    if (on && cur.size() >= 2) out.push_back(std::move(cur));
+    if (!on || cur.pts.size() < 2) return out;
+    if (!source.closed || !startsOn) out.push_back(std::move(cur));
+    else if (out.empty()) out.push_back(source); // un seul tiret, sur tout le tour
+    else {
+        for (size_t i = 1; i < out.front().pts.size(); ++i) cur.add(out.front().pts[i], out.front().bend(i));
+        out.front() = std::move(cur);
+    }
     return out;
 }
 
@@ -216,10 +246,30 @@ float strokeReach(const ShapeStroke& s)
 std::vector<Poly> strokePieces(const Poly& line, bool closed, const ShapeStroke& s, const std::vector<double>& pattern, double offset)
 {
     std::vector<Poly> polys;
-    if (pattern.empty()) strokePolyline(polys, line, closed, s.width / 2.0, s);
+    const Line whole{line, {}, closed};
+    if (pattern.empty()) strokePolyline(polys, whole, s.width / 2.0, s);
     else
-        for (const Poly& d : dashed(line, closed, pattern, offset)) strokePolyline(polys, d, false, s.width / 2.0, s);
+        for (const Line& d : dashed(whole, pattern, offset)) strokePolyline(polys, d, s.width / 2.0, s);
     return polys;
+}
+
+// Les points d'un sous-tracé découpé en segments : ceux d'une courbe, et les points d'ancrage où elle ne tourne pas, n'ont pas
+// d'angle
+static Line strokeLine(const Subpath& sp, Poly pts)
+{
+    Line line{std::move(pts), {}, sp.closed};
+    line.bends.assign(line.pts.size(), true);
+    const size_t n = sp.knots.size();
+    size_t next = 0;
+    for (size_t i = 0; i < line.pts.size() && next <= n; ++i) {
+        const Knot& k = sp.knots[next % n];
+        if (!(line.pts[i] == k.anchor)) continue;
+        const PathPoint in = sub(k.anchor, k.in), out = sub(k.out, k.anchor);
+        const double turn = in.x * out.y - in.y * out.x, along = in.x * out.x + in.y * out.y;
+        line.bends[i] = along > 0 && std::abs(turn) <= 1e-6 * along;
+        ++next;
+    }
+    return line;
 }
 
 static std::vector<Poly> strokeOutline(const Path& path, const ShapeStroke& s, bool sided, bool eightBit)
@@ -235,13 +285,13 @@ static std::vector<Poly> strokeOutline(const Path& path, const ShapeStroke& s, b
     std::vector<Poly> polys;
     const auto outline = pathOutline(path, true);
     for (const Subpath& sp : outline ? outline->subpaths : path.subpaths) {
-        const Poly pts = eightBit ? flattenMask8(sp) : flatten(sp, 0.05);
-        if (pts.empty()) continue;
-        if (!dashedLine || tooManyDashes(pts, sp.closed, pattern)) {
-            strokePolyline(polys, pts, sp.closed, h, s);
+        const Line line = strokeLine(sp, eightBit ? flattenMask8(sp) : flatten(sp, 0.05));
+        if (line.pts.empty()) continue;
+        if (!dashedLine || tooManyDashes(line.pts, sp.closed, pattern)) {
+            strokePolyline(polys, line, h, s);
             continue;
         }
-        for (const Poly& d : dashed(pts, sp.closed, pattern, s.dashOffset * s.width)) strokePolyline(polys, d, false, h, s);
+        for (const Line& d : dashed(line, pattern, s.dashOffset * s.width)) strokePolyline(polys, d, h, s);
     }
     return polys;
 }

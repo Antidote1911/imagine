@@ -4512,6 +4512,10 @@
         <translation>Drag to rotate the box. Press Enter to apply the transform or Escape to cancel it.</translation>
     </message>
     <message>
+        <source>Faites glisser pour déplacer la boîte. Entrée valide la transformation ; Échap l’annule.</source>
+        <translation>Drag to move the box. Press Enter to apply the transform or Escape to cancel it.</translation>
+    </message>
+    <message>
         <source>Faites glisser pour incliner la boîte. Entrée valide la transformation ; Échap l’annule.</source>
         <translation>Drag to skew the box. Press Enter to apply the transform or Escape to cancel it.</translation>
     </message>

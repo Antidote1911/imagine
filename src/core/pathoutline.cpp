@@ -173,7 +173,22 @@ std::optional<Path> pathOutline(const Path& path, bool forStroke)
             else end.next.insert(ka);
         }
     }
-    return contours(graph);
+    auto result = contours(graph);
+    if (!result || !forStroke) return result;
+    // Un sous-tracé que rien ne coupe garde ses courbes et son point de départ : le bord du trait reste aussi lisse que celui d'une
+    // forme seule, et ses tirets commencent au même endroit
+    std::vector<std::set<Key>> points(path.subpaths.size());
+    for (const Segment& e : edges) points[e.sub].insert(key(e.a));
+    for (auto& ring : result->subpaths)
+        for (size_t i = 0; i < points.size(); ++i) {
+            if (points[i].size() != ring.knots.size()) continue;
+            if (!std::ranges::all_of(ring.knots, [&](const Knot& k) { return points[i].contains(key(k.anchor)); })) continue;
+            const auto op = ring.op;
+            ring = path.subpaths[i];
+            ring.op = op;
+            break;
+        }
+    return result;
 }
 
 } // namespace img

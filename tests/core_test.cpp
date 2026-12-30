@@ -17676,6 +17676,47 @@ static void testShapeStroke()
     st.dashes = strokeDashes(1);
     c = strokeCoverage(sq, st, r);
     CHECK(at(c, 12, 10) > 0.99f && at(c, 19, 10) < 0.01f && at(c, 23, 10) > 0.99f);
+    // Le tour de 80 px finit au milieu d'un tiret : l'angle de départ est plein, comme les autres. Un tiret plus long que le tour
+    // le ferme ; décalé, le tiret passe toujours par l'angle
+    CHECK(at(c, 9, 9) > 0.99f && at(c, 9, 12) > 0.99f);
+    st.dashes = {5, 2};
+    st.dashOffset = 3;
+    c = strokeCoverage(sq, st, r);
+    CHECK(at(c, 9, 9) > 0.99f);
+    st.dashes = {50, 2};
+    st.dashOffset = 0;
+    c = strokeCoverage(sq, st, r);
+    st.dashes.clear();
+    CHECK(c == strokeCoverage(sq, st, r));
+    // Un tracé fermé seulement : ouvert, les deux bouts restent des bouts
+    Path openSquare = sq;
+    openSquare.subpaths[0].closed = false;
+    openSquare.subpaths[0].knots.push_back(openSquare.subpaths[0].knots.front());
+    st.dashes = {5, 2};
+    st.dashOffset = 3;
+    CHECK(at(strokeCoverage(openSquare, st, r), 9, 9) < 0.01f);
+    // Le long d'une courbe, l'angle choisi ne compte pas : un biseau et une limite d'onglet basse y donnent le même bord
+    const Path oval = ellipseShape(8, 10, 24, 20);
+    st = ShapeStroke{};
+    st.width = 8;
+    st.align = StrokeAlign::Center;
+    c = strokeCoverage(oval, st, r);
+    st.join = LineJoin::Bevel;
+    CHECK(c == strokeCoverage(oval, st, r));
+    st.join = LineJoin::Miter;
+    st.miterLimit = 1;
+    CHECK(c == strokeCoverage(oval, st, r));
+    // Une ellipse percée, sans que les bords se coupent : chacun garde le trait et les tirets de sa forme seule
+    st = ShapeStroke{};
+    st.width = 2;
+    st.align = StrokeAlign::Center;
+    st.dashes = {3, 2};
+    Path hole = ellipseShape(4, 4, 32, 32), core = ellipseShape(14, 12, 13, 15);
+    core.subpaths[0].op = PathOp::Subtract;
+    const auto rim = strokeCoverage8(hole, st, r), inner = strokeCoverage8(core, st, r);
+    hole.subpaths.push_back(core.subpaths[0]);
+    const auto both = strokeCoverage8(hole, st, r);
+    for (size_t i = 0; i < both.size(); ++i) CHECK(both[i] == std::max(rim[i], inner[i]));
     // Ligne ouverte : extrémités plates, carrées, rondes
     Path line;
     line.subpaths.push_back({false, {Knot::corner(10, 20), Knot::corner(30, 20)}});
