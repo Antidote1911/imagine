@@ -9,6 +9,7 @@
 #include "remote/appcontrol.h"
 #include "singleinstance.h"
 #include "theme.h"
+#include "ui/imageio.h"
 
 #include <QIcon>
 #include <QDir>
@@ -105,6 +106,8 @@ int main(int argc, char** argv)
     QSurfaceFormat::setDefaultFormat(format);
     Preferences::applyUiScale(saved.value(QStringLiteral("prefs/uiScale")).toInt());
     QApplication app(argc, argv);
+    int code = 0;
+    const auto last = qScopeGuard([&code] { imageio::leaveSvg(code); }); // après la fenêtre, avant l'application
     const bool resetKeys = launchkeys::resetHeld();
     if (unpaced && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) app.installEventFilter(new FrameCap(&app));
     // Dans les distributions portables, les modules libheif accompagnent le programme.
@@ -274,5 +277,5 @@ int main(int argc, char** argv)
             QApplication::exit(0);
         });
     }
-    return QApplication::exec();
+    return code = QApplication::exec();
 }

@@ -268,9 +268,10 @@ struct Reader {
         };
         if (size.isValid() && !fits(size, false)) return -2;
         const QByteArray format = reader.format();
-        QImage image = reader.read();
+        QString drawing;
+        QImage image = format.startsWith("svg") ? imageio::svgImage(bytes, drawing) : reader.read();
         if (image.isNull()) {
-            error = QStringLiteral("%1 : %2").arg(src, reader.errorString());
+            error = QStringLiteral("%1 : %2").arg(src, drawing.isEmpty() ? reader.errorString() : drawing);
             return -2;
         }
         const bool sixteen = isSixteen(image);

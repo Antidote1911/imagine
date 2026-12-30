@@ -1,9 +1,10 @@
 // Zone des documents : les documents en onglets (la liste de référence, dans l'ordre des onglets), ou disposés comme
 // par Fenêtre › Disposition de Photoshop : mosaïques (« 2 vignettes verticales », « Tout en mosaïque »…), dans des cadres
-// à onglets séparés par des barres déplaçables, ou fenêtres flottantes au-dessus de la zone (« Fenêtre flottante »,
+// à onglets séparés par des barres déplaçables, ou fenêtres flottantes, devant la fenêtre principale (« Fenêtre flottante »,
 // « Cascade »), chacune avec un document ou plusieurs, en onglets. Chaque document reste un onglet de la liste de référence ; seule sa vue change de place.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QPointer>
 #include <QTabBar>
@@ -63,6 +64,10 @@ public:
     int floatingCount() const;          // documents en fenêtre flottante
     bool isFloating(const QWidget* view) const;
     QWidget* floatingFrame(const QWidget* view) const; // nulle tant que le plein écran range les fenêtres
+    // Sa place, vue de cette zone, qu'elle soit une fenêtre du système ou non
+    QRect placeOf(const QWidget* frame) const;
+    void setPlace(QWidget* frame, const QRect& place);
+    QWidget* floatingAt(QPoint global) const; // ce qu'une fenêtre flottante du système montre en ce point de l'écran ; nul hors d'elles
     // Hors du mode d'affichage standard : quand tous les documents flottent, l'actif prend toute la zone, sans sa fenêtre, et
     // les autres se cachent ; ensuite chaque fenêtre revient à sa place et à sa taille (PhotoCraft #16846)
     void setFullScreen(bool on);
@@ -111,6 +116,8 @@ signals:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     class Page;
@@ -136,6 +143,9 @@ private:
     FloatFrame* frameOf(const QWidget* view) const;
     FloatFrame* newFrame(QWidget* view); // la vue dans une nouvelle fenêtre flottante, encore à placer et à montrer
     void showFrame(FloatFrame* f, const QRect& place);
+    FloatFrame* frameUnder(QPoint global, const QWidget* except) const; // la plus haute
+    void top(FloatFrame* f);
+    bool holdsKeyboard() const; // la fenêtre active est la principale ou l'une d'elles
     void detach(QWidget* view); // la vue sort de son cadre ou de sa fenêtre flottante, fermée si elle est vide
     void insertAt(Slot slot, const std::vector<QWidget*>& views); // ces documents dans la barre slot, à partir de sa place
     void dropFrame(FloatFrame* f, const Slot& slot);
@@ -175,6 +185,8 @@ private:
     QWidget* tiles_ = nullptr;
     std::vector<QTabWidget*> panes_;
     std::vector<QPointer<FloatFrame>> floats_;
+    QElapsedTimer moved_; // depuis que le document actif ou les fenêtres ont changé
+    std::vector<FloatFrame*> stacked_; // les mêmes, de l'arrière vers l'avant
     Layout layout_ = Layout::Tabs;
     bool rebuilding_ = false, largeTabs_ = false, customTiles_ = false, docking_ = true;
     bool fullScreen_ = false, putAway_ = false;

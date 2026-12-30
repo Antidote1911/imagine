@@ -659,26 +659,18 @@ private:
             // Un calque ne coûte que ce qu'il couvre
             const bool curved = layer(i).advanced.curves.active(c_.format.mode), compares = blendIf(layer(i));
             Rect part = (curved || compares) && layer(i).group && blendIfGroups_ >= 2 ? b.rect : doc_.childReach(children, at, end, b.rect, true);
-            // Des courbes, ou un réglage comparé, touchent aussi ce qui est autour : foldAround s'en charge
-            const bool folds = curved || (compares && layer(i).adjustment);
-            if (folds && (probe_ || (!curved && halves_ == 2))) part = b.rect; // relevés, les poids le sont partout
+            if (curved && probe_) part = b.rect; // relevés, les poids le sont partout
             if (part != b.rect) {
-                // Ce qu'un réglage montre : le reste de part n'est là que pour être lu
-                const Rect shows = folds && layer(i).adjustment ? doc_.shownReach(layer(i), part, true) : part;
-                std::optional<Buf> under;
-                if (folds && !part.empty()) under = cut(b, part);
-                if (folds) foldAround(layer(i), b, shows);
-                else if (compares) blendIfAround(layer(i), b, part);
                 if (part.empty()) {
                     if (layer(i).adjustment) quantize(b);
                     continue;
                 }
-                Buf in = under ? std::move(*under) : cut(b, part);
+                Buf in = cut(b, part);
                 std::optional<Buf> target;
                 if (layer(i).advanced.knockout == 1 && floor) target = cut(*floor, part);
                 else target = knockoutTarget(layer(i), nullptr, part, scope);
                 composite(i, clipped, in, target ? &*target : nullptr, scope);
-                putBack(shows == part ? in : cut(in, shows), b);
+                putBack(in, b);
                 if (layer(i).adjustment) quantize(b);
                 continue;
             }
@@ -730,7 +722,8 @@ private:
         if (limited) finish(i, *before, b);
     }
 
-    // Couches décochées et Fusion si : ce qui était dessous revient
+    // Couches décochées et Fusion si : ce qui était dessous revient. Un pixel que le calque n'a pas touché reste tel quel : le fondre
+    // avec lui-même l'arrondirait, ou le ramènerait à 1 en 32 bits
     void finish(int i, const Buf& before, Buf& out, const Buf* filtered = nullptr)
     {
         const Layer& l = layer(i);
@@ -754,51 +747,18 @@ private:
         }
         for (size_t p = 0; p < out.px.size(); ++p) {
             const PxF &b = before.px[p], r = out.px[p];
+            if (r == b) continue;
             const float k = blendIfWeight(l.advanced, filtered ? filtered->px[p] : own ? own->px[p] : r) * blendIfWeight(l.advanced, b, 1);
             if (k >= 1.f) continue;
             out.px[p] = mixExact(b, r, k);
             for (size_t c = 0; c < 3; ++c) out.px[p][c] = std::clamp(out.px[p][c], 0.f, 1.f);
         }
     }
-    // Opaque, et de couleurs entre 0 et 1 : fondu avec lui-même, il ne change pas
+    // Opaque, et de couleurs entre 0 et 1 : passer par son alpha ne le change pas
     static bool settled(const PxF& p)
     {
         const auto within = [](float v) { return v >= 0.f && v <= 1.f; };
         return p[3] == 1.f && within(p[0]) && within(p[1]) && within(p[2]);
-    }
-    // Fondu avec lui-même, le pixel ne change pas
-    static bool still(const PxF& p) { return p[3] <= 0.f ? p[0] == 0.f && p[1] == 0.f && p[2] == 0.f : settled(p); }
-    // Aucun ne change hors de part
-    static bool settledAround(const Buf& b, Rect part)
-    {
-        for (int y = 0; y < b.rows(); ++y) {
-            const int dy = b.rect.y + y % b.rect.h;
-            const PxF* const row = b.row(y);
-            const bool beside = !part.empty() && dy >= part.y && dy < part.bottom();
-            const int from = beside ? part.x - b.rect.x : b.rect.w, to = beside ? part.right() - b.rect.x : b.rect.w;
-            if (!std::all_of(row, row + from, still) || !std::all_of(row + to, row + b.rect.w, still)) return false;
-        }
-        return true;
-    }
-    // Le même calcul hors de part, là où le calque ne peint rien : le mélange d'un pixel avec lui-même ne change que ceux qui
-    // sont à demi transparents, au dernier bit, ou qui dépassent 1
-    void blendIfAround(const Layer& l, Buf& b, Rect part) const
-    {
-        for (int y = 0; y < b.rows(); ++y) {
-            const int dy = b.rect.y + y % b.rect.h;
-            const bool inside = dy >= part.y && dy < part.bottom();
-            PxF* const row = b.row(y);
-            for (int x = 0; x < b.rect.w; ++x) {
-                if (inside && x + b.rect.x == part.x) {
-                    x += part.w - 1;
-                    continue;
-                }
-                PxF& p = row[x];
-                if (p[3] <= 0.f || settled(p) || !(blendIfWeight(l.advanced, p, 1) < 1.f)) continue;
-                p = mixExact(p, p, 0.f);
-                for (size_t c = 0; c < 3; ++c) p[c] = std::clamp(p[c], 0.f, 1.f);
-            }
-        }
     }
     // Avec des courbes de fusion : leurs poids, et ceux des curseurs s'ils agissent dans ce mode
     struct Fold {
@@ -841,32 +801,9 @@ private:
             if (note) probe_->note(out.rect, static_cast<int>(p % w), static_cast<int>(p / w), k);
             if (f.sliders) k *= blendIfWeight(l.advanced, own.px[p]) * blendIfWeight(l.advanced, before.px[p], 1);
             if (k >= 1.f) continue;
-            for (size_t q = p; q < out.px.size(); q += n) out.px[q] = folded(f, before.px[q], out.px[q], k);
+            for (size_t q = p; q < out.px.size(); q += n)
+                if (out.px[q] != before.px[q]) out.px[q] = folded(f, before.px[q], out.px[q], k);
         }
-    }
-    // Le même calcul hors de shows, où le calque ne peint rien : un pixel fondu avec lui-même ne change que s'il est à demi
-    // transparent, dépasse 1, ou passe par L*a*b*. Un réglage y a pourtant une couleur, que son masque cache et qui compte
-    void foldAround(const Layer& l, Buf& b, Rect shows)
-    {
-        const Fold f = foldOf(l);
-        if (!f.lab && settledAround(b, shows)) return;
-        std::optional<Buf> own;
-        if (l.adjustment && (f.curves[0].any() || f.sliders)) {
-            own = b;
-            adjust(l, *own);
-        }
-        const size_t n = b.px.size() / static_cast<size_t>(halves_);
-        size_t p = 0;
-        for (int y = b.rect.y; y < b.rect.bottom(); ++y)
-            for (int x = b.rect.x; x < b.rect.right(); ++x, ++p) {
-                if (y >= shows.y && y < shows.bottom() && x >= shows.x && x < shows.right()) continue;
-                if (!f.lab && still(b.px[p]) && (halves_ == 1 || still(b.px[p + n]))) continue;
-                float k = foldWeight(f.curves[1], b, p);
-                if (own) k *= foldWeight(f.curves[0], *own, p);
-                if (f.sliders) k *= (own ? blendIfWeight(l.advanced, own->px[p]) : 1.f) * blendIfWeight(l.advanced, b.px[p], 1);
-                if (k >= 1.f) continue;
-                for (size_t q = p; q < b.px.size(); q += n) b.px[q] = folded(f, b.px[q], b.px[q], k);
-            }
     }
     // Les niveaux et le gris de Fusion si ; la lumière linéaire est d'abord recodée
     float curveWeight(const CurveWeight& c, const PxF& p) const
@@ -1090,13 +1027,11 @@ private:
     void filter(int i, const std::vector<int>& clipped, Buf& b)
     {
         const Layer& l = layer(i);
-        // Un filtre masqué ne se calcule qu'autour de ce qu'il montre, quand le résultat y est le même au bit près. Fusionner si
-        // touche aussi les pixels à demi transparents du reste : seulement s'il n'y en a pas
+        // Un filtre masqué ne se calcule qu'autour de ce qu'il montre, quand le résultat y est le même au bit près
         if (halves_ == 1 && b.rect.x >= 0 && !probe_) {
             const Rect part = doc_.shownReach(l, b.rect, true);
-            const bool aside = !conditional(l) || settledAround(b, part);
-            if (part.empty() && aside) return;
-            if (aside && part != b.rect && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
+            if (part.empty()) return;
+            if (part != b.rect && std::none_of(clipped.begin(), clipped.end(), [&](int c) { return doc_.readsAround(c); })) {
                 const Rect wide = l.filterLayer->source(part, b.rect);
                 Buf in = cut(b, part);
                 if (wide == b.rect) filterOn(i, clipped, b, in);

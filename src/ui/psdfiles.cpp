@@ -75,7 +75,8 @@ std::optional<img::Document> openContents(const std::string&, const std::vector<
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer);
     reader.setAutoTransform(true);
-    const QImage image = reader.read();
+    QString why;
+    const QImage image = reader.format().startsWith("svg") ? imageio::svgImage(data, why) : reader.read();
     if (image.isNull()) return std::nullopt;
     return Session::documentFromImage(image);
 }

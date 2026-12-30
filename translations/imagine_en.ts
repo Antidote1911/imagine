@@ -12591,6 +12591,26 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>ce SVG se répète trop de fois : l&apos;ouvrir bloquerait Imagine</source>
+        <translation>this SVG repeats itself too many times: opening it would freeze Imagine</translation>
+    </message>
+    <message>
+        <source>Dessin du SVG…</source>
+        <translation>Drawing the SVG…</translation>
+    </message>
+    <message>
+        <source>ce SVG demande trop de temps à dessiner</source>
+        <translation>this SVG takes too long to draw</translation>
+    </message>
+    <message>
+        <source>trop de dessins SVG arrêtés se terminent encore : réessayez plus tard ou relancez Imagine</source>
+        <translation>too many cancelled SVG drawings are still finishing: try again later or restart Imagine</translation>
+    </message>
+    <message>
+        <source>ce SVG compressé dépasse 64 Mio une fois décompressé</source>
+        <translation>this compressed SVG exceeds 64 MiB once decompressed</translation>
+    </message>
+    <message>
         <source>Sélectionner et masquer n&apos;est pas disponible en mode Bitmap ou Couleurs indexées.</source>
         <translation>Select and Mask is unavailable in Bitmap and Indexed Color documents.</translation>
     </message>

@@ -757,7 +757,7 @@ private slots:
             for (int y = 52; y < 68 && free.x() < 0; ++y)
                 if (w.childAt(w.mapFromGlobal(a->mapToGlobal(at(a, QPointF(x, y))))) == a) free = {x, y};
         if (free.x() < 0) {
-            w.documentArea()->floatingFrame(twin)->move(0, 0);
+            w.documentArea()->floatingFrame(twin)->move(w.documentArea()->mapToGlobal(QPoint()));
             free = {55, 60};
         }
         const QPoint middle = twin->rect().center();
@@ -4696,7 +4696,7 @@ private slots:
         QCOMPARE(w.currentCanvas(), b);
         QVERIFY(under->isVisible() && b->isVisible());
         QWidget* frame = area->floatingFrame(b);
-        QVERIFY(frame && frame->geometry().contains(area->mapFromGlobal(middle)));
+        QVERIFY(frame && area->placeOf(frame).contains(area->mapFromGlobal(middle)));
         QVERIFY(w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled()); // d'autres documents sont ancrés
 
         // Un clic sur la barre de titre n'ancre rien, même posée sur la barre d'onglets
@@ -4704,7 +4704,7 @@ private slots:
         const auto title = [&](QWidget* view) { return area->floatingFrame(view)->childAt(grip); };
         const auto gripAt = [&](QWidget* view) { return area->floatingFrame(view)->mapToGlobal(grip); };
         QVERIFY(title(b));
-        frame->move(300, 0);
+        frame->move(area->mapToGlobal(QPoint(300, 0)));
         drag(title(b), gripAt(b), gripAt(b));
         QVERIFY(area->isFloating(b));
         // Déplacée ailleurs, elle flotte toujours ; lâchée sur la barre d'onglets, elle s'y ancre à la fin (PhotoCraft #26018)
@@ -4897,7 +4897,7 @@ private slots:
                 area->tabs()->setCurrentIndex(area->indexOf(a));
                 w.command(QStringLiteral("window.arrange.floatInWindow"))->trigger();
                 QVERIFY(area->isFloating(a));
-                area->floatingFrame(a)->move(300, 200);
+                area->floatingFrame(a)->move(area->mapToGlobal(QPoint(300, 200)));
                 const QPoint grip(30, 8), from = area->floatingFrame(a)->mapToGlobal(grip), to = area->tabs()->tabBar()->mapToGlobal(QPoint(3, 10));
                 QWidget* title = area->floatingFrame(a)->childAt(grip);
                 const auto send = [&](QEvent::Type type, QPoint at) {
@@ -5147,7 +5147,7 @@ private slots:
             const int before = floating->session()->doc().layerCount();
             QMimeData data;
             data.setData(QLatin1String(LayersPanel::kLayersMime), {});
-            const QPoint at = floating->mapTo(&w, floating->rect().center());
+            const QPoint at = w.mapFromGlobal(floating->mapToGlobal(floating->rect().center()));
             QDragEnterEvent enter(at, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
             QApplication::sendEvent(&w, &enter);
             QDragMoveEvent move(at, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
@@ -5163,7 +5163,7 @@ private slots:
             QWidget* top = area->floatingFrame(floating);
             const img::Document& doc = floating->session()->doc();
             w.command(QStringLiteral("view.fitOnScreen"))->trigger();
-            QVERIFY(QRect(QPoint(0, 0), area->size()).contains(top->geometry()));
+            QVERIFY(QRect(QPoint(0, 0), area->size()).contains(area->placeOf(top)));
             const double fit = std::min((area->width() - 24.0) / doc.width(), (area->height() - 24.0) / doc.height());
             QVERIFY(std::abs(floating->zoom() / fit - 1) < 0.2);
             // La fenêtre enroule l'image au zoom trouvé, sans descendre sous sa taille minimale

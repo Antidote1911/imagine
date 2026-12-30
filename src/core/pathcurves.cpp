@@ -542,10 +542,11 @@ std::optional<int> Cutter::keptSide(const Edge& e)
 {
     const Fragment& own = e.members.front().f;
     const Cubic& c = segs_[own.seg].c;
+    const double still = 1e-6 * (len(c[1] - c[0]) + len(c[2] - c[1]) + len(c[3] - c[2]));
     for (double u : {0.5, 0.37, 0.71, 0.13}) {
         const double tm = std::lerp(own.t0, own.t1, u);
         const P m = at(c, tm), d = slope(c, tm);
-        if (d == P{}) continue;
+        if (len(d) <= still) continue; // un rebroussement : pas de direction
         // Le rayon part vers les x (ou les y) croissants, en travers de l'arête
         const bool swap = std::abs(d.x) > std::abs(d.y);
         double P::*along = swap ? &P::y : &P::x;
@@ -784,8 +785,9 @@ std::optional<Path> Cutter::run()
 
 std::optional<Path> cutCurves(const Path& path)
 {
-    // Des courbes presque confondues peuvent tomber à la limite : une autre distance les sépare ou les réunit
-    for (double scale : {1.0, 1.0 / 16, 8.0})
+    // Des courbes presque confondues peuvent tomber à la limite : une autre distance les sépare ou les réunit. La plus
+    // grande reste sous un cent-millième du tracé quand il est au bord du document
+    for (double scale : {1.0, 1.0 / 16, 8.0, 1.0 / 2, 4.0, 12.0, 32.0})
         if (auto out = Cutter(path, scale).run()) return out;
     return std::nullopt;
 }

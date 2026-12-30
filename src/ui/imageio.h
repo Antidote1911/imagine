@@ -17,6 +17,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
+#include <functional>
 #include <optional>
 
 namespace imageio {
@@ -35,6 +37,15 @@ QSize svgPageSize(const QByteArray& bytes, QSize drawn); // vide : la page est e
 // Pourquoi Qt ne doit pas lire ces octets : un SVG piégé, compressé ou mis dans une image d'un autre, qui le bloquerait. Vide pour tout
 // autre SVG et pour une image. À demander avant toute lecture d'octets venus d'ailleurs
 QString svgTrap(const QByteArray& bytes);
+// Ce qui passe la garde peut encore peindre des heures : le masque d'une page de 40 pixels peut en avoir des millions, et Qt ne
+// s'arrête pas. work se fait donc dans un fil à lui, que l'on laisse finir seul après Annuler (l'arrêt d'un calcul en lève
+// Cancelled, sinon une boîte le propose) ou svgSeconds : il ne touche que ce qu'il possède. Faux : error dit pourquoi
+bool svgAside(std::function<void()> work, QString& error, int seconds = 0);
+inline std::atomic<int> svgSeconds{300};
+int svgLeft(); // dessins laissés, pas encore finis
+void leaveSvg(int code); // en sortant du programme : s'il en reste, le quitte sans attendre
+// Un SVG lu et dessiné ainsi ; scaled : la taille voulue d'après la sienne. Nulle : error dit pourquoi
+QImage svgImage(const QByteArray& bytes, QString& error, const std::function<QSize(QSize)>& scaled = {}, const QByteArray& format = {}, int seconds = 0);
 QByteArray plainSvg(const QByteArray& bytes, bool* whole = nullptr); // un .svgz décompressé ; whole faux : il est trop long, le début
 
 // Un SVG peut montrer une image du disque par son chemin, et Qt la lit. Pendant un pilotage externe (src/remote), aucun fichier
@@ -45,6 +56,7 @@ public:
     ~OwnFilesOnly();
     Q_DISABLE_COPY(OwnFilesOnly)
 };
+bool ownFilesOnly(); // pendant ce temps : personne n'est devant la fenêtre pour répondre
 bool svgRefused(const QByteArray& bytes); // vrai seulement pendant ce temps, pour un SVG qui sort de lui-même
 
 // Le même dessin sans ce qu'il désigne hors de lui : feuille de style, image montrée par son chemin, ou SVG mis dans une image. lost : une

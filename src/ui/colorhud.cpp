@@ -36,8 +36,13 @@ ColorHud::ColorHud(const QColor& start, float hue, Shape shape, QPoint at, QWidg
     h_ = std::clamp(gray ? hue : start.hsvHueF(), 0.0f, 1.0f);
     s_ = start.hsvSaturationF();
     v_ = start.valueF();
-    move(at - field_.topLeft() - QPoint(static_cast<int>(s_ * static_cast<float>(field_.width())), static_cast<int>((1 - v_) * static_cast<float>(field_.height()))));
-    inside_ = QPointF(at - pos());
+    const QPoint corner = at - field_.topLeft() - QPoint(static_cast<int>(s_ * static_cast<float>(field_.width())), static_cast<int>((1 - v_) * static_cast<float>(field_.height())));
+    if (parent->windowType() == Qt::Tool) { // une fenêtre flottante, parfois petite : il en sort
+        setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint);
+        setAttribute(Qt::WA_TranslucentBackground);
+        move(parent->mapToGlobal(corner));
+    } else move(corner);
+    inside_ = QPointF(at - corner);
     show();
     raise();
 }
@@ -50,7 +55,7 @@ void ColorHud::pickSquare(QPointF q)
 
 std::optional<QColor> ColorHud::pick(QPointF p)
 {
-    const QPointF q = p - QPointF(pos());
+    const QPointF q = isWindow() ? mapFromGlobal(parentWidget()->mapToGlobal(p)) : p - QPointF(pos());
     const QRectF square(field_);
     bool picked = true;
     if (square.contains(q)) {

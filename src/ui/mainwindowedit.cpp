@@ -56,6 +56,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
+#include <QImageReader>
 #include <QMimeData>
 #include <QObject>
 #include <QPainter>
@@ -437,14 +438,23 @@ static bool ownClip(const QMimeData* data)
     return origin.size() == 3 && origin[2] == clipTag();
 }
 static bool unsharedClip(const QMimeData* data) { return !exactClip().unshared.isNull() && ownClip(data); }
-// L'image d'un autre logiciel. Qt décode aussi un SVG offert comme image
+// L'image d'un autre logiciel. Qt prend la première qu'il sait lire, un PNG d'abord ; un SVG se lit à part (imageio::svgAside)
 static QImage systemImage()
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
     if (!data || !data->hasImage()) return {};
-    for (const char* type : {"image/svg", "image/svgz"})
-        if (data->hasFormat(QLatin1String(type)) && !imageio::svgTrap(data->data(QLatin1String(type))).isEmpty()) return {};
-    return QApplication::clipboard()->image();
+    const auto drawn = [](const QString& type) { return type.startsWith(QLatin1String("image/svg")); };
+    if (std::ranges::none_of(data->formats(), drawn)) return QApplication::clipboard()->image();
+    QStringList types;
+    for (const QByteArray& format : QImageReader::supportedImageFormats()) types << QStringLiteral("image/") + QString::fromLatin1(format);
+    std::ranges::stable_partition(types, [](const QString& type) { return type == QLatin1String("image/png"); });
+    for (const QString& type : types) {
+        const QByteArray bytes = data->hasFormat(type) ? data->data(type) : QByteArray();
+        QString error;
+        const QImage image = bytes.isEmpty() ? QImage() : !drawn(type) ? QImage::fromData(bytes) : imageio::svgTrap(bytes).isEmpty() ? imageio::svgImage(bytes, error) : QImage();
+        if (!image.isNull()) return image;
+    }
+    return {};
 }
 QImage mainwindow::copiedImage()
 {
@@ -645,9 +655,10 @@ bool MainWindow::pasteVector(int form, QString* error)
     } else {
         // L'image de l'autre application, quand Qt peut mal rendre le dessin
         QImage image = clipsvg::masked(drawing.svg) && data->hasImage() ? systemImage() : QImage();
-        if (image.isNull()) image = clipsvg::pixels(drawing.svg);
+        QString why;
+        if (image.isNull()) image = clipsvg::pixels(drawing.svg, &why);
         if (image.isNull()) {
-            *error = tr("Ce dessin ne peut pas être lu, ou il est trop grand.");
+            *error = !why.isEmpty() ? why : tr("Ce dessin ne peut pas être lu, ou il est trop grand.");
             return false;
         }
         img::Document contents = Session::documentFromImage(image);

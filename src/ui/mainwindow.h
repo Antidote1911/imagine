@@ -429,6 +429,7 @@ protected:
         QPointF at; // le point du document, sur l'image
         explicit operator bool() const { return view != nullptr; }
     };
+    QWidget* widgetUnder(QPoint pos) const; // aussi dans une fenêtre flottante du système
     LayerDrop layerDropAt(QPoint pos) const;
     // Copie les calques sélectionnés de from dans le document où ils sont lâchés, qui devient actif (PhotoCraft) : grab, le point
     // tiré par l'outil Déplacement, reste sous le pointeur ; sans lui, ils sont centrés dessous. Avec Maj ou sur l'onglet : à

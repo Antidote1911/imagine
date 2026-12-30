@@ -4,6 +4,7 @@
 
 #include "files.h"
 #include "i18n.h"
+#include "imageio.h"
 #include "info.h"
 #include "session.h"
 
@@ -118,7 +119,7 @@ int main(int argc, char** argv)
     i18n::install(app); // la langue du programme
 
     // Puis des réglages neufs, jamais ceux de l'utilisateur : le résultat ne dépend pas de ses outils, et rien n'y est changé
-    const QTemporaryDir settings;
+    QTemporaryDir settings;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
     QApplication::setApplicationName(QStringLiteral("imagine-cli-%1").arg(QCoreApplication::applicationPid()));
@@ -162,6 +163,10 @@ int main(int argc, char** argv)
     for (const auto where : {QStandardPaths::AppDataLocation, QStandardPaths::AppLocalDataLocation, QStandardPaths::AppConfigLocation, QStandardPaths::CacheLocation}) {
         const QString dir = QStandardPaths::writableLocation(where);
         if (QDir(dir).dirName() == QCoreApplication::applicationName()) QDir(dir).removeRecursively();
+    }
+    if (imageio::svgLeft()) {
+        settings.remove();
+        imageio::leaveSvg(code);
     }
     return code;
 }
