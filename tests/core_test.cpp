@@ -49075,6 +49075,47 @@ static void testSmartWarpFilters()
     }
 }
 
+// Un objet dynamique sans pixel garde son masque filtrant dans un PSD, avec ou sans mode d'empilement
+static void testPsdEmptySmartFilterMask()
+{
+    for (const bool stacked : {false, true})
+        for (const PixelFormat format : {PixelFormat{}, PixelFormat{ColorMode::Cmyk, SampleType::U16}}) {
+            const auto into = [&](Document& doc) {
+                if (format == PixelFormat{}) return;
+                CHECK(convertDepth(doc, format.sample, false, "", "") && convertMode(doc, format.mode, false, ""));
+            };
+            Document c(40, 40);
+            c.addLayer("Vide");
+            into(c);
+            Document d(120, 90);
+            d.addLayer("Objet");
+            into(d);
+            d.layer(0) = smartLayerFromDocument(c, "Vide", "a.imagine", homographyOf({1, 0, 0, 1, 10, 10}));
+            CHECK(contentBounds(d.layer(0)).empty());
+            CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& sm) {
+                sm.filters = {{.command = "filter.blur.gaussianBlur", .values = {"b:1", "s:3.5"}}};
+                LayerMask m(255);
+                m.pixels.fillRect({20, 10, 30, 40}, {0, 0, 0, 255});
+                fitCoverage(m.pixels, format.sample);
+                sm.filterMask = std::move(m);
+                if (stacked) sm.stackMode = StackStat::Mean;
+            }));
+            std::vector<std::string> notes;
+            std::string error;
+            const auto bytes = writePsd(d, error, &notes);
+            CHECK(!bytes.empty());
+            Document back(1, 1);
+            CHECK(readPsd(bytes, back, error));
+            const auto& sm = back.layer(0).smart;
+            CHECK(sm && sm->filters.size() == 1 && sm->filterMask);
+            if (!sm || !sm->filterMask) continue;
+            const LayerMask& m = *sm->filterMask;
+            const auto at = [&](int x, int y) { return m.value(x - m.x, y - m.y); };
+            CHECK(at(30, 20) == 0 && at(49, 49) == 0 && at(19, 20) == 255 && at(100, 80) == 255);
+            CHECK(contentBounds(back.layer(0)).empty());
+        }
+}
+
 // Les mêmes dans un PSD, comme PhotoCraft (perspective_warp_map.rs, puppet_map.rs)
 static void testSmartWarpPsd()
 {
@@ -60733,6 +60774,7 @@ static void testEllipseEdge()
     X(testSmartFilterFollowsMove) \
     X(testSmartWarpFilters) \
     X(testSmartWarpPsd) \
+    X(testPsdEmptySmartFilterMask) \
     X(testSmartInkContents) \
     X(testFilterFactory) \
     X(testAdjustmentBrush) \
