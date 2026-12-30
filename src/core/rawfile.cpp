@@ -107,7 +107,8 @@ class Decoder : public LibRaw
     // combien il a manqué (PhotoCraft #16532). Sans aucun photosite saturé, le développement reste celui de LibRaw.
     void rebuildHighlights(RawDemosaic method)
     {
-        if (method == RawDemosaic::Mhc || imgdata.idata.filters < 1000 || imgdata.idata.colors != 3) return;
+        const unsigned mosaic = imgdata.idata.filters;
+        if (method == RawDemosaic::Mhc || (mosaic < 1000 && mosaic != LIBRAW_XTRANS) || imgdata.idata.colors != 3) return;
         stated_ = imgdata.color.maximum > imgdata.color.black ? imgdata.color.maximum - imgdata.color.black : 0;
         callbacks.pre_scalecolors_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->beforeBalance(); };
         callbacks.pre_interpolate_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->rebuild(); };

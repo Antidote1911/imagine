@@ -6,6 +6,7 @@
 #include "core/readout.h"
 
 #include <QDialog>
+#include <QPointF>
 
 #include <array>
 #include <functional>
@@ -75,6 +76,8 @@ signals:
 
 protected:
     void showEvent(QShowEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
+    bool eventFilter(QObject* object, QEvent* e) override;
 
 private:
     QColor shown() const; // la couleur des champs, à 8 bits
@@ -97,6 +100,14 @@ private:
     QGridLayout* grid_ = nullptr;
     bool syncing_ = false;
     bool shownOnce_ = false;
+    bool held_ = false;       // le bouton est tenu dans le carré ou la bande
+    bool holdsEnter_ = false; // cette Entrée vient de ramener un nombre dans sa plage
+    QPointF shownPosition() const; // la place de la couleur dans le carré
+    struct WebMark {
+        Channel channel;
+        QPointF shown, at;
+    };
+    std::optional<WebMark> webMark_;
     QWidget* typing_ = nullptr; // le champ en cours de saisie, que refresh() laisse tel quel
     QWidget *field_ = nullptr, *strip_ = nullptr, *newSwatch_ = nullptr, *oldSwatch_ = nullptr;
     std::array<QSpinBox*, 13> spins_{}; // T S L, L a b, R V B, C M J N

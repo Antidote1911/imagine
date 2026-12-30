@@ -1225,7 +1225,8 @@ Session* MainWindow::idleSession() const
 // Le calcul se fait à part : la fenêtre se redessine, et rien d'autre ne touche au document avant le résultat ou Annuler (Échap)
 void MainWindow::showWholeProgress(Session* session, const QString& label)
 {
-    auto* progress = new QProgressDialog(label, tr("Annuler"), 0, 0, this);
+    QWidget* const over = QApplication::activeModalWidget(); // l'espace Remplissage d'après le contenu, qui attend
+    auto* progress = new QProgressDialog(label, tr("Annuler"), 0, 0, over ? over : this);
     progress->setObjectName(QStringLiteral("wholeProgress"));
     progress->setWindowTitle(tr("Imagine"));
     progress->setWindowModality(Qt::ApplicationModal);

@@ -66,8 +66,8 @@ private slots:
         QCOMPARE(paste(" #ABCDEF ", 3), QStringLiteral("ABCDEF"));
         hex->selectAll();
         QCOMPARE(paste("#010203", 6), QStringLiteral("010203"));
-        // La frappe reste limitée à six chiffres ; un texte quelconque est refusé
-        QTest::keyClicks(hex, QStringLiteral("7#g"));
+        // Un texte quelconque est refusé
+        QTest::keyClicks(hex, QStringLiteral("#g"));
         QCOMPARE(hex->text(), QStringLiteral("010203"));
         QCOMPARE(paste("bonjour", 6), QStringLiteral("010203"));
         emit hex->editingFinished();

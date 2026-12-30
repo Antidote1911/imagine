@@ -533,7 +533,7 @@ void developInto(img::Document& doc, const Recipe& recipe, float scale)
     std::vector<float> pixels(size_t(w) * h * 4);
     const auto area = doc.bounds().translated(-layer.x, -layer.y);
     img::readRgba(layer.pixels, &doc.color, area, pixels.data());
-    img::cameraRawDevelop(pixels, w, h, recipe.settings, {0, scale, 1.8f});
+    img::cameraRawDevelop(pixels, w, h, recipe.settings, {.pixelScale = scale, .encodingGamma = 1.8f, .raw = true});
     img::writeRgba(layer.pixels, &doc.color, area, pixels.data());
 }
 

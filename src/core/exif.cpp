@@ -1,8 +1,10 @@
 #include "exif.h"
+#include "gps.h"
 
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <string_view>
 #include <tuple>
 
 namespace img {
@@ -177,7 +179,7 @@ bool exifSaysSrgb(std::span<const uint8_t> exif)
     return (f.little ? v[0] | v[1] << 8 : v[0] << 8 | v[1]) == 1;
 }
 
-ExifFields exifFields(std::span<const uint8_t> b)
+ExifFields exifFields(std::span<const uint8_t> b, std::optional<uint16_t> alone)
 {
     if (b.size() >= 6 && std::memcmp(b.data(), "Exif\0\0", 6) == 0) b = b.subspan(6);
     ExifFields out;
@@ -185,7 +187,7 @@ ExifFields exifFields(std::span<const uint8_t> b)
     const Tiff t{b.data(), b.size(), out.little = b[0] == 'I'};
     // BigTIFF : comptes et adresses sur 8 octets (PhotoCraft #4876)
     const bool wide = t.u16(2) == 43 && t.u16(4) == 8 && b.size() >= 16;
-    if (t.u16(2) != 42 && !wide) return out;
+    if (const uint16_t kind = t.u16(2); kind != 42 && kind != 0x55 && kind != 0x4F52 && kind != 0x5352 && !wide) return out; // RW2 et ORF aussi
     const size_t head = wide ? 8 : 2, step = wide ? 20 : 12, room = wide ? 8 : 4;
     const auto address = [&](size_t at) {
         if (!wide) return size_t{t.u32(at)};
@@ -222,12 +224,58 @@ ExifFields exifFields(std::span<const uint8_t> b)
         if (t.u16(e) == 34665) photo = to;
         if (t.u16(e) == 34853) gps = to;
     }
+    if (alone && *alone) {
+        (*alone == 34665 ? out.photo : out.gps) = read(first, [](uint16_t) { return true; });
+        return out;
+    }
     // Les petits répertoires d'abord : une énorme note du fabricant ne prend pas la place du lieu
     if (gps != first) out.gps = read(gps, [](uint16_t) { return true; });
     out.main = read(first, [](uint16_t tag) { return tag == 270 || tag == 271 || tag == 272 || tag == 305 || tag == 306 || tag == 315 || tag == 33432 || tag == 0xC62F; }); // 0xC62F : le numéro de série d'un DNG
     if (photo != first) out.photo = read(photo, [](uint16_t) { return true; });
-    if (out.photo.empty() && out.gps.empty()) out.main.clear();
+    if (!alone && out.photo.empty() && out.gps.empty()) out.main.clear();
     return out;
+}
+
+std::vector<uint8_t> rawExif(std::span<const uint8_t> f)
+{
+    if (f.size() < 100) return {};
+    const auto be32 = [&f](size_t at) { return Tiff{f.data(), f.size(), false}.u32(at); };
+    if (f[0] == f[1] && (f[0] == 'I' || f[0] == 'M')) {
+        const uint16_t kind = Tiff{f.data(), f.size(), f[0] == 'I'}.u16(2);
+        return kind == 0x55 || kind == 0x4F52 || kind == 0x5352 ? exifBlock(exifFields(f)) : std::vector<uint8_t>();
+    }
+    if (std::memcmp(f.data(), "FUJIFILMCCD-RAW", 15) == 0) {
+        const size_t at = be32(84), size = be32(88);
+        if (at < 100 || at >= f.size() || size > f.size() - at || std::memcmp(&f[at], "\xFF\xD8\xFF", 3) != 0) return {};
+        return exifBlock(exifFields(metadataBlocks(f.subspan(at, size)).exif));
+    }
+    if (std::memcmp(&f[4], "ftypcrx ", 8) != 0) return {};
+    // moov › uuid de Canon › CMT1 (appareil), CMT2 (prise de vue) et CMT4 (lieu) : trois TIFF d'un seul répertoire
+    ExifFields all;
+    const auto boxes = [&](size_t from, size_t to, auto&& found) {
+        for (size_t at = from; at + 8 <= to;) {
+            const size_t len = be32(at);
+            if (len < 8 || len > to - at) return;
+            found(std::string_view(reinterpret_cast<const char*>(&f[at + 4]), 4), at + 8, at + len);
+            at += len;
+        }
+    };
+    static constexpr uint8_t kCanon[] = {0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48};
+    boxes(0, f.size(), [&](std::string_view top, size_t in, size_t end) {
+        if (top != "moov") return;
+        boxes(in, end, [&](std::string_view kind, size_t from, size_t to) {
+            if (kind != "uuid" || to - from < 16 || std::memcmp(&f[from], kCanon, 16) != 0) return;
+            boxes(from + 16, to, [&](std::string_view name, size_t start, size_t stop) {
+                if (name != "CMT1" && name != "CMT2" && name != "CMT4") return;
+                ExifFields one = exifFields(f.subspan(start, stop - start), name == "CMT2" ? 34665 : name == "CMT4" ? 34853 : 0);
+                if (one.photo.empty() && one.gps.empty() && one.main.empty()) return;
+                all.little = one.little;
+                if (name == "CMT1") all.main = std::move(one.main);
+                else (name == "CMT2" ? all.photo : all.gps) = std::move(name == "CMT2" ? one.photo : one.gps);
+            });
+        });
+    });
+    return exifBlock(all);
 }
 
 std::vector<uint8_t> exifBlock(const ExifFields& f)

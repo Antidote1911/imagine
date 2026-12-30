@@ -5,6 +5,7 @@
 // sorte comme de develop(). Les chemins par régions, par tuiles, interruptibles et de la carte graphique ne sont pas
 // repris : seul compte le développement de l'image entière.
 #include "cameraraw.h"
+#include "rawtone.h"
 
 #include "parallel.h"
 
@@ -1758,6 +1759,12 @@ void cameraRawDevelop(std::vector<float>& px, int width, int height, const Camer
     if (width <= 0 || height <= 0) return;
     const auto w = static_cast<size_t>(width), h = static_cast<size_t>(height);
     if (px.size() < w * h * 4 || p.isIdentity()) return;
+    if (in.raw && hasRawTone(p)) {
+        rawTone(px, width, height, p);
+        CrInputs rest = in;
+        rest.raw = false;
+        return cameraRawDevelop(px, width, height, withoutRawTone(p), rest, floatDoc);
+    }
     std::optional<Grain> grain;
     if (p.grainAmount > 0.0f) {
         grain = Grain{1.0f + p.grainSize / 25.0f, p.grainRoughness / 100.0f, p.grainAmount / 100.0f * 0.12f, uint64_t{in.seed},

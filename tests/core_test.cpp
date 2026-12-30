@@ -1252,6 +1252,39 @@ static void testRawHighlights456()
     }
 }
 
+// Les mêmes règles pour une mosaïque X-Trans ; la méthode Malvar–He–Cutler laisse l'écrêtage de LibRaw (PhotoCraft #16532)
+static void testRawHighlightsXTrans462()
+{
+    const auto shot = [](std::array<double, 3> in) {
+        return bayerDng({}, {}, {[=](unsigned x, unsigned y) {
+            const bool disc = (x - 64.) * (x - 64.) + (y - 48.) * (y - 48.) < 400;
+            return unsigned((disc ? in : std::array<double, 3>{.2, .4, .2})[xtransColor(x, y)] * 65535 + .5);
+        }, {.5, 1, .5}, -2, true});
+    };
+    // La moyenne d'une tuile de la mosaïque
+    const auto at = [](const std::vector<uint8_t>& dng, RawDemosaic method, int x0, int y0) {
+        FlatImage image;
+        std::string error;
+        std::array<double, 3> v{};
+        if (!decodeRaw(dng, image, method, error)) return v;
+        for (int y = y0; y < y0 + 6; ++y)
+            for (int x = x0; x < x0 + 6; ++x)
+                for (int c = 0; c < 3; ++c) v[size_t(c)] += std::pow(readSample(image.at(size_t(y) * size_t(image.width) + size_t(x)), SampleType::U16, c), 1.8) / 36;
+        return v;
+    };
+    const auto spread = [](const std::array<double, 3>& v) { return (std::ranges::max(v) - std::ranges::min(v)) / std::ranges::max(v); };
+    for (const RawDemosaic method : {RawDemosaic::Ahd, RawDemosaic::Bilinear}) {
+        const auto plain = at(shot({.35, .7, .35}), method, 61, 45), green = at(shot({.6, 1, .6}), method, 61, 45), all = at(shot({1, 1, 1}), method, 61, 45);
+        CHECK(spread(plain) < .02);
+        CHECK(spread(green) < .04 && std::abs(std::ranges::max(green) - .3) < .015);
+        CHECK(spread(all) < .02 && std::abs(all[1] - .5) < .01);
+        const auto far = at(shot({.6, 1, .6}), method, 8, 8), same = at(shot({.35, .7, .35}), method, 8, 8);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::abs(far[c] - same[c]) < .0005);
+    }
+    const auto mhc = at(shot({.6, 1, .6}), RawDemosaic::Mhc, 61, 45);
+    CHECK(mhc[1] > .2 && mhc[1] < .26);
+}
+
 // Trois épingles du même flou : un seul niveau, le résultat exact d'une épingle (PhotoCraft #22245)
 static void testFieldBlurLevels456()
 {
@@ -1343,6 +1376,75 @@ static void testRawFiles()
     other[10 + 12 * 4 + 8] = 0x50, other[10 + 12 * 4 + 9] = 0xC3; // compression 50000
     CHECK(!decodeRaw(other, image, RawDemosaic::Ahd, error, nullptr, nullptr, &failure) && failure == RawFailure::Unsupported);
     CHECK(rawIsDng(dng) && !rawIsDng({}) && !rawPreview(other, image) && !rawPreview({}, image));
+}
+
+// Une photo RAW qu'on ouvre : Ombres, Hautes lumières, Clarté, Texture et Voile en lumière linéaire (PhotoCraft #3815)
+static void testRawTone462()
+{
+    using namespace img;
+    constexpr int w = 300, h = 120;
+    const auto image = [](int iw, int ih, auto light) {
+        std::vector<float> px(size_t(iw) * size_t(ih) * 4, 0.5f);
+        for (int y = 0; y < ih; ++y)
+            for (int x = 0; x < iw; ++x)
+                for (int c = 0; c < 3; ++c) px[(size_t(y) * size_t(iw) + size_t(x)) * 4 + size_t(c)] = std::pow(float(light(x, y, c)), 1 / 1.8f);
+        return px;
+    };
+    const auto bands = [](float scale) { return [scale](int x, int, int) { return scale * std::array{1 / 128.f, 1 / 16.f, 0.5f}[size_t(x * 3 / w)]; }; };
+    // Le gain au pixel (x, y), en diaphragmes
+    const auto gain = [](const std::vector<float>& before, const std::vector<float>& after, int iw, int x, int y, int c = 0) {
+        const size_t i = (size_t(y) * size_t(iw) + size_t(x)) * 4 + size_t(c);
+        return 1.8f * std::log2(after[i] / before[i]);
+    };
+    const auto run = [](std::vector<float> px, int iw, int ih, const CameraRaw& p, bool raw = true) {
+        cameraRawDevelop(px, iw, ih, p, {.encodingGamma = 1.8f, .raw = raw});
+        return px;
+    };
+    const auto px = image(w, h, bands(1));
+    {
+        const auto out = run(px, w, h, {.shadows = 100});
+        const float dark = gain(px, out, w, 50, 60), mid = gain(px, out, w, 150, 60), bright = gain(px, out, w, 250, 60);
+        CHECK(dark > 1.8f && dark < 2.3f && mid > 0 && mid < dark && bright < 0.06f);
+        for (int x = 50; x < 150; ++x) CHECK(gain(px, out, w, x, 60) <= dark + 5e-3f && gain(px, out, w, x, 60) >= mid - 5e-3f); // sans halo
+        CHECK(out[3] == 0.5f); // l'alpha reste
+        CHECK(out != run(px, w, h, {.shadows = 100}, false)); // le filtre garde son calcul
+    }
+    {
+        const auto out = run(px, w, h, {.highlights = -100});
+        const float dark = gain(px, out, w, 50, 60), bright = gain(px, out, w, 250, 60);
+        CHECK(dark < 0 && dark > -0.15f && bright < -0.8f && bright > -1.3f);
+    }
+    // L'exposition n'y change rien
+    for (const CameraRaw& p : {CameraRaw{.shadows = 100}, CameraRaw{.highlights = 40, .shadows = -60, .texture = -40, .clarity = 50}}) {
+        const auto low = image(w, h, bands(0.25f));
+        const auto a = run(px, w, h, p), b = run(low, w, h, p);
+        for (int x : {20, 99, 101, 150, 201, 280}) CHECK(std::abs(gain(px, a, w, x, 60) - gain(low, b, w, x, 60)) < 5e-3f);
+    }
+    // Clarté et Texture : l'amplitude d'un détail
+    const auto swing = [&](int iw, int ih, float amp, float period, const CameraRaw& p) {
+        const auto detail = image(iw, ih, [&](int x, int, int) { return std::exp2(-2.5f + amp * std::sin(float(x) * 6.2831853f / period)); });
+        const auto out = run(detail, iw, ih, p);
+        const auto range = [&](const std::vector<float>& v) {
+            float lo = 100, hi = -100;
+            for (int x = iw / 4; x < 3 * iw / 4; ++x) {
+                const float l = 1.8f * std::log2(v[(size_t(ih / 2) * size_t(iw) + size_t(x)) * 4]);
+                lo = std::min(lo, l), hi = std::max(hi, l);
+            }
+            return hi - lo;
+        };
+        return range(out) / range(detail);
+    };
+    const float up = swing(1232, 200, 0.25f, 40, {.clarity = 100}), down = swing(1232, 200, 0.25f, 40, {.clarity = -100});
+    CHECK(up > 1.5f && up < 3.5f && down < 0.8f && down > 0.1f);
+    const float fine = swing(2464, 160, 0.1f, 6, {.texture = 100}), coarse = swing(2464, 160, 0.1f, 600, {.texture = 100});
+    CHECK(fine > 1.15f && coarse < 1.05f && fine > coarse + 0.1f);
+    // Voile : le ciel voilé garde sa couleur, le sol s'assombrit ; à l'inverse, un voile uni
+    const std::array<std::array<float, 3>, 2> haze{{{0.55f, 0.6f, 0.7f}, {0.12f, 0.08f, 0.03f}}};
+    const auto hazy = image(400, 300, [&](int, int y, int c) { return haze[y < 150 ? 0 : 1][size_t(c)]; });
+    const auto clear = run(hazy, 400, 300, {.dehaze = 100}), veiled = run(hazy, 400, 300, {.dehaze = -100});
+    const auto light = [](const std::vector<float>& v, int x, int y, int c) { return std::pow(v[(size_t(y) * 400 + size_t(x)) * 4 + size_t(c)], 1.8f); };
+    for (int c = 0; c < 3; ++c) CHECK(std::abs(light(clear, 200, 40, c) - haze[0][size_t(c)]) < 0.02f && light(veiled, 200, 260, c) > haze[1][size_t(c)]);
+    CHECK(light(clear, 200, 260, 2) < 0.03f && light(clear, 200, 260, 0) <= 0.121f);
 }
 
 static void testCameraRaw()
@@ -24103,6 +24205,88 @@ static void testCameraRows()
     CHECK(exposure("0.4") == "0.4 s" && exposure("0.5") == "1/2 s" && exposure("2") == "2 s" && exposure("0").empty() && exposure("-1/0").empty());
     for (size_t n = 0; n < t.size(); ++n) readCamera(std::span(t).first(n), {});
     CHECK(readCamera({}, "<exif:FNumber>0/0</exif:FNumber>") == CameraRows{});
+}
+
+// Un RAW garde ses données de prise de vue même sans la forme d'un TIFF : RW2, ORF, RAF et CR3 (PhotoCraft #7791)
+static void testRawContainersExif462()
+{
+    using Bytes = std::vector<uint8_t>;
+    const auto word = [](Bytes& b, uint32_t v, int n) {
+        for (int i = 0; i < n; ++i) b.push_back(uint8_t(v >> 8 * i));
+    };
+    // Un répertoire de textes et d'entiers, à l'adresse at, ses valeurs derrière lui
+    struct Entry { uint32_t tag; std::string text; uint32_t value = 0; };
+    const auto directory = [&](Bytes& b, const std::vector<Entry>& entries) {
+        word(b, uint32_t(entries.size()), 2);
+        size_t far = b.size() + entries.size() * 12 + 4;
+        Bytes after;
+        for (const Entry& e : entries) {
+            word(b, e.tag, 2), word(b, e.text.empty() ? 4 : 2, 2), word(b, e.text.empty() ? 1 : uint32_t(e.text.size() + 1), 4);
+            word(b, e.text.empty() ? e.value : uint32_t(far + after.size()), 4);
+            if (e.text.empty()) continue;
+            after.insert(after.end(), e.text.begin(), e.text.end());
+            after.push_back(0);
+        }
+        word(b, 0, 4);
+        b.insert(b.end(), after.begin(), after.end());
+    };
+    const std::vector<Entry> main{{271, "Marque"}, {272, "Modele"}}, photo{{0x9003, "2024:02:17 12:40:19"}, {0xA434, "Objectif"}};
+    const auto start = [&](uint32_t kind) {
+        Bytes b{'I', 'I'};
+        word(b, kind, 2), word(b, 8, 4);
+        return b;
+    };
+    const auto whole = [&](uint32_t kind) {
+        Bytes sized = start(kind);
+        auto linked = main;
+        linked.push_back({34665, "", 1});
+        directory(sized, linked);
+        linked.back().value = uint32_t(sized.size());
+        Bytes b = start(kind);
+        directory(b, linked);
+        directory(b, photo);
+        b.resize(b.size() + 100);
+        return b;
+    };
+    const auto rows = [](const Bytes& file) {
+        const MetadataBlocks m = metadataBlocks(file);
+        const CameraRows r = readCamera(m.exif, m.xmp);
+        CHECK(exifFields(m.exif).photo.size() == 2); // un vrai bloc TIFF, qui s'écrit dans une copie
+        return r[0] == "Marque" && r[1] == "Modele" && r[3] == "Objectif" && r[10] == "2024-02-17 12:40:19";
+    };
+    for (const uint32_t kind : {0x55u, 0x4F52u, 0x5352u}) CHECK(rows(whole(kind)));
+    const auto big = [](Bytes& b, size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) b[at + size_t(i)] = uint8_t(v >> (24 - 8 * i));
+    };
+    // RAF : le JPEG est annoncé dans l'en-tête
+    const Bytes tiff = whole(42);
+    Bytes raf(200);
+    std::memcpy(raf.data(), "FUJIFILMCCD-RAW", 15);
+    const size_t len = tiff.size() + 8;
+    for (const int v : {0xFF, 0xD8, 0xFF, 0xE1, int(len >> 8), int(len & 255), int('E'), int('x'), int('i'), int('f'), 0, 0}) raf.push_back(uint8_t(v));
+    raf.insert(raf.end(), tiff.begin(), tiff.end());
+    raf.push_back(0xFF), raf.push_back(0xD9);
+    big(raf, 84, 200), big(raf, 88, uint32_t(raf.size() - 200));
+    CHECK(rows(raf));
+    // CR3 : des boîtes, un TIFF par répertoire
+    const auto box = [&](const char* name, const Bytes& body) {
+        Bytes b(4);
+        b.insert(b.end(), name, name + 4);
+        b.insert(b.end(), body.begin(), body.end());
+        big(b, 0, uint32_t(b.size()));
+        return b;
+    };
+    const auto join = [](Bytes a, const Bytes& b) {
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
+    };
+    Bytes one = start(42), two = start(42);
+    directory(one, main), directory(two, photo);
+    const Bytes canon{0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48};
+    const Bytes cr3 = join(box("ftyp", {'c', 'r', 'x', ' ', 0, 0, 0, 1, 'c', 'r', 'x', ' '}), box("moov", box("uuid", join(join(canon, box("CMT1", one)), box("CMT2", two)))));
+    CHECK(rows(cr3));
+    for (const Bytes& file : {raf, cr3, whole(0x55)})
+        for (size_t n = 0; n < file.size(); ++n) metadataBlocks(std::span(file).first(n));
 }
 
 // Données audio et vidéo (PhotoCraft, file_info_media_tests.rs) : lues sous tout préfixe, modifiées sans toucher au reste du paquet
@@ -60652,8 +60836,10 @@ static void testEllipseEdge()
     X(testDngCorrections451) \
     X(testSmartBlurRuns451) \
     X(testRawHighlights456) \
+    X(testRawHighlightsXTrans462) \
     X(testFieldBlurLevels456) \
     X(testCameraLook) \
+    X(testRawTone462) \
     X(testCameraRaw) \
     X(testRasterCodecs) \
     X(testPrintLayout) \
@@ -60661,6 +60847,7 @@ static void testEllipseEdge()
     X(testXmpPacket) \
     X(testMediaInfo) \
     X(testCameraRows) \
+    X(testRawContainersExif462) \
     X(testPngText) \
     X(testLayerCss) \
     X(testDuplicateAndGroup) \

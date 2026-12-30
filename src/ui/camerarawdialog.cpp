@@ -474,6 +474,7 @@ void CameraRawDialog::changed(const QString& key, const img::CameraRaw& s)
 
 void CameraRawDialog::opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop, bool edit)
 {
+    view_->setRaw();
     const QFileInfo file(path);
     setWindowTitle(tr("Camera Raw (%1)").arg(file.fileName()));
     if (!edit) findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->setText(tr("Ouvrir"));
