@@ -115,5 +115,7 @@ int main(int argc, char** argv)
         }
     }
     theme::apply(app);
+    // Un essai lit le document dès sa commande faite, même sur une machine lente ; ceux du calcul en retard règlent leur attente
+    Session::wholeWaitMs = 60000 * kPatience;
     return runTests(argc, argv);
 }

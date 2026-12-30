@@ -17,6 +17,7 @@
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QPainter>
+#include <QPixmapCache>
 #include <QSettings>
 
 #include <algorithm>
@@ -33,6 +34,12 @@ std::array<float, 3> rgbOf(const QColor& c)
 
 static QIcon gradientThumbnail(const img::GradientStops& stops, QSize size, bool diagonal)
 {
+    // La barre des tâches contextuelle refait sa liste à chaque étape : les vignettes déjà dessinées resservent
+    static_assert(sizeof(img::GradientStops::value_type) == 5 * sizeof(float));
+    const QString key = QStringLiteral("gradient/%1x%2/%3/").arg(size.width()).arg(size.height()).arg(diagonal) +
+                        QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(stops.data()), static_cast<qsizetype>(stops.size() * sizeof(stops[0]))).toBase64());
+    QPixmap drawn;
+    if (QPixmapCache::find(key, &drawn)) return QIcon(drawn);
     QImage im(size, QImage::Format_RGB32);
     // Chaque anti-diagonale partage une couleur, de l'angle supérieur gauche à l'angle inférieur droit.
     const int steps = size.width() - 1 + (diagonal ? size.height() - 1 : 0);
@@ -50,7 +57,9 @@ static QIcon gradientThumbnail(const img::GradientStops& stops, QSize size, bool
     QPainter p(&im);
     p.setPen(QColor(30, 30, 30));
     p.drawRect(0, 0, size.width() - 1, size.height() - 1);
-    return QIcon(QPixmap::fromImage(im));
+    drawn = QPixmap::fromImage(im);
+    QPixmapCache::insert(key, drawn);
+    return QIcon(drawn);
 }
 
 QIcon gradientPresetIcon(const img::GradientStops& stops, QSize size)

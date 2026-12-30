@@ -110,17 +110,13 @@ void Mask::normalize()
                 }
             }
             if (t == fullTile()) continue;
-            bool zero = true, full = true;
-            for (uint8_t v : t->v) {
-                zero = zero && v == 0;
-                full = full && v == 255;
-                if (!zero && !full) break;
-            }
-            if (zero) {
+            const uint8_t first = t->v[0];
+            if ((first != 0 && first != 255) || std::memcmp(t->v.data(), t->v.data() + 1, t->v.size() - 1) != 0) continue;
+            if (first) {
+                t = fullTile();
+            } else {
                 t.reset();
                 --count_;
-            } else if (full) {
-                t = fullTile();
             }
         }
     }
@@ -393,9 +389,13 @@ Mask Mask::fromBytes(int width, int height, const uint8_t* data, std::ptrdiff_t 
     for (int ty = 0; ty < m.ty_; ++ty) {
         for (int tx = 0; tx < m.tx_; ++tx) {
             const int cw = std::min(kTile, m.w_ - tx * kTile), ch = std::min(kTile, m.h_ - ty * kTile);
+            const auto row = [&](int y) { return data + (ty * kTile + y) * stride + tx * kTile; };
+            const auto blank = [&](int y) { return row(y)[0] == 0 && std::memcmp(row(y), row(y) + 1, static_cast<size_t>(cw) - 1) == 0; };
+            int used = 0; // une tuile vide n'est pas faite
+            while (used < ch && blank(used)) ++used;
+            if (used == ch) continue;
             auto t = std::make_shared<MaskTile>();
-            for (int y = 0; y < ch; ++y)
-                std::memcpy(t->v.data() + static_cast<size_t>(y) * kTile, data + (ty * kTile + y) * stride + tx * kTile, static_cast<size_t>(cw));
+            for (int y = used; y < ch; ++y) std::memcpy(t->v.data() + static_cast<size_t>(y) * kTile, row(y), static_cast<size_t>(cw));
             m.setTile(tx, ty, std::move(t));
         }
     }

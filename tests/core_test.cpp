@@ -8893,6 +8893,242 @@ static void testSmoothingPerSampleAndCorners()
     CHECK(!s.waiting() && out.back().y == 50);
 }
 
+// hasContent répond comme contentBounds, dans toutes les profondeurs ; un masque lu d'octets ne garde ni tuile vide ni reste
+static void testContentAndSparseMasks476()
+{
+    const Rect canvas{0, 0, 700, 600};
+    for (const auto& [mode, sample] : {std::pair{ColorMode::Rgb, SampleType::U8}, {ColorMode::Rgb, SampleType::U16}, {ColorMode::Rgb, SampleType::F32}, {ColorMode::Cmyk, SampleType::U16}}) {
+        DocumentColor color;
+        color.format = {mode, sample};
+        for (const Rect dot : {Rect{}, Rect{3, 4, 1, 1}, Rect{511, 300, 1, 1}, Rect{690, 590, 60, 60}, Rect{-90, 20, 30, 30}})
+            for (const float alpha : {0.f, 0.0005f, 1.f}) {
+                Plane p;
+                p.x = -37, p.y = 21;
+                const bool plain = color.format.plainRgb8();
+                if (!plain) p.pixels.setColor(std::make_shared<const DocumentColor>(color));
+                if (!dot.empty()) {
+                    const Rect at = dot.translated(-p.x, -p.y);
+                    if (plain) p.pixels.fillRect(at, {0, 0, 0, static_cast<uint8_t>(alpha * 255)});
+                    else {
+                        const auto n = static_cast<size_t>(color.format.channels());
+                        std::vector<float> px(static_cast<size_t>(at.w) * static_cast<size_t>(at.h) * n);
+                        for (size_t i = n - 1; i < px.size(); i += n) px[i] = alpha;
+                        writeNative(p.pixels, color, at, px.data());
+                    }
+                }
+                CHECK(hasContent(p) == !contentBounds(p).empty());
+                CHECK(hasContent(p, canvas) == !contentBounds(p).intersected(canvas).empty());
+                CHECK(hasContent(p) == (!dot.empty() && (plain ? alpha == 1 : alpha > 0)));
+            }
+    }
+    std::vector<uint8_t> v(static_cast<size_t>(canvas.w) * static_cast<size_t>(canvas.h));
+    const auto mask = [&] { return Mask::fromBytes(canvas.w, canvas.h, v.data(), canvas.w); };
+    CHECK(mask().empty() && mask() == Mask(canvas.w, canvas.h));
+    v[static_cast<size_t>(canvas.w) * 599 + 699] = 1; // le dernier pixel, dans une tuile coupée
+    v[static_cast<size_t>(canvas.w) * 255 + 255] = 200;
+    CHECK(mask().bounds() == (Rect{255, 255, 445, 345}) && mask().at(699, 599) == 1 && mask().at(255, 255) == 200 && mask().at(0, 0) == 0);
+    CHECK(!mask().tile(1, 0) && !mask().tile(0, 2) && mask().tile(2, 2));
+    std::ranges::fill(v, uint8_t(255));
+    CHECK(mask() == Mask::all(canvas.w, canvas.h));
+    v[0] = 0;
+    CHECK(mask().at(0, 0) == 0 && mask().at(1, 0) == 255 && mask().tile(1, 1) == Mask::all(canvas.w, canvas.h).tile(1, 1));
+}
+
+// Un dégradé, une couleur ou un motif répartis sur les rangées de tuiles : les pixels et les tuiles d'un seul fil
+static void testFillsSpreadOverTiles476()
+{
+    const Rect canvas{0, 0, 900, 820};
+    Plane base;
+    base.x = -37, base.y = 21;
+    for (int y = 0; y < canvas.h; y += 30)
+        for (int x = 0; x < canvas.w; x += 40)
+            if (y / 260 != 1 && (x / 280) % 2 == 0) base.pixels.fillRect({x, y, 40, 30}, {uint8_t(x / 8), uint8_t(y / 9), uint8_t((x + y) / 20), uint8_t(x < 700 ? 255 : 170)});
+    const Mask oval = Mask::ellipse(canvas.w, canvas.h, 90.5f, 30.f, 840.f, 700.f, true);
+    const auto same = [&](auto paint) {
+        Plane one = base, many = base;
+        Rect a;
+        {
+            const SerialScope alone;
+            a = paint(one);
+        }
+        CHECK(paint(many) == a && !a.empty());
+        CHECK(one.pixels.allocatedTiles() == many.pixels.allocatedTiles());
+        std::vector<uint8_t> p(static_cast<size_t>(canvas.w) * static_cast<size_t>(canvas.h) * 4), q(p.size());
+        one.pixels.readRect(canvas.translated(37, -21), p.data(), canvas.w * 4);
+        many.pixels.readRect(canvas.translated(37, -21), q.data(), canvas.w * 4);
+        CHECK(p == q);
+        return p;
+    };
+    std::vector<FillOptions> ways(7);
+    ways[1].opacity = 0.6f;
+    ways[2].mode = BlendMode::ColorBurn, ways[2].fillRule = true, ways[2].opacity = 0.7f;
+    ways[3].mode = BlendMode::Dissolve, ways[3].opacity = 0.5f;
+    ways[4].preserveTransparency = true;
+    ways[5].restore = true;
+    ways[6].mode = BlendMode::Multiply;
+    std::set<std::vector<uint8_t>> seen;
+    for (const Mask& selection : {Mask{}, oval})
+        for (const FillOptions& way : ways) {
+            GradientOptions g;
+            g.from = {200, 30, 10, 255};
+            g.to = {10, 90, 250, 0};
+            g.dither = true;
+            g.fill = way;
+            seen.insert(same([&](Plane& p) { return fillGradient(p, canvas, {100, 90}, {700, 600}, g, selection); }));
+            seen.insert(same([&](Plane& p) { return fillPattern(p, canvas, builtinPatterns()[0].items[1], selection, way); }));
+            seen.insert(same([&](Plane& p) { return fillColor(p, canvas, ToolColor{Rgba8{9, 200, 40, 255}}, selection, way); }));
+        }
+    CHECK(seen.size() > 30);
+}
+
+// Gomme magique : l'effacement réparti sur les tuiles et la région, contre la formule appliquée pixel par pixel
+static void testMagicErasePixelByPixel476()
+{
+    const int W = 700, H = 560;
+    for (const bool empty : {false, true}) {
+        Plane base;
+        base.x = -37, base.y = 21;
+        for (int y = 0; y < H; y += 6)
+            for (int x = 0; x < W; x += 5) {
+                const int a = (x / 90 + y / 70) % 4 == 3 ? (x + y) % 200 : 255;
+                if (empty && x < 300) continue;
+                base.pixels.fillRect({x, y, 5, 6}, {uint8_t((x * 3 + y) % 60 * a / 255), uint8_t(y / 9 * a / 255), uint8_t(x * y % 41 * a / 255), uint8_t(a)});
+            }
+        std::vector<uint8_t> px(static_cast<size_t>(W) * H * 4);
+        base.pixels.readRect({-base.x, -base.y, W, H}, px.data(), W * 4);
+        for (const bool contiguous : {false, true}) {
+            Mask region = wandRegion(px.data(), W, H, W * 4, 400, 300, 38, contiguous, false, nullptr, nullptr, WandDistance::HalvedPairs);
+            {
+                const SerialScope alone;
+                CHECK(region == wandRegion(px.data(), W, H, W * 4, 400, 300, 38, contiguous, false, nullptr, nullptr, WandDistance::HalvedPairs));
+            }
+            CHECK(!region.empty());
+            magicEraserFringe(px.data(), W, H, W * 4, 400, 300, 38, region);
+            const Mask oval = Mask::ellipse(W, H, 60.5f, 40.f, 640.f, 500.5f, true);
+            const Rgba8 red{200, 30, 10, 255};
+            for (const Mask& selection : {Mask{}, oval})
+                for (const Rgba8* lock : {static_cast<const Rgba8*>(nullptr), &red})
+                    for (const float amount : {1.f, 128 / 255.f}) {
+                        Plane quick = base;
+                        const Rect dirty = magicErase(quick, {0, 0, W, H}, region, amount, selection, lock);
+                        Rect seen;
+                        int wrong = 0;
+                        for (int y = 0; y < H; ++y)
+                            for (int x = 0; x < W; ++x) {
+                                const Rgba8 p = base.pixels.pixel(x - base.x, y - base.y), q = quick.pixels.pixel(x - base.x, y - base.y);
+                                const float k = region.at(x, y) / 255.0f * amount * (selection.empty() ? 1.0f : selection.at(x, y) / 255.0f);
+                                const auto to = [&](uint8_t v, uint8_t c) { return static_cast<uint8_t>(k <= 0 ? v : std::lround(lock ? v + (c * (p.a / 255.0f) - v) * k : v * (1 - k))); };
+                                const Rgba8 wanted{to(p.r, red.r), to(p.g, red.g), to(p.b, red.b), lock ? p.a : to(p.a, 0)};
+                                wrong += !(q == wanted);
+                                if (!(q == p)) seen = seen.united({x, y, 1, 1});
+                            }
+                        CHECK(wrong == 0);
+                        CHECK(dirty == seen && !dirty.empty());
+                    }
+        }
+    }
+}
+
+// Aérographe et angles arrondis : un pinceau que le lissage retient ne refait pas l'arc qui l'y mène (PhotoCraft a13686a54f)
+static void testHeldBrushKeepsItsArc476()
+{
+    for (const double every : {4.0, 16.0, 40.0})
+        for (const bool curved : {false, true})
+            for (const bool catchUp : {false, true}) {
+                Plane layer;
+                BrushSettings b;
+                b.size = 2;
+                b.spacing = 1;
+                b.pressureSize = false;
+                b.buildUp = true;
+                b.buildUpRate = 60;
+                BrushStroke stroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 300, 300});
+                std::vector<std::pair<float, float>> dabs;
+                stroke.setDabColor([&](float x, float y) {
+                    dabs.emplace_back(x, y);
+                    return Rgba8{0, 0, 0, 255};
+                });
+                const auto at = [&](int i) {
+                    const double a = std::min(i, 12) * std::numbers::pi / 24;
+                    return curved ? SmoothPoint{10 + 150 * std::sin(a), 160 - 150 * std::cos(a), 1, i * every} : SmoothPoint{10.0 + std::min(i, 12) * 12, 30, 1, i * every};
+                };
+                StrokeSmoother smoother({.amount = 0.5f, .catchUp = catchUp}, 1);
+                std::vector<SmoothPoint> out;
+                const auto draw = [&](double ms) {
+                    for (const SmoothPoint& p : out) stroke.lineTo(float(p.x), float(p.y), p.pressure);
+                    out.clear();
+                    stroke.advanceTime(ms);
+                };
+                smoother.push(at(0), out);
+                stroke.begin(float(out[0].x), float(out[0].y), 1);
+                out.clear();
+                for (int i = 1; i < 40; ++i) smoother.push(at(i), out), draw(i * every); // les derniers points au même endroit
+                smoother.finish(out);
+                draw(40 * every);
+                // Droit ou en quart de tour, le trait n'avance que vers la droite ; l'attente répète la place du dernier tampon
+                float back = 0;
+                size_t held = 0;
+                for (size_t i = 1; i < dabs.size(); ++i) {
+                    back = std::max(back, dabs[i - 1].first - dabs[i].first);
+                    held += dabs[i] == dabs[i - 1];
+                }
+                CHECK(dabs.size() > 8 && held > 4);
+                CHECK(back < 1e-3f);
+            }
+}
+
+// Filtres et réglages d'une copie du document, calculés dans un autre fil pendant que l'interface peint, compose et change les
+// réglages de couleur : le résultat de l'appel (à jouer aussi avec ThreadSanitizer)
+static void testFiltersApart476()
+{
+    ColorSettings& colors = colorSettings();
+    const ColorSettings was = colors;
+    Adjustment hue{.kind = Adjustment::Kind::HueSaturation};
+    hue.hue = 40, hue.saturation = 30;
+    using Filter = std::function<Rect(Plane&, const Rect&, const Mask&)>;
+    const Filter filters[] = {
+        [](Plane& p, const Rect& doc, const Mask& sel) { return applyFilter(p, doc, sel, false, [](FloatImage& px, int w, int h, int, int) { gaussianBlur(px, w, h, 5); }, false, FilterReach::Layer); },
+        [hue](Plane& p, const Rect& doc, const Mask& sel) { return applyAdjustment(p, doc, hue, sel); },
+        [](Plane& p, const Rect& doc, const Mask& sel) { return equalize(p, doc, sel, false); },
+    };
+    for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Cmyk}) {
+        Document doc(700, 500);
+        if (!doc.layerCount()) doc.addLayer("Calque");
+        for (int y = 0; y < 500; y += 5)
+            for (int x = 0; x < 700; x += 7) doc.layer(0).pixels.fillRect({x, y, 7, 5}, {uint8_t(x * 3 + y), uint8_t(y / 2), uint8_t(x * y % 251), uint8_t(x < 600 ? 255 : 130)});
+        if (mode == ColorMode::Cmyk) CHECK(convertMode(doc, ColorMode::Cmyk, false, "Fond"));
+        doc.setSelection(Mask::rect(700, 500, {40, 30, 500, 400}));
+        const auto pixels = [](const Plane& p) {
+            std::vector<uint8_t> px(700 * 500 * 4);
+            p.pixels.readRect({0, 0, 700, 500}, px.data(), 700 * 4);
+            return px;
+        };
+        for (const Filter& filter : filters) {
+            colors = was;
+            Document direct = doc;
+            const Rect changed = filter(direct.layer(0), direct.bounds(), direct.selection());
+            CHECK(!changed.empty());
+            Document made = doc, shown = doc;
+            Rect apart;
+            std::atomic<bool> done = false;
+            std::thread worker(withColorSettings([&] {
+                apart = filter(made.layer(0), made.bounds(), made.selection());
+                done.store(true, std::memory_order_relaxed); // ne synchronise rien
+            }));
+            for (int i = 0; i < 4 || !done.load(std::memory_order_relaxed); ++i) {
+                colors.rgb = i % 2 ? "display-p3" : "adobe-rgb-compat";
+                colors.blackPoint = i % 2;
+                shown.layer(0).pixels.fillRect({(i * 37) % 600, (i * 53) % 400, 60, 60}, {uint8_t(i), 20, 30, 255});
+                std::vector<uint8_t> view(200 * 200 * 4);
+                shown.composite({(i * 91) % 500, (i * 31) % 300, 200, 200}, view.data(), 200 * 4);
+            }
+            worker.join();
+            CHECK(apart == changed && pixels(made.layer(0)) == pixels(direct.layer(0)));
+        }
+    }
+    colors = was;
+}
+
 // Tracé de pixels peints d'un clic du Crayon en (99,4 ; 99,4), lignes séparées par « / » (masques de PhotoCraft)
 static std::string pencilMask(float size, float angle, float roundness)
 {
@@ -41833,7 +42069,7 @@ struct CurveOracle {
 static void testCurvesLightAndSumsCostTheirArea()
 {
     using K = FilterLayer::Kind;
-    enum What { CurvedPixels, CurvedGroup, CurvedFill, CurvedAdjustment, ComparedAdjustment, Exposure, Highlights, Sums, CurvedFilter, ComparedSums, CurvedMultiply, Count };
+    enum What { CurvedPixels, CurvedGroup, CurvedFill, CurvedAdjustment, ComparedAdjustment, Exposure, Highlights, Sums, CurvedFilter, ComparedSums, CurvedMultiply, Count, FilterOverCurve = Count + 1, FilterOverCompared };
     const auto scene = [](int w, int h, ColorMode mode, int ground, int count, int only, bool everywhere) {
         Document d(w, h);
         std::vector<Layer> out;
@@ -41862,7 +42098,7 @@ static void testCurvesLightAndSumsCostTheirArea()
         };
         for (int k = 0; k < count; ++k) {
             const int what = only >= 0 ? only : k % Count;
-            const size_t side = static_cast<size_t>(k / Count) % 2;
+            const size_t side = what > Count ? 1 : static_cast<size_t>(k / Count) % 2;
             Layer l;
             l.vmask = shape(k);
             const auto curve = [&] { l.advanced.curves = curveOn(mode, 0, side, {{0, .2f}, {.5f, .9f}, {1, .4f}}); };
@@ -41912,6 +42148,9 @@ static void testCurvesLightAndSumsCostTheirArea()
             if (what == Sums || what == ComparedSums) sums(k / Count + (what == ComparedSums ? 3 : 0));
             if (what == ComparedSums) l.advanced.blendIf[0][side].white[0] = 160;
             if (what == CurvedFilter) sums(k / Count + 1), curve();
+            // Ce qui est dessous est seul comparé
+            if (what == FilterOverCurve) sums(k), curve();
+            if (what == FilterOverCompared) sums(k), l.advanced.blendIf[0][1].black[1] = 130;
             out.push_back(l);
         }
         d.restore(std::move(out), 0);
@@ -41919,8 +42158,9 @@ static void testCurvesLightAndSumsCostTheirArea()
     };
     for (const int ground : {0, 1, 2})
         for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}})
-            for (int only = -1; only < Count; ++only) {
-                if (only >= 0 && (mode != ColorMode::Rgb || depth == SampleType::U8) && only != CurvedPixels && (mode != ColorMode::Lab || (only != CurvedAdjustment && only != ComparedAdjustment))) continue;
+            for (int only = -1; only <= FilterOverCompared; ++only) {
+                if (only == Count) continue;
+                if (only >= 0 && only < Count && (mode != ColorMode::Rgb || depth == SampleType::U8) && only != CurvedPixels && (mode != ColorMode::Lab || (only != CurvedAdjustment && only != ComparedAdjustment))) continue;
                 const int count = only < 0 ? 2 * Count : 3;
                 Document quick = scene(420, 300, mode, ground, count, only, false), whole = scene(420, 300, mode, ground, count, only, true);
                 for (Document* d : {&quick, &whole}) {
@@ -41999,7 +42239,7 @@ static void testCurvesLightAndSumsCostTheirArea()
     for (const auto& [only, mode, ground] : {std::tuple{CurvedPixels, ColorMode::Rgb, 0}, {CurvedAdjustment, ColorMode::Rgb, 0}, {ComparedAdjustment, ColorMode::Rgb, 0}, {Exposure, ColorMode::Rgb, 0},
                                              {Sums, ColorMode::Rgb, 0}, {CurvedPixels, ColorMode::Rgb, 1}, {CurvedGroup, ColorMode::Rgb, 1}, {CurvedPixels, ColorMode::Lab, 0},
                                              {CurvedPixels, ColorMode::Lab, 1}, {CurvedFilter, ColorMode::Rgb, 1}, {CurvedFilter, ColorMode::Rgb, 2}, {ComparedSums, ColorMode::Rgb, 1},
-                                             {CurvedAdjustment, ColorMode::Rgb, 1}, {ComparedAdjustment, ColorMode::Rgb, 1}}) {
+                                             {CurvedAdjustment, ColorMode::Rgb, 1}, {ComparedAdjustment, ColorMode::Rgb, 1}, {FilterOverCurve, ColorMode::Rgb, 1}, {FilterOverCompared, ColorMode::Rgb, 1}}) {
         const auto best = [&](bool everywhere) {
             Document d = scene(1500, 1000, ColorMode::Rgb, ground, 4, only, everywhere);
             if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
@@ -62085,6 +62325,11 @@ static void testEllipseEdge()
     X(testBrushTextureDualPose) \
     X(testSmoothing) \
     X(testSmoothingPerSampleAndCorners) \
+    X(testHeldBrushKeepsItsArc476) \
+    X(testMagicErasePixelByPixel476) \
+    X(testFillsSpreadOverTiles476) \
+    X(testContentAndSparseMasks476) \
+    X(testFiltersApart476) \
     X(testAbr) \
     X(testStrokeTail) \
     X(testSharedDabs) \

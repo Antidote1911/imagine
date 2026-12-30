@@ -764,6 +764,32 @@ Rect contentBounds(const Plane& layer)
     return all.empty() ? Rect{} : all.translated(layer.x, layer.y);
 }
 
+static bool contentIn(const Plane& layer, const Rect* area)
+{
+    const DocumentColor* color = layer.pixels.color().get();
+    return std::ranges::any_of(layer.pixels.tiles(), [&](const auto& entry) {
+        const auto& [key, t] = entry;
+        const Rect tile{tileKeyX(key) * kTile, tileKeyY(key) * kTile, kTile, kTile};
+        const Rect part = area ? tile.intersected(area->translated(-layer.x, -layer.y)) : tile;
+        if (part.empty()) return false;
+        if (t->gray) return true;
+        for (int y = part.y; y < part.bottom(); ++y) {
+            const uint8_t* const row = t->at(part.x - tile.x, y - tile.y);
+            for (int x = 0; x < part.w; ++x)
+                if (row[x * 4 + 3]) return true;
+        }
+        if (!color) return false;
+        const std::shared_ptr<const NativePixels> exact = nativeOf(t.get(), *color); // un alpha trop faible pour 8 bits
+        const int n = color->format.channels();
+        for (int y = part.y; y < part.bottom(); ++y)
+            for (int x = part.x; x < part.right(); ++x)
+                if (readSample(exact->at(0, y - tile.y), color->format.sample, (x - tile.x) * n + n - 1) > 0) return true;
+        return false;
+    });
+}
+bool hasContent(const Plane& layer, Rect area) { return contentIn(layer, &area); }
+bool hasContent(const Plane& layer) { return contentIn(layer, nullptr); }
+
 Rect coverageBounds(const Plane& mask)
 {
     const float fill = mask.pixels.fillValue().r / 255.f;

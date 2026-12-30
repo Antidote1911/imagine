@@ -1054,29 +1054,46 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             for (int i = -kr; i <= kr; ++i) ks += kernel[static_cast<size_t>(i + kr)] = std::exp(-(i * i) / (2 * kProtectSigma * kProtectSigma));
             for (float& v : kernel) v /= ks;
             // Flou séparable de la zone de travail, en prémultiplié
-            std::vector<float> h(static_cast<size_t>(aw) * ah * 4, 0.0f);
+            // Une ligne entière par coefficient, dans le même ordre pour chaque pixel : le processeur en fait plusieurs à la fois
+            std::vector<float>& h = detailBlur_;
+            if (h.size() < static_cast<size_t>(aw) * ah * 4) h.resize(static_cast<size_t>(aw) * ah * 4);
             parallelRows(ah, static_cast<size_t>(aw) * ah, [&](int y) {
-                for (int x = 0; x < aw; ++x) {
-                    float* o = &h[(static_cast<size_t>(y) * aw + x) * 4];
-                    for (int i = -kr; i <= kr; ++i) {
-                        const float* p = at(area.x + x + i, area.y + y);
-                        const float w = kernel[static_cast<size_t>(i + kr)];
-                        for (int c = 0; c < 3; ++c) o[c] += w * p[c] * p[3];
-                        o[3] += w * p[3];
-                    }
+                thread_local std::vector<float> line, alpha; // les bords répétés, et l'alpha de chaque valeur (1 pour l'alpha même)
+                const size_t n = static_cast<size_t>(aw) * 4;
+                line.resize(n + static_cast<size_t>(8 * kr));
+                alpha.resize(line.size());
+                for (int x = -kr; x < aw + kr; ++x) {
+                    const float* p = at(area.x + x, area.y + y);
+                    float *to = &line[static_cast<size_t>(x + kr) * 4], *a = &alpha[static_cast<size_t>(x + kr) * 4];
+                    std::copy_n(p, 4, to);
+                    a[0] = a[1] = a[2] = p[3], a[3] = 1;
+                }
+                float* const o = &h[static_cast<size_t>(y) * n];
+                std::fill_n(o, n, 0.0f);
+                for (size_t i = 0; i < kernel.size(); ++i) {
+                    const float w = kernel[i], *const p = &line[i * 4], *const a = &alpha[i * 4];
+                    for (size_t j = 0; j < n; ++j) o[j] += w * p[j] * a[j];
                 }
             });
             rows([&](int y) {
-                for (int x = 0; x < bw; ++x) {
-                    const float k = cov[static_cast<size_t>(y) * bw + x] * s_.strength * detailShare_;
+                const float* const covers = &cov[static_cast<size_t>(y) * bw];
+                int x0 = 0, x1 = bw;
+                while (x0 < x1 && !(covers[x0] > 0)) ++x0;
+                while (x1 > x0 && !(covers[x1 - 1] > 0)) --x1;
+                if (x0 == x1) return;
+                thread_local std::vector<float> sums;
+                const size_t n = static_cast<size_t>(x1 - x0) * 4;
+                sums.assign(n, 0.0f);
+                for (int i = -kr; i <= kr; ++i) {
+                    const int sy = std::clamp(box.y + y + i, area.y, area.bottom() - 1) - area.y;
+                    const float w = kernel[static_cast<size_t>(i + kr)], *const p = &h[(static_cast<size_t>(sy) * aw + (box.x + x0 - area.x)) * 4];
+                    float* const o = sums.data();
+                    for (size_t j = 0; j < n; ++j) o[j] += w * p[j];
+                }
+                for (int x = x0; x < x1; ++x) {
+                    const float k = covers[x] * s_.strength * detailShare_;
                     if (k <= 0) continue;
-                    float bl[4] = {};
-                    for (int i = -kr; i <= kr; ++i) {
-                        const int sy = std::clamp(box.y + y + i, area.y, area.bottom() - 1) - area.y;
-                        const float* p = &h[(static_cast<size_t>(sy) * aw + (box.x + x - area.x)) * 4];
-                        const float w = kernel[static_cast<size_t>(i + kr)];
-                        for (int c = 0; c < 4; ++c) bl[c] += w * p[c];
-                    }
+                    const float* const bl = &sums[static_cast<size_t>(x - x0) * 4];
                     float* px = &out[(static_cast<size_t>(y) * bw + x) * 4];
                     for (int c = 0; c < 3; ++c) {
                         const float blurred = bl[3] > 1e-6f ? bl[c] / bl[3] : px[c];
@@ -1438,8 +1455,9 @@ std::optional<Rect> RetouchStroke::smudgeAlong(Rect swept, const std::vector<flo
             }
         });
     }
-    Rect changed;
-    for (int y = 0; y < area.h; ++y)
+    std::vector<std::pair<int, int>> spans(static_cast<size_t>(area.h)); // ce que chaque ligne change, bout compris
+    parallelRows(area.h, count, [&](int y) {
+        int first = area.w, last = 0;
         for (int x = 0; x < area.w; ++x) {
             const size_t i = static_cast<size_t>(y) * aw + static_cast<size_t>(x);
             if (!touched[i]) continue;
@@ -1448,8 +1466,13 @@ std::optional<Rect> RetouchStroke::smudgeAlong(Rect swept, const std::vector<flo
             toPremultiplied(&work[i * 4], q);
             if (std::memcmp(q, &bytes[i * 4], 4) == 0) continue;
             std::memcpy(&bytes[i * 4], q, 4);
-            changed = changed.united({area.x + x, area.y + y, 1, 1});
+            first = std::min(first, x), last = x + 1;
         }
+        spans[static_cast<size_t>(y)] = {first, last};
+    });
+    Rect changed;
+    for (int y = 0; y < area.h; ++y)
+        if (const auto [first, last] = spans[static_cast<size_t>(y)]; first < last) changed = changed.united({area.x + first, area.y + y, last - first, 1});
     if (!changed.empty()) layer_.pixels.writeRect(changed.translated(-layer_.x, -layer_.y), &bytes[index(changed.x, changed.y) * 4], static_cast<std::ptrdiff_t>(aw * 4));
     return changed;
 }

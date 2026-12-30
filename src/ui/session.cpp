@@ -5477,7 +5477,7 @@ bool Session::focusAreaMerged() const
 {
     if (grayTarget() || !allColorsTargeted()) return true;
     const img::Layer* l = doc_.activeLayer();
-    return l && l->hasPixels() && doc_.hasSelection() && img::contentBounds(*l).empty();
+    return l && l->hasPixels() && doc_.hasSelection() && !img::hasContent(*l);
 }
 
 bool Session::focusAreaSelectsNothing() const
@@ -7303,7 +7303,12 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
             }
         }
     } else if (allLayers) doc_.composite(bounds, sample.bits(), sample.bytesPerLine());
-    else layer->pixels.readRect(bounds.translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
+    else {
+        uint8_t* const to = sample.bits();
+        const auto stride = sample.bytesPerLine();
+        img::parallelRows(bounds.h, static_cast<size_t>(bounds.w) * static_cast<size_t>(bounds.h),
+                          [&](int y) { layer->pixels.readRect({-layer->x, y - layer->y, bounds.w, 1}, to + y * stride, stride); });
+    }
     // Avec une sélection nette (pixels tout ou rien), la zone contiguë se cherche dans son rectangle englobant,
     // pixels sélectionnés ou non ; un clic hors de ce rectangle ne trouve rien (mesuré par PhotoCraft)
     img::Rect area = bounds;
@@ -7334,9 +7339,12 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
                                                antialias && !rgb8, nullptr, nullptr, distance);
     if (antialias && rgb8) img::magicEraserFringe(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, local);
     if (local.empty()) return false;
-    std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
-    for (int y = 0; y < area.h; ++y) local.readRow(y, 0, area.w, &full[static_cast<size_t>(area.y + y) * doc_.width() + area.x]);
-    const img::Mask region = img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width());
+    const img::Mask region = [&] {
+        if (area == bounds) return std::move(local);
+        std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
+        for (int y = 0; y < area.h; ++y) local.readRow(y, 0, area.w, &full[static_cast<size_t>(area.y + y) * doc_.width() + area.x]);
+        return img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width());
+    }();
     // Une région tout entière hors de la sélection n'efface rien et ne fait pas d'état d'historique (PhotoCraft #11997)
     if (doc_.hasSelection()) {
         const img::Rect rb = region.bounds();
@@ -10013,13 +10021,13 @@ bool Session::canPuppetWarp(bool whole) const
     if (warpsSeveral()) return false;
     if (l && l->smart) {
         if (!l->visible || floating_ || !l->smart->contents || !smartFilterTarget() || l->pixelsLocked()) return false;
-        return !(whole && doc_.hasSelection()) && !img::contentBounds(*l).empty();
+        return !(whole && doc_.hasSelection()) && img::hasContent(*l);
     }
     // L'arrière-plan : la Marionnette, sur ses pixels sélectionnés, sauf en Couleurs indexées (PhotoCraft #29674)
     if (l && l->background && (whole || !doc_.hasSelection() || doc_.color.format.mode == img::ColorMode::Indexed || !allColorsTargeted())) return false;
     if (!l || !l->visible || floating_ || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->frame) return false;
     if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask)) return false;
-    return !img::contentBounds(*l).empty();
+    return img::hasContent(*l);
 }
 
 bool Session::puppetWarpNeedsPixels() const
@@ -12772,7 +12780,7 @@ bool Session::textBecomesPixels(const img::TextContent& t) const
     // En Multicouche 8 bits, sur l'arrière-plan vide seul, vers toutes les encres ou celle qui est ciblée (PhotoCraft #17919)
     return doc_.color.format.sample == img::SampleType::U8 && !inQuickMask() && !doc_.maskView && !editingMask() &&
            (spotTarget() || allInks()) && std::ranges::all_of(doc_.layers(), [&](const img::Layer& l) {
-        return l.text ? &l == doc_.activeLayer() : l.background && img::contentBounds(l).empty();
+        return l.text ? &l == doc_.activeLayer() : l.background && !img::hasContent(l);
     });
 }
 
@@ -13781,7 +13789,20 @@ bool Session::changeTarget(const Filter& filter, const QString& label)
     };
     const auto made = std::make_shared<Made>();
     const auto kept = std::make_shared<bool>(false);
-    changeWhole(label, [made, filter, channel = alphaTarget(), mask = editingMask(), color = img::coverageColor(doc_.color.format.sample)](img::Document& doc) {
+    // Le calque de la commande, même si un autre devient actif d'ici là ; ses réglages de couleur, même si le calcul est à refaire
+    const uint64_t uid = doc_.activeLayer()->uid;
+    const int channel = alphaTarget();
+    const bool mask = editingMask();
+    const auto indexOf = [uid](const img::Document& doc) {
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.layer(i).uid == uid) return i;
+        return -1;
+    };
+    changeWhole(label, [made, filter, indexOf, channel, mask, color = img::coverageColor(doc_.color.format.sample), colors = img::colorSettings()](img::Document& doc) {
+        const img::ColorSettingsScope scope(colors);
+        const int layerAt = indexOf(doc);
+        if (layerAt < 0) return false;
+        if (layerAt != doc.activeOrNone()) doc.setActive(layerAt);
         img::Plane* target = nullptr;
         if (channel >= 0) {
             if (channel < static_cast<int>(doc.channels.size())) target = &doc.channels[static_cast<size_t>(channel)].plane;
@@ -13793,7 +13814,11 @@ bool Session::changeTarget(const Filter& filter, const QString& label)
         made->changed = filter(*target, doc.bounds(), doc.selection());
         made->plane = *target;
         return !made->changed.empty();
-    }, [this, made, kept, label](const img::Document&) {
+    }, [this, made, kept, label, indexOf, channel, mask](const img::Document&) {
+        if (const int layerAt = indexOf(doc_); layerAt < 0) return;
+        else if (layerAt != doc_.activeOrNone()) setActiveLayer(layerAt);
+        if (channel != alphaTarget()) selectChannel(channel < 0 ? -1 : img::alphaBase(doc_) + channel, false);
+        if (channel < 0 && mask != editingMask()) setEditingMask(mask);
         img::Plane* target = paintTarget();
         if (!target) return;
         *target = std::move(made->plane);

@@ -522,6 +522,13 @@ constexpr int kPatience = 6;
 constexpr int kPatience = 1;
 #endif
 
+// Les valeurs d'ouverture de la boîte sont retenues : Ctrl+Z pourra les rendre. Une boîte sans pas à elle répond tout de suite
+inline bool stepsKept(const QDialog* dialog)
+{
+    const auto* steps = dialog->findChild<QObject*>(QStringLiteral("dialogSteps"));
+    return !steps || QTest::qWaitFor([&] { return steps->property("ready").toBool(); }, 5000 * kPatience);
+}
+
 // Lance le vrai programme imagine-cli dans dir ; les messages sont en français, ou dans la langue donnée
 struct CliRun {
     int code = -1;
