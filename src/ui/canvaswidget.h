@@ -412,6 +412,7 @@ public:
     // Un cadre en cours de glisser revient où le glisser l'a pris : Échap, ou un autre outil choisi bouton tenu
     bool cancelFrameGesture();
     void cancelToolGesture(); // à appeler avant de changer d'outil
+    bool cancelHandleGesture(); // Échap pendant le glisser d'une tranche, d'un repère, d'un point ou d'un segment de tracé
     bool cancelMoveGesture(); // Échap pendant un déplacement ou une sélection à la souris
     // Reprend le calque de texte i en saisie (l'outil Texte doit être actif) ; docPos : le point d'insertion sous ce
     // point, sinon tout le texte est sélectionné (double-clic sur la vignette, comme dans Photoshop)
@@ -791,6 +792,7 @@ private:
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
     bool guideVertical_ = false, guideFlip_ = false, guideMoved_ = false, guideTurn_ = false; // guideTurn_ : pris avec Alt
     QPointF guideAt_;
+    double guideFrom_ = 0; // où était le repère glissé : Échap l'y remet
     std::vector<int> selectedGuides_;
     std::optional<QRectF> selectionTarget() const; // la sélection en cours, si elle attire le geste (PhotoCraft #6290, #28094)
     QPointF perspectiveStart(QPointF press, Qt::KeyboardModifiers mods) const; // où commence un cadre de recadrage de perspective
@@ -1118,6 +1120,7 @@ private:
     QPointF sliceStart_, sliceEnd_, slicePress_; // slicePress_ : l'appui, avant l'aimantation
     QPoint sliceLast_;
     QRect sliceOrig_;
+    std::vector<img::Slice> sliceBefore_; // toutes, à l'appui : Échap les remet
     int sliceHandle_ = -1;
     bool sliceMoved_ = false;
     Qt::KeyboardModifiers sliceMods_;

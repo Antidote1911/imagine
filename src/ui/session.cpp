@@ -5008,6 +5008,12 @@ const img::Slice* Session::slice(uint32_t id) const
     return nullptr;
 }
 
+void Session::restoreSlices(std::vector<img::Slice> slices)
+{
+    doc_.slices = std::move(slices);
+    emit slicesChanged();
+}
+
 bool Session::moveSlicesBy(QPoint delta, const QString& label)
 {
     bool moved = false;

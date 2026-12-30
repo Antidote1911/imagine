@@ -3459,6 +3459,60 @@ bool CanvasWidget::cancelFrameGesture()
     return true;
 }
 
+// Les copies d'un glisser avec Alt, en dernier et seules choisies, s'en vont
+static void dropCopies(img::Path& path, const std::set<std::pair<int, int>>& chosen)
+{
+    std::set<int> copies;
+    for (const auto& [si, ki] : chosen) copies.insert(si);
+    path.subpaths.resize(path.subpaths.size() - std::min(copies.size(), path.subpaths.size()));
+}
+
+// Seuls des points déjà là ont bougé : aucun d'ajouté ni de retiré
+static bool samePoints(const img::Path& a, const img::Path& b)
+{
+    return std::ranges::equal(a.subpaths, b.subpaths, {}, [](const img::Subpath& s) { return s.knots.size(); }, [](const img::Subpath& s) { return s.knots.size(); });
+}
+
+// Échap, bouton tenu : la tranche, le repère ou les points du tracé reviennent où ils étaient, une tranche ou un repère neufs ne
+// se font pas (PhotoCraft, ToolHost::cancel). Un point que la Plume vient de poser le reste
+bool CanvasWidget::cancelHandleGesture()
+{
+    if (drag_ == Drag::Slice) {
+        if (sliceDrag_ != SliceDrag::Create && sliceMoved_) session_->restoreSlices(std::exchange(sliceBefore_, {}));
+        sliceDrag_ = SliceDrag::None;
+        sliceMoved_ = false;
+    } else if (drag_ == Drag::Guide) {
+        if (guideDrag_ >= 0 && guideMoved_) session_->moveGuide(guideDrag_, guideFrom_, QString());
+        guideDrag_ = -1;
+        guideMoved_ = false;
+    } else if (drag_ == Drag::PathMarquee) {
+        session_->editPath(pathMarqueeTarget_);
+        pathSel_ = pathMarqueeBase_;
+        pathMissed_ = false;
+        emit pathSelectionChanged();
+    } else if (drag_ == Drag::PathEdit && !pathNewKnot_ && !pathOutOnly_ && !pathAdded_ && !pathRetract_ && !pathClosing_ && !pathConverted_) {
+        if (img::Path* p = currentPath(); p && pathMoved_) {
+            if (!samePoints(*p, pathStart_)) return false;
+            *p = pathStart_;
+            if (pathCopied_) {
+                dropCopies(*p, pathSel_);
+                pathSel_ = pathBefore_;
+            }
+            session_->pathEdited(pathLabel_, false);
+        }
+        pathMoved_ = pathCopied_ = pathStill_ = pathDuplicate_ = pathLiveAsk_ = false;
+        showAlignmentGuides({}, false);
+        letTypePathGo();
+        emit pathSelectionChanged();
+    } else {
+        return false;
+    }
+    drag_ = Drag::None;
+    updateCursorShape();
+    update();
+    return true;
+}
+
 // Échap, bouton tenu, abandonne le geste sans rien valider : les calques, les pixels ou la sélection reviennent à leur place, la
 // copie d'Alt s'en va, le rectangle ou l'ellipse de sélection s'efface (PhotoCraft, ToolHost::cancel)
 bool CanvasWidget::cancelMoveGesture()
@@ -11051,7 +11105,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Sampler || drag_ == Drag::Ruler || drag_ == Drag::Bucket || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Sampler || drag_ == Drag::Ruler || drag_ == Drag::Bucket || drag_ == Drag::Slice || drag_ == Drag::Guide || drag_ == Drag::PathEdit || drag_ == Drag::PathMarquee || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }
@@ -12364,7 +12418,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         endLayerMarquee();
         return;
     }
-    if (e->key() == Qt::Key_Escape && (cancelMoveGesture() || cancelFrameGesture())) return;
+    if (e->key() == Qt::Key_Escape && (cancelMoveGesture() || cancelFrameGesture() || cancelHandleGesture())) return;
     if ((tools_->tool == Tool::Crop || tools_->tool == Tool::PerspectiveCrop) && drag_ == Drag::None) {
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
             commitCrop();
@@ -13098,14 +13152,6 @@ bool CanvasWidget::lendsPathSelection(Qt::KeyboardModifiers mods) const
         return penSubpath() < 0 && !magnetic_ && drag_ != Drag::Freeform &&
                (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier)) == (Qt::ControlModifier | Qt::AltModifier);
     return ToolState::shapeTool(tools_->tool) && (mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::MetaModifier)) == Qt::ControlModifier;
-}
-
-// Les copies d'un glisser avec Alt, en dernier et seules choisies, s'en vont
-static void dropCopies(img::Path& path, const std::set<std::pair<int, int>>& chosen)
-{
-    std::set<int> copies;
-    for (const auto& [si, ki] : chosen) copies.insert(si);
-    path.subpaths.resize(path.subpaths.size() - std::min(copies.size(), path.subpaths.size()));
 }
 
 // Échap ou un autre outil pendant le geste prêté : rien n'a bougé, aucun composant ne reste choisi

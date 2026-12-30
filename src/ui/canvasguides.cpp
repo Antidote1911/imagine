@@ -271,6 +271,7 @@ bool CanvasWidget::guidePress(QPointF pos, Qt::KeyboardModifiers mods)
         emit guideSelectionChanged();
     }
     guideDrag_ = hit;
+    guideFrom_ = session_->doc().guides[static_cast<size_t>(hit)].position;
     guideVertical_ = session_->doc().guides[static_cast<size_t>(hit)].vertical;
     guideFlip_ = false;
     guideMoved_ = false;

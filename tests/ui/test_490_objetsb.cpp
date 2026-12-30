@@ -104,6 +104,61 @@ private slots:
         QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, at);
         canvas->session()->setUnsaved(false);
     }
+
+    // Échap, bouton tenu, remet la tranche, le repère et le point du tracé où ils étaient ; rien de neuf ne se fait et l'historique
+    // ne bouge pas (PhotoCraft, EditEvent::Cancel)
+    void escapeCancelsHandleDrags()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc(QPointF(x, y)).toPoint(); };
+        const auto abandoned = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
+            const int state = s->history().index();
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            drive(canvas, (from + to) / 2, mods);
+            drive(canvas, to, mods);
+            key(canvas, Qt::Key_Escape);
+            drive(canvas, to + QPoint(5, 5), mods); // la suite du mouvement ne reprend pas le geste
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
+            return s->history().index() == state;
+        };
+        // Tranche : tracée, redimensionnée, déplacée
+        w.setTool(Tool::Slice);
+        QVERIFY(abandoned(at(20, 20), at(80, 80)));
+        QVERIFY(s->doc().slices.empty());
+        const uint32_t id = s->addSlice({50, 50, 60, 60}, QStringLiteral("t"));
+        s->selectSlices({id});
+        w.setTool(Tool::SliceSelect);
+        const img::Rect was = s->slice(id)->rect;
+        QVERIFY(abandoned(at(110, 110), at(150, 140)));
+        QCOMPARE(s->slice(id)->rect, was);
+        QVERIFY(abandoned(at(80, 80), at(100, 60)));
+        QCOMPARE(s->slice(id)->rect, was);
+        // Repère, déplacé
+        w.setTool(Tool::Move);
+        s->addGuide({.vertical = true, .position = 100}, QStringLiteral("Repère"));
+        QVERIFY(abandoned(at(100, 180), at(140, 180)));
+        QCOMPARE(s->doc().guides.size(), size_t{1});
+        QCOMPARE(s->doc().guides[0].position, 100.0);
+        s->removeGuides({0}, QStringLiteral("Repère"));
+        // Point d'un tracé, puis tout le tracé
+        s->newPath(QStringLiteral("Tracé 1"));
+        s->pathAt(0)->subpaths = {img::Subpath{.closed = true, .knots = {img::Knot::corner(30, 30), img::Knot::corner(150, 30), img::Knot::corner(150, 150), img::Knot::corner(30, 150)}}};
+        s->pathEdited(QStringLiteral("Tracé"));
+        const img::Path path = *s->pathAt(0);
+        w.setTool(Tool::DirectSelection);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, at(150, 90));
+        QVERIFY(abandoned(at(150, 30), at(180, 60)));
+        QCOMPARE(*s->pathAt(0), path);
+        w.setTool(Tool::PathSelection);
+        QVERIFY(abandoned(at(90, 90), at(110, 120)));
+        QCOMPARE(*s->pathAt(0), path);
+        QVERIFY(abandoned(at(90, 90), at(110, 120), Qt::AltModifier)); // la copie s'en va aussi
+        QCOMPARE(*s->pathAt(0), path);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest490ObjetsB> registered;

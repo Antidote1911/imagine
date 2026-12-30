@@ -89,6 +89,7 @@ bool CanvasWidget::slicePress(QPointF pos, Qt::KeyboardModifiers mods)
         emit refused(tr("Les tranches sont verrouillées. Pour les déverrouiller, désactivez Affichage › Verrouiller les tranches."));
         return true;
     }
+    sliceBefore_ = session_->doc().slices;
     if (const int h = sliceHandleAt(pos); h >= 0) {
         sliceDrag_ = SliceDrag::Resize;
         sliceHandle_ = h;
