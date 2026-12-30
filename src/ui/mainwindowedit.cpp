@@ -441,7 +441,7 @@ static bool unsharedClip(const QMimeData* data) { return !exactClip().unshared.i
 // L'image d'un autre logiciel. Qt prend la première qu'il sait lire, un PNG d'abord ; un SVG se lit à part (imageio::svgAside)
 static QImage systemImage()
 {
-    const QMimeData* data = QApplication::clipboard()->mimeData();
+    const QPointer<const QMimeData> data = QApplication::clipboard()->mimeData(); // un autre logiciel peut le remplacer pendant l'attente d'un SVG
     if (!data || !data->hasImage()) return {};
     const auto drawn = [](const QString& type) { return type.startsWith(QLatin1String("image/svg")); };
     if (std::ranges::none_of(data->formats(), drawn)) return QApplication::clipboard()->image();
@@ -449,6 +449,7 @@ static QImage systemImage()
     for (const QByteArray& format : QImageReader::supportedImageFormats()) types << QStringLiteral("image/") + QString::fromLatin1(format);
     std::ranges::stable_partition(types, [](const QString& type) { return type == QLatin1String("image/png"); });
     for (const QString& type : types) {
+        if (!data) break;
         const QByteArray bytes = data->hasFormat(type) ? data->data(type) : QByteArray();
         QString error;
         const QImage image = bytes.isEmpty() ? QImage() : !drawn(type) ? QImage::fromData(bytes) : imageio::svgTrap(bytes).isEmpty() ? imageio::svgImage(bytes, error) : QImage();
@@ -468,10 +469,11 @@ bool mainwindow::clipboardHasImage(const QMimeData* data)
 static QImage clipboardImage(const QMimeData* data, QString* why = nullptr)
 {
     if (!data) return {};
+    const QPointer<const QMimeData> held = data; // comme dans systemImage
     if (unsharedClip(data)) return exactClip().unshared;
     if (const QImage file = copiedFileImage(data, why); !file.isNull()) return file; // avant l'icône que le gestionnaire y joint
     if (data->hasImage())
-        if (const QImage image = systemImage(); !image.isNull()) return image;
+        if (const QImage image = systemImage(); !image.isNull() || !held) return image;
     return clipsvg::pixels(clipsvg::copied(data).svg);
 }
 bool mainwindow::clipboardIsLayer()
