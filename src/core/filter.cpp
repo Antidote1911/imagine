@@ -3198,6 +3198,38 @@ namespace img {
 
 namespace {
 
+// L'éclat d'une pyramide d'Extrusion au point (u, v), compté du milieu de sa case de côté size, haute de high (niveau × profondeur). Sa
+// pointe s'écarte du milieu de l'image, à (ax, ay) de la case, sans quitter celle-ci. Chaque face suit la droite mesurée par PhotoCraft
+// (#29799), puis tend vers sa propre limite : les quatre restent distinctes. unit : un pixel de l'image entière
+float pyramidShade(float u, float v, float size, float unit, float high, float ax, float ay)
+{
+    float tx = ax * high / 160, ty = ay * high / 160;
+    const float far = std::max(std::abs(tx), std::abs(ty)), most = std::max(size / 2 - unit, size / 4), knee = 0.8f * most;
+    if (far > knee) {
+        const float over = far - knee, span = most - knee, k = (knee + span * over / (over + span)) / far;
+        tx *= k;
+        ty *= k;
+    }
+    const auto face = [high](float slope, float limit) {
+        const float x = slope * high, sign = limit > 1 ? 1.0f : -1.0f, bend = limit > 1 ? 0.3f : 0.4f, span = std::abs(limit - 1) - bend;
+        return 1 + sign * (x <= bend ? x : bend + span * (1 - std::exp(-(x - bend) / span)));
+    };
+    struct Corner {
+        float x, y;
+    };
+    const float half = size / 2, px = u - tx, py = v - ty;
+    const Corner tl{-half - tx, -half - ty}, tr{half - tx, -half - ty}, br{half - tx, half - ty}, bl{-half - tx, half - ty};
+    // Entre deux arêtes, le point est dans leur face
+    const auto margin = [px, py](const Corner& a, const Corner& b) { return std::min(a.x * py - a.y * px, px * b.y - py * b.x); };
+    const std::array<float, 4> inside{margin(tl, tr), margin(bl, tl), margin(tr, br), margin(br, bl)};
+    switch (std::ranges::max_element(inside) - inside.begin()) {
+    case 0: return face(0.0108f, 1.6f);  // en haut, éclairée
+    case 1: return face(0.0086f, 0.3f);  // à gauche
+    case 2: return face(0.0134f, 0.2f);  // à droite
+    default: return face(0.0169f, 0.1f); // en bas
+    }
+}
+
 // ink : l'encre noire d'un document CMJN ; c : couleurs du document (nullptr : RVB)
 void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int w, int h, const ExtrudeSpec& spec)
 {
@@ -3289,15 +3321,8 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
             if (spec.pyramids) {
                 if (spec.maskIncomplete && incomplete(gx, gy)) continue;
                 const Cell& c = cell(gx, gy);
-                const float u = fx - middle(across, gx), v = fy - middle(down, gy);
-                // Normales des faces d'une pyramide ; lumière du haut à gauche
-                const float hgt = c.height * std::clamp(spec.depth, 1.0f, 255.0f) / 255 * size;
-                const float s = size / 2;
-                const float sign = [](float a) { return a > 0 ? 1.0f : (a < 0 ? -1.0f : 0.0f); }(std::abs(u) >= std::abs(v) ? u : v);
-                const float nx = std::abs(u) >= std::abs(v) ? sign * hgt : 0, ny = std::abs(u) >= std::abs(v) ? 0 : sign * hgt;
-                const float norm = std::sqrt(nx * nx + ny * ny + s * s);
-                const float lambert = std::max((nx * -0.5f + ny * -0.5f + s * 0.70710678f) / norm, 0.0f);
-                shade(px, c, 0.35f + 0.9f * lambert);
+                const float high = c.height * (std::isfinite(spec.depth) ? std::clamp(spec.depth, 0.0f, 255.0f) : 0.0f), unit = whole ? 1.0f : spec.scale;
+                shade(px, c, pyramidShade(fx - middle(across, gx), fy - middle(down, gy), size, unit, high, middle(across, gx) - bcx, middle(down, gy) - bcy));
                 continue;
             }
             // Blocs candidats : la case du pixel et les voisines dont la face avant peut l'atteindre
@@ -4908,7 +4933,8 @@ void lensBlurOn(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& sp
         for (int c = 0; c < 4; ++c) acc[c] /= k.count;
     };
     const float focal = std::clamp(spec.focal, 0.0f, 255.0f) / 255;
-    const float amount = std::clamp(spec.noise, 0.0f, 100.0f) / 100 * 0.25f;
+    // Bruit entier sur un document RVB 8 bits, le seul mesuré (PhotoCraft #30685) ; ailleurs un quart, un huitième en gaussien
+    const float amount = std::clamp(spec.noise, 0.0f, 100.0f) / 100 * (spec.fullNoise ? 1.0f : spec.gaussian ? 0.125f : 0.25f);
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         const int y = static_cast<int>(yy);
         for (int x = 0; x < w; ++x) {
@@ -4938,7 +4964,7 @@ void lensBlurOn(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& sp
                         out[c] += (hash01(x0 + x, y0 + y, ch + 200, spec.seed) - 0.5f) * 2 * amount;
                     } else {
                         const float u1 = std::max(hash01(x0 + x, y0 + y, ch * 2 + 301, spec.seed), 1e-7f), u2 = hash01(x0 + x, y0 + y, ch * 2 + 302, spec.seed);
-                        out[c] += std::sqrt(-2 * std::log(u1)) * std::cos(2 * 3.14159265f * u2) * amount * 0.5f;
+                        out[c] += std::sqrt(-2 * std::log(u1)) * std::cos(2 * 3.14159265f * u2) * amount;
                     }
                 }
             }
@@ -4994,12 +5020,16 @@ int lensPreviewStep(int width, int height, double zoom)
 void lensBlur(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap)
 {
     if (spec.previewStep > 1 && w > 0 && h > 0) return lensProxy(px, nullptr, {}, w, h, x0, y0, spec, depthMap);
-    lensBlurOn(px, w, h, x0, y0, spec, depthMap, nullptr, false, 0, true);
+    LensSpec bytes = spec;
+    bytes.fullNoise = true;
+    lensBlurOn(px, w, h, x0, y0, bytes, depthMap, nullptr, false, 0, true);
 }
 
 void lensBlur(FloatImage& px, FloatImage& black, PixelFormat format, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap)
 {
     if (spec.previewStep > 1 && w > 0 && h > 0) return lensProxy(px, &black, format, w, h, x0, y0, spec, depthMap);
+    LensSpec own = spec;
+    own.fullNoise = format.mode == ColorMode::Rgb && format.sample == SampleType::U8;
     std::vector<float> gains;
     const float boost = std::clamp(spec.brightness, 0.0f, 100.0f) / 100 * 4, th = std::clamp(spec.threshold, 0.0f, 255.0f) / 255;
     if (boost > 0) {
@@ -5019,8 +5049,8 @@ void lensBlur(FloatImage& px, FloatImage& black, PixelFormat format, int w, int 
     }
     const std::vector<float>* g = boost > 0 ? &gains : nullptr;
     const std::vector<float> none(g ? 0 : px.size() / 4, 1.f);
-    lensBlurOn(px, w, h, x0, y0, spec, depthMap, g ? g : &none, !black.empty(), 0, false);
-    if (!black.empty()) lensBlurOn(black, w, h, x0, y0, spec, depthMap, g ? g : &none, true, 3, false);
+    lensBlurOn(px, w, h, x0, y0, own, depthMap, g ? g : &none, !black.empty(), 0, false);
+    if (!black.empty()) lensBlurOn(black, w, h, x0, y0, own, depthMap, g ? g : &none, true, 3, false);
 }
 
 } // namespace img

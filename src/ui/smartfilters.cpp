@@ -214,7 +214,8 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
     const bool blackWhite = id == QLatin1String("image.adjustments.blackWhite"), shadows = id == QLatin1String("image.adjustments.shadowsHighlights");
     const bool posterize = id == QLatin1String("image.adjustments.posterize"); // PhotoCraft #25893
     const bool replace = id == QLatin1String("image.adjustments.replaceColor");
-    const bool selective = id == QLatin1String("image.adjustments.selectiveColor"), box = id == QLatin1String("filter.blur.boxBlur");
+    const bool selective = id == QLatin1String("image.adjustments.selectiveColor"), box = id == QLatin1String("filter.blur.boxBlur"),
+               minimum = id == QLatin1String("filter.other.minimum"); // PhotoCraft #30898
     // Une seule couche reste permise ; les autres filtres passent sur un calque vide : Nuages le remplit (PhotoCraft #27243, #27719, #31760, #30223, #32197, #31939)
     static const QSet<QString> needPixels{
         QStringLiteral("filter.blur.radialBlur"),     QStringLiteral("filter.blur.smartBlur"),           QStringLiteral("filter.distort.pinch"),
@@ -231,7 +232,7 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
         QStringLiteral("filter.stylize.findEdges"),   QStringLiteral("filter.stylize.solarize"), // PhotoCraft #30265
         QStringLiteral("filter.video.deInterlace"),   // PhotoCraft #28016
         QStringLiteral("filter.video.ntscColors")};
-    const bool painted = box || needPixels.contains(id);
+    const bool painted = box || minimum || needPixels.contains(id);
     if (!hue && !lookup && !bright && !mixer && !blackWhite && !shadows && !selective && !replace && !posterize && !painted) return false;
     const Session* s = currentSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
@@ -250,6 +251,7 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
                          : replace ? tr("Impossible d'exécuter la commande Remplacement de couleur : le calque actif est vide.")
                          : posterize ? tr("Impossible d'exécuter la commande Isohélie : le calque actif est vide.")
                          : box ? tr("Impossible d'exécuter la commande Flou uniforme : la zone sélectionnée est vide.")
+                         : minimum ? tr("Impossible d'exécuter la commande Minimum : la zone sélectionnée est vide.")
                          : painted ? tr("Impossible d'exécuter la commande : la zone sélectionnée est vide.")
                          : bright ? tr("Impossible d'exécuter la commande Luminosité/Contraste : le calque actif est vide.")
                                   : tr("Impossible d'exécuter la commande Mélangeur de couches : le calque actif est vide."));

@@ -1665,7 +1665,11 @@ void diffuseGlow(Win& win, const Effect& e, const Rect& bounds, const FloatImage
         // La couleur cachée d'un pixel transparent ne luit pas sur ses voisins : chaque pixel compte
         // selon son opacité. Une opacité partout égale ne change rien (PhotoCraft #28660).
         std::vector<float> cover, weight;
-        const auto alphaAt = [&](size_t i) { const float a = px[4 * i + 3]; return a > 0 ? std::min(a, 1.0f) : 0.0f; };
+        // Une couleur de 32 bits qui n'est pas un nombre ne compte pas non plus (PhotoCraft #28679)
+        const auto alphaAt = [&](size_t i) {
+            const float a = px[4 * i + 3];
+            return a > 0 && std::isfinite(win.c[i][0] + win.c[i][1] + win.c[i][2]) ? std::min(a, 1.0f) : 0.0f;
+        };
         for (size_t i = 1; i < win.c.size() && cover.empty(); ++i)
             if (alphaAt(i) != alphaAt(0)) cover.resize(mask.size());
         if (!cover.empty()) {

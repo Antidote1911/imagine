@@ -12979,6 +12979,10 @@ Fill: %3%</translation>
         <translation>Could not complete the Box Blur command because the selected area is empty.</translation>
     </message>
     <message>
+        <source>Impossible d'exécuter la commande Minimum : la zone sélectionnée est vide.</source>
+        <translation>Could not complete the Minimum command because the selected area is empty.</translation>
+    </message>
+    <message>
         <source>Autre…</source>
         <translation>Custom…</translation>
     </message>
