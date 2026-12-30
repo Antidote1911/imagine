@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Frappe dans un long texte en gros corps sur 12 000 × 9 000 : 1,5 s par touche, puis environ 0,1 s, série 450. Un texte
+      tourné peut différer de l'ancien dessin de 4 sur 255 au plus, sur quelques pixels de bord.
+- [x] `parallelFor` garde ses fils d'une boucle à l'autre (`parallel.cpp`), série 450.
+- [x] Échelle basée sur le contenu : l'aperçu s'affine dans un autre fil quand la boîte s'arrête ; PhotoCraft en reste à 256
+      pixels. Série 450.
+- [x] Langue du panneau Caractère : elle choisit la forme des lettres quand la police en a, série 450.
+- [ ] Langue du panneau Caractère : restent le texte vertical et les langues qui changent le nombre ou la largeur des glyphes (lot
+      477).
+- [ ] Valider la transformation d'un groupe de 10 calques sur 12 000 × 9 000 attend encore environ 0,4 s (lot 477).
+- [ ] Transformation manuelle appliquée sans demander au changement d'outil : Photoshop demande, PhotoCraft applique ; à revoir.
 - [x] Filtres, réglages et dégradés sur un grand document : calcul et image composés hors du fil de la fenêtre, série 449
       (`test_473_peinture.cpp`). 6000 × 4000, 8 bits : Flou de l'objectif 5,1 s de blocage, puis 0,4 ; dégradé 310 ms par geste,
       puis 20.
@@ -94,7 +104,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       le Crayon, la Gomme et le Doigt, série 447 (`spacingFollowsTime`). Pas essayé au stylet.
 - [x] Transformation dont le résultat dépasserait la mémoire de l'ordinateur : refusée avec sa taille, le document ne change pas
       (#6493, #7807), série 447 (`hugeTransformRefused`).
-- [ ] Déformation de plusieurs calques à la fois : la taille du résultat n'est pas vérifiée.
+- [x] Déformation de plusieurs calques à la fois : un résultat trop grand pour la mémoire est refusé et la boîte reste ouverte,
+      série 450 (`test_467_objetsa.cpp`).
 - [x] Traitement par lots : la première photo RAW demande ses réglages, les suivantes les prennent ; « Supprimer les boîtes de
       dialogue d'options d'ouverture » les ouvre sans rien demander, série 447 (`batchAsksRawSettingsOnce`). Écart voulu :
       PhotoCraft n'ouvre jamais la boîte.
@@ -2481,8 +2492,8 @@ est terminée. Les écarts qui restent sont en section 7.
       En PSD et PSB, les marqueurs apparaissent dans les pixels du calque sans être enregistrés comme attributs de liste.
 - [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft). Un calque masqué ou verrouillé propose
       Passer ou Tout passer, sans « Ne plus afficher », sans effet dans PhotoCraft.
-- [ ] Panneau Caractère : la langue change la césure, mais pas la composition (Qt ne l'associe pas à une plage de texte), et ne
-      s'écrit pas dans le PSD (PhotoCraft non plus) ; crénages Métrique et Optique identiques.
+- [ ] Panneau Caractère : la langue change la césure et la forme des lettres (série 450), mais ne s'écrit pas dans le PSD
+      (PhotoCraft non plus) ; crénages Métrique et Optique identiques.
 - [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix d'Imagine, non
       relevés dans Photoshop.
 
