@@ -175,6 +175,34 @@ private slots:
         QTRY_VERIFY2(title().contains(QStringLiteral("(RVB/8")), qPrintable(title()));
         s->setUnsaved(false);
     }
+
+    // Sélectionner et masquer : le trait en cours est d'une seule teinte, d'un bout à l'autre
+    void selectMaskStrokeIsEven()
+    {
+        img::Document doc(200, 200);
+        doc.layer(doc.addLayer("Photo")).pixels.fillRect({0, 0, 200, 200}, {255, 0, 0, 255});
+        doc.setSelection(img::Mask::rect(200, 200, {0, 0, 200, 200}));
+        Session s(std::move(doc), QStringLiteral("Test"));
+        SelectMaskDialog d(nullptr, &s, false);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        d.setView(SelectMaskDialog::View::MarchingAnts);
+        auto* view = d.findChild<QWidget*>(QStringLiteral("selectMaskView"));
+        QVERIFY(view);
+        QTRY_VERIFY(!d.previewPending());
+        d.setTool(SelectMaskDialog::Tool::Brush);
+        const QPoint c = view->rect().center();
+        QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, c - QPoint(60, 0));
+        for (int x = -50; x <= 40; x += 10) drive(view, c + QPoint(x, 0));
+        const QImage shot = view->grab().toImage();
+        const double ratio = shot.devicePixelRatio();
+        std::set<QRgb> tints;
+        for (int x = -56; x <= 20; ++x) tints.insert(shot.pixel((QPointF(c + QPoint(x, 0)) * ratio).toPoint()));
+        key(view, Qt::Key_Escape);
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, c);
+        QCOMPARE(tints.size(), size_t{1});
+        d.reject();
+    }
 };
 
 static const UiTestsIn<UiTest490ObjetsB> registered;

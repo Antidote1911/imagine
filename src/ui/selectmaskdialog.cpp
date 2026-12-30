@@ -308,13 +308,11 @@ protected:
             QPolygonF line;
             for (const QPointF& pt : g->points) line << toView(pt);
             if (brushes(g->tool)) {
-                // Le trait en disques, tant que le geste est ouvert
-                const double r = dlg_->brushSize() / 2 * scale_;
-                p.setPen(Qt::NoPen);
-                p.setBrush(g->add ? QColor(255, 255, 255, 70) : QColor(0, 0, 0, 70));
-                QPainterPath path;
-                for (const QPointF& v : line) path.addEllipse(v, r, r);
-                p.drawPath(path.simplified());
+                // Le trait d'un bord à l'autre de la pointe, d'une seule teinte, tant que le geste est ouvert
+                p.setPen(QPen(g->add ? QColor(255, 255, 255, 70) : QColor(0, 0, 0, 70), dlg_->brushSize() * scale_, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(Qt::NoBrush);
+                if (line.size() == 1) p.drawPoint(line.front());
+                else p.drawPolyline(line);
             } else if (g->tool == Tool::Object && g->points.size() >= 2) {
                 antsLine(QPolygonF(QRectF(line.front(), line.back()).normalized()), true);
             } else if (g->tool == Tool::Lasso) {
