@@ -1444,9 +1444,16 @@ static void mixOverChecker(QImage& under, const QImage& over)
 // En pixels de l'écran : le damier et l'image à part, puis leur mélange
 void paintOverChecker(QPainter& p, const QRectF& visible, QPointF origin, const std::function<void(QPainter&)>& paint)
 {
-    const double ratio = p.device()->devicePixelRatioF();
     const QTransform to = p.deviceTransform(); // compte aussi la densité de l'écran
-    const QTransform base = QTransform::fromScale(ratio, ratio) * p.combinedTransform().inverted() * to; // sans la vue ni la transformation du peintre
+    // Sans la vue ni la transformation du peintre. La densité est celle de l'image peinte, que p.device() ne dit pas quand un widget
+    // se dessine ailleurs (render)
+    QTransform view;
+    if (p.viewTransformEnabled()) {
+        const QRectF from = p.window(), at = p.viewport();
+        const double sx = at.width() / from.width(), sy = at.height() / from.height();
+        view = QTransform(sx, 0, 0, sy, at.x() - from.x() * sx, at.y() - from.y() * sy);
+    }
+    const QTransform base = (p.worldTransform() * view).inverted() * to;
     const QRect area = to.mapRect(visible).toAlignedRect();
     QImage under(area.size(), QImage::Format_ARGB32_Premultiplied), over(under.size(), under.format());
     for (QImage* image : {&under, &over}) {
