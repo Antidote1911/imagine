@@ -121,6 +121,8 @@ public:
                 const Mask& selection, bool lockTransparency);
     Rect begin(float x, float y, float pressure = 1, PenPose pen = {});
     Rect lineTo(float x, float y, float pressure = 1, PenPose pen = {});
+    Rect finish(); // le premier tampon qui attendait la direction du trait, resté sans mouvement
+    bool holdsFirst() const { return first_.has_value(); }
     Rect advanceTime(double ms); // Aérographe, le pointeur immobile ; ms depuis le début du trait
     const BrushSettings& settings() const { return brush_; }
 
@@ -162,6 +164,11 @@ private:
     };
     std::shared_ptr<Scratch> scratch_ = std::make_shared<Scratch>();
     PenPose pen_{};
+    struct First {
+        float x, y, pressure;
+        PenPose pen;
+    };
+    std::optional<First> first_; // comme BrushStroke::aimFirst
     float lastX_ = 0, lastY_ = 0, lastP_ = 1, spacing_ = 1, carry_ = 0, travelled_ = 0;
     double time_ = 0, timeAcc_ = 0;
     TileBuffer before_; // les pixels d'avant le trait

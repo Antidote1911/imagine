@@ -556,8 +556,9 @@ protected:
         if (factor != 1) zoomTo(shownZoom() * factor, e->position());
         else if (!pan.isNull()) panBy(pan);
     }
-    void enterEvent(QEnterEvent*) override
+    void enterEvent(QEnterEvent* e) override
     {
+        mouse_ = e->position(); // une boîte ouverte sous le pointeur : le contour est déjà à sa place
         // Les touches des outils et Espace agissent dès que le pointeur est sur l'image, sauf pendant une saisie
         if (QWidget* f = window()->focusWidget(); !f || !(qobject_cast<QAbstractSpinBox*>(f) || f->inherits("QLineEdit"))) setFocus();
         update();

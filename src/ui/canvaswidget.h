@@ -573,8 +573,10 @@ public:
         QRectF document; // rectangle du document dans la vue
         std::vector<TileQuad> tiles;
         bool smooth = false; // interpolation (sinon pixels nets : 100 % et forts grossissements)
+        bool sharp = false;  // pixels agrandis dans une vue tournée : nets, au seul bord adouci par la carte graphique
     };
     Frame frame(const QRect& exposed);
+    void setSampling(Frame& f, double exact) const; // exact : pixels de l'écran par pixel des tuiles
     // Une autre image montrée aux couleurs de cette vue (aperçu d'une boîte de filtre, case Aperçu tenue)
     struct OtherPicture {
         img::Document document;
@@ -1169,6 +1171,8 @@ public:
     QString resizeText() const; // valeurs montrées pendant Alt + glisser droit
 private:
     bool shiftHeld_ = false;
+    bool altHeld_ = false;
+    std::optional<QPointF> exactOffset_; // pendant une peinture : offset_ avant de poser l'image sur un pixel entier (Painted)
     // Gestes du bouton droit avec Alt (canvasgestures.cpp) : taille de la forme, sélecteur de couleurs sur l'image
     enum class ResizeLevel { Hardness, Opacity, Tolerance, None };
     ResizeLevel resizeLevelFor(const img::BrushSettings& b) const;
@@ -1185,6 +1189,7 @@ private:
     void gestureRelease();
     void paintBrushResize(QPainter& p);
     void holdShift(bool held);
+    void holdAlt(bool held); // Maj + Alt règle ou prélève : la ligne de Maj se cache
     // Refus d'un outil, nommé : « Impossible d'utiliser l'outil …, car … »
     enum class Refusal { Hidden, Locked, Group, SourceGroup, TargetGroup, Content, NoLayer, Dynamic, Several };
     void refuse(Tool tool, Refusal why);
@@ -2475,4 +2480,5 @@ private:
     CanvasWidget& view_;
     double zoom_;
     QPointF offset_;
+    std::optional<QPointF> exact_;
 };

@@ -75,6 +75,7 @@ QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h)
         return std::pair{static_cast<float>(h + 10) + t * static_cast<float>(w - h - 20), static_cast<float>(h) / 2 + std::sin(t * 6.2832f) * static_cast<float>(h) / 5};
     };
     const auto pressure = [&](int i) { return std::sin(static_cast<float>(i) / n * 3.1416f) * 0.9f + 0.1f; };
+    stroke.aimFirst(); // le trait bouge : son premier tampon est déjà tourné
     stroke.begin(at(0).first, at(0).second, pressure(0));
     const std::vector<double> times = b.spacingEnabled ? std::vector<double>() : [&] {
         std::vector<std::array<float, 2>> points;

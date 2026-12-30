@@ -380,6 +380,11 @@ protected:
     SpeedSpacing speed_;
     std::optional<std::array<float, 3>> cell_; // Crayon fin : dernier pixel posé (centre du tampon, pression)
     float steppedX_ = 0, steppedY_ = 0;        // dernier pas du trait
+    struct First {
+        float x, y, pressure;
+        PenPose pen;
+    };
+    std::optional<First> first_; // le premier tampon, qui attend la direction du trait (aimFirst)
     uint64_t step_ = 0, index_ = 0; // pas du trait (fondu), numéro du tampon (hasard)
     double time_ = 0, timeAcc_ = 0;  // aérographe : temps du trait, temps accumulé depuis le dernier tampon
     float direction_ = 0, initialDirection_ = 0; // direction du trait (radians, y vers le haut)
@@ -403,6 +408,11 @@ public:
     Rect advanceTime(double ms);
     // Fin du trait : la gomme Pavé pose un dernier carré sous le pointeur si l'espacement l'a laissé avant
     Rect finish();
+    // Une pointe qui suit le trait attend que le pointeur bouge pour poser son premier tampon, déjà tourné ; un clic le pose à
+    // finish, à l'angle de la pointe. L'Aérographe pose dans le temps, dès l'appui (PhotoCraft #35266). À donner avant begin,
+    // par qui appelle finish ; holdsFirst : le tampon attend encore, à montrer sur une copie du trait
+    void aimFirst();
+    bool holdsFirst() const { return first_.has_value(); }
     const BrushSettings& settings() const { return s_; }
     // Ce que le trait a couvert jusqu'ici : les tuiles touchées, et la part peinte d'un pixel, même sans changement de
     // couleur (coordonnées du document)
@@ -483,6 +493,7 @@ public:
 private:
     struct TilePaint; // une tuile du calque pendant sa peinture
     Rect dab(const Dab& d);
+    Rect stepFirst();
     void prepare(); // au premier point : ce qui ne change pas pendant le trait
     // Pixel (x, y) du calque à la couverture k du trait, avant Texture, opacité et sélection
     void compose(TilePaint& t, int x, int y, float k, unsigned sel, const ToolColor& color, const float* mixed);
@@ -546,6 +557,7 @@ private:
     std::function<std::optional<Mirror>(double, double)> localMirror_;
     std::vector<BrushPass> copies_; // une par copie de mirrors_, puis celle de localMirror_
     size_t pass_ = 0;               // passage en cours : 0 le trait, sinon la copie pass_ - 1
+    bool aimFirst_ = false;
     bool mirrorApart_ = false;
     std::shared_ptr<const DocumentColor> exact_; // document 16 ou 32 bits, CMJN, Lab ou gris : le trait se calcule dans ses valeurs
     std::unordered_map<uint64_t, std::shared_ptr<const NativePixels>> exactBase_; // valeurs du calque au début du trait

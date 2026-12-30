@@ -5,9 +5,15 @@
 
 #include <QPaintDevice>
 
+#include <cmath>
+
 namespace screenzoom {
 
 inline double shown(double scale, const QPaintDevice& view) { return scale * view.devicePixelRatioF(); }
 inline double scale(double shown, const QPaintDevice& view) { return shown / view.devicePixelRatioF(); }
+
+// Une image agrandie entre 100 et 200 % s'interpole, comme dans le canevas : au plus proche, un pixel sur deux ou trois se
+// double et les traits fins font des marches. À 100 % et dès 200 %, ses pixels restent nets
+inline bool smooth(double shown) { return shown < 2 && std::abs(shown - 1) > 1e-6; }
 
 } // namespace screenzoom

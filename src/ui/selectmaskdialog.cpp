@@ -414,7 +414,11 @@ protected:
             update();
         }
     }
-    void enterEvent(QEnterEvent*) override { update(); }
+    void enterEvent(QEnterEvent* e) override
+    {
+        mouse_ = e->position(); // une boîte ouverte sous le pointeur : le contour est déjà à sa place
+        update();
+    }
     void leaveEvent(QEvent*) override { update(); }
 
 private:

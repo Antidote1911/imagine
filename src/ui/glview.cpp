@@ -39,6 +39,7 @@ const char* kTileFragment = R"(
 uniform sampler2D tile;
 uniform highp float side;      // texels de la texture : ses tuiles, chacune avec son bord d'un texel pris aux voisines
 uniform highp float footprint; // texels couverts par un pixel de l'écran ; 1 au plus : lecture simple
+uniform highp float sharp;     // pixels de l'écran par texel d'une vue tournée et agrandie ; 0 ailleurs
 uniform highp vec2 origin;     // le damier, comme dans kCheckerFragment
 uniform highp float cell;
 uniform highp vec3 light;
@@ -65,6 +66,11 @@ highp vec4 overChecker(highp vec4 c)
 }
 void main()
 {
+    if (sharp > 0.0) { // plein dans chaque texel, mêlé sur le seul pixel de l'écran qui en couvre deux
+        highp vec2 p = uv * side - 0.5, low = floor(p);
+        gl_FragColor = overChecker(texture2D(tile, (low + 0.5 + clamp((p - low - 0.5) * sharp + 0.5, 0.0, 1.0)) / side));
+        return;
+    }
     if (footprint <= 1.0) {
         gl_FragColor = overChecker(texture2D(tile, uv)); // alpha prémultiplié
         return;
@@ -267,7 +273,7 @@ void GlView::paintGL()
     glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    const CanvasWidget::Frame frame = canvas_->frame(rect());
+    const CanvasWidget::Frame frame = canvas_->frame(canvas_->rect());
     if (!frame.document.isEmpty() && tiles_ && tiles_->isLinked() && checker_->isLinked()) {
         // Sommets : le damier d'abord, puis un rectangle par tuile. Coordonnées en pixels de la vue.
         const int pageSide = pageTiles() * kTextureSide;
@@ -282,7 +288,13 @@ void GlView::paintGL()
         pushQuad(vertices, shadeQuad, shadeQuad);
 
         QMatrix4x4 matrix;
-        matrix.ortho(0, static_cast<float>(width()), static_cast<float>(height()), 0, -1, 1);
+        // À une densité fractionnaire, la surface compte un nombre entier de pixels, pas la vue. Qt en retranche un à la zone de
+        // dessin, pas à celle de QPainter : l'image et ce qui se peint dessus prennent toutes deux la surface entière
+        const double ratio = devicePixelRatioF();
+        const QSize surface = (QSizeF(size()) * ratio).toSize();
+        glViewport(0, 0, surface.width(), surface.height());
+        matrix.ortho(0, static_cast<float>(surface.width() / ratio), static_cast<float>(surface.height() / ratio), 0, -1, 1);
+        matrix.translate(static_cast<float>(-x()), static_cast<float>(-y())); // la vue peut déborder du canevas
         matrix *= QMatrix4x4(canvas_->viewRotation()); // rotation de l'affichage
         QOpenGLVertexArrayObject::Binder bind(&vao_);
         vbo_.bind();
@@ -334,7 +346,9 @@ void GlView::paintGL()
             if (footprint < 1.0001) footprint = 0;
         }
         tiles_->setUniformValue("footprint", static_cast<float>(footprint));
-        const GLint filter = frame.smooth ? GL_LINEAR : GL_NEAREST;
+        const CanvasWidget::TileQuad* any = frame.sharp && !frame.tiles.empty() ? &frame.tiles.front() : nullptr;
+        tiles_->setUniformValue("sharp", any ? static_cast<float>(any->target.width() * ratio / any->source.width()) : 0.f);
+        const GLint filter = frame.smooth || frame.sharp ? GL_LINEAR : GL_NEAREST;
         int first = 6;
         for (const CanvasWidget::TileQuad& q : frame.tiles) {
             Texture& t = textures_[pageKey(q.key)];
@@ -383,5 +397,9 @@ void GlView::paintGL()
 
     // Contour de la sélection, tracés en cours, forme du pinceau : les mêmes que dans l'affichage logiciel
     QPainter p(this);
-    canvas_->paintOverlay(p, rect(), frame);
+    if (!pos().isNull()) { // du canevas à cette vue, qui en déborde ; resetTransform garde ce passage
+        p.setWindow(canvas_->rect());
+        p.setViewport(QRect(-pos(), canvas_->size()));
+    }
+    canvas_->paintOverlay(p, canvas_->rect(), frame);
 }

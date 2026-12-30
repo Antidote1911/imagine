@@ -550,7 +550,7 @@ QSpinBox* sliderField(int value)
     QSpinBox* s = alertingField(value);
     s->setButtonSymbols(QAbstractSpinBox::NoButtons);
     addSliderArrow(s, SliderEscape::Start);
-    s->setFixedWidth(82); // « 100 % » en entier à côté de la flèche
+    s->setFixedWidth(std::max(82, s->fontMetrics().horizontalAdvance(QStringLiteral("100 %")) + 54)); // la valeur en entier à côté de la flèche
     return s;
 }
 

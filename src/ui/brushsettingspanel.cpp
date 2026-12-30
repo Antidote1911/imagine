@@ -1138,6 +1138,7 @@ void BrushSettingsPanel::updatePreview()
         return std::pair{12 + t * static_cast<float>(w - 24), static_cast<float>(h) / 2 + std::sin(t * 2 * static_cast<float>(M_PI)) * static_cast<float>(h) / 5};
     };
     const auto pressure = [&](int i) { return std::sin(static_cast<float>(i) / static_cast<float>(n) * static_cast<float>(M_PI)); };
+    stroke.aimFirst(); // le trait bouge : son premier tampon est déjà tourné
     stroke.begin(at(0).first, at(0).second, pressure(0));
     const std::vector<double> times = b.spacingEnabled ? std::vector<double>() : [&] {
         std::vector<std::array<float, 2>> points;

@@ -1325,7 +1325,7 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
     const double ratio = devicePixelRatioF();
     const int level = pyramid_.levelFor(zoom_ * ratio);
     const double scale = zoom_ * (1 << level), exact = scale * ratio;
-    f.smooth = !pixelArt_ && (!(std::abs(exact - 1) < 1e-6 || exact >= 2) || viewTransformed());
+    setSampling(f, exact);
     const std::shared_ptr<const brushpreview::Result> preview = &doc == &session_->doc() ? shownBrushPreview(level) : nullptr;
     for (const QPointF& origin : origins) {
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
@@ -1335,6 +1335,15 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
     // document : la lâcher maintenant évite de tout périmer au changement suivant
     if (std::exchange(apartReady_, false)) pyramid_.dropReady();
     return f;
+}
+
+// Nets à 100 % et dès 200 % ; une vue tournée ou en miroir ne tombe pas sur les pixels de l'écran, mais agrandie elle garde
+// des pixels aux bords francs, comme le canevas de PhotoCraft
+void CanvasWidget::setSampling(Frame& f, double exact) const
+{
+    const bool large = exact >= 2, turned = viewTransformed();
+    f.smooth = !pixelArt_ && !large && (turned || std::abs(exact - 1) >= 1e-6);
+    f.sharp = !pixelArt_ && large && turned;
 }
 
 double CanvasWidget::shadowAlpha(const QRectF& document, double x, double y)
@@ -1435,7 +1444,9 @@ static void mixOverChecker(QImage& under, const QImage& over)
 // En pixels de l'écran : le damier et l'image à part, puis leur mélange
 void paintOverChecker(QPainter& p, const QRectF& visible, QPointF origin, const std::function<void(QPainter&)>& paint)
 {
-    const QTransform to = p.deviceTransform(), base = p.worldTransform().inverted() * to; // to compte aussi la densité de l'écran
+    const double ratio = p.device()->devicePixelRatioF();
+    const QTransform to = p.deviceTransform(); // compte aussi la densité de l'écran
+    const QTransform base = QTransform::fromScale(ratio, ratio) * p.combinedTransform().inverted() * to; // sans la vue ni la transformation du peintre
     const QRect area = to.mapRect(visible).toAlignedRect();
     QImage under(area.size(), QImage::Format_ARGB32_Premultiplied), over(under.size(), under.format());
     for (QImage* image : {&under, &over}) {
@@ -1547,8 +1558,12 @@ void CanvasWidget::paintBorderLine(QPainter& p, const QRectF& document) const
 
 void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& picture)
 {
-    syncBrushPointer(lastPos_); // un réglage, le zoom ou l'image sous le pointeur a pu changer
-    syncBrushPreview(false);
+    {
+        // Au point exact du pointeur, celui des événements : la peinture déplace l'image d'une fraction de pixel
+        const QScopedValueRollback exact(offset_, exactOffset_.value_or(offset_));
+        syncBrushPointer(lastPos_); // un réglage, le zoom ou l'image sous le pointeur a pu changer
+        syncBrushPreview(false);
+    }
     paintCompare(p);
     if (!viewTransformed()) {
         paintOverlayUnrotated(p, exposed, picture);
@@ -2158,9 +2173,26 @@ QRectF CanvasWidget::openArea() const
     return {lead, lead, std::max(0.0, width() - t - lead), std::max(0.0, height() - t - lead)};
 }
 
+// À une densité fractionnaire, la vue OpenGL déborde un peu du canevas, qui la coupe : son coin tombe sur un pixel entier de la
+// fenêtre. Autant de l'autre côté : Qt pose alors chaque pixel de la surface sur un pixel de l'écran, sans en répéter ni en
+// perdre une ligne ou une colonne
+static void coverWithGl(const CanvasWidget& canvas, QWidget& gl)
+{
+    const double ratio = canvas.devicePixelRatioF();
+    int step = 1;
+    while (step <= 20 && std::abs(step * ratio - std::round(step * ratio)) > 1e-6) ++step;
+    if (step > 20) step = 1;
+    const QPoint corner = canvas.mapTo(canvas.window(), QPoint());
+    const auto past = [step](int v) { return (v % step + step) % step; };
+    const int x = past(corner.x()), y = past(corner.y());
+    const QRect area = canvas.rect().adjusted(-x, -y, x, y);
+    if (gl.geometry() != area) gl.setGeometry(area);
+}
+
 void CanvasWidget::updateScrollBars()
 {
     if (!hbar_) return;
+    if (gl_) coverWithGl(*this, *gl_);
     followSize(); // avant de borner le décalage à la taille du moment
     const int t = style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this);
     hbar_->setGeometry(0, height() - t, width() - t, t);
@@ -2295,7 +2327,7 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
         openFit();
         fitPending_ = false;
     }
-    if (gl_) gl_->setGeometry(rect()); // elle se dessine aussitôt : le décalage de la nouvelle taille est déjà connu
+    if (gl_) coverWithGl(*this, *gl_); // elle se dessine aussitôt : le décalage de la nouvelle taille est déjà connu
     emit viewChanged();
     update(); // et de nouveau si la vue a été bornée ; sans cela l'image restait à son ancienne place
     if (first || openFit_) openFit_ = OpenFit{main->size(), zoom_, viewCentre()};
@@ -2728,10 +2760,15 @@ void CanvasWidget::noteBrushEnd()
 
 std::optional<QLineF> CanvasWidget::linePreview() const
 {
-    if (!shiftHeld_ || !strokeContinues() || drag_ != Drag::None || !hover_ || !tools_->painting() || tools_->tool == Tool::ArtHistoryBrush) return std::nullopt;
+    if (!shiftHeld_ || altHeld_ || !strokeContinues() || drag_ != Drag::None || !hover_ || !tools_->painting() || tools_->tool == Tool::ArtHistoryBrush) return std::nullopt;
     const QLineF line(fromDoc(lineStart()->at), lastPos_);
     if (line.length() < 2) return std::nullopt; // PhotoCraft (StraightLinePreview) : rien sous 2 points d'écran
     return line;
+}
+
+void CanvasWidget::holdAlt(bool held)
+{
+    if (std::exchange(altHeld_, held) != held && shiftHeld_ && strokeEnd_ && tools_->painting()) update();
 }
 
 void CanvasWidget::holdShift(bool held)
@@ -3672,8 +3709,11 @@ double CanvasWidget::boundedZoom(double zoom) const
 
 QPointF CanvasWidget::onScreenPixel(QPointF p) const
 {
+    // À une densité fractionnaire, le coin de la vue peut tomber entre deux pixels de la fenêtre ; la vue OpenGL a les siens
     const double ratio = devicePixelRatioF();
-    return QPointF((p * ratio).toPoint()) / ratio;
+    const QPointF corner = gl_ ? -QPointF(gl_->pos()) : QPointF(mapTo(window(), QPoint()));
+    const QPointF at = (p + corner) * ratio;
+    return QPointF(std::round(at.x()), std::round(at.y())) / ratio - corner;
 }
 
 // Sur un écran d'une autre densité, le pourcentage montré et le milieu de la vue restent ; un ajustement d'ouverture que rien
@@ -3936,15 +3976,23 @@ void CanvasWidget::endGlide()
     if (std::exchange(glide_, {})) update();
 }
 
-CanvasWidget::Painted::Painted(CanvasWidget& view) : view_(view), zoom_(view.zoom_), offset_(view.offset_)
+CanvasWidget::Painted::Painted(CanvasWidget& view) : view_(view), zoom_(view.zoom_), offset_(view.offset_), exact_(view.exactOffset_)
 {
     std::tie(view.zoom_, view.offset_) = view.glideNow();
+    if (!exact_) view.exactOffset_ = view.offset_;
+    if (view.glide_) return;
+    // Le coin de l'image se peint sur un pixel entier de l'écran : à mi-chemin, des lignes se répètent et d'autres manquent.
+    // Le décalage gardé reste exact ; en vue tournée d'un quart de tour ou en miroir, c'est le coin montré qui compte
+    const QTransform turn = view.viewRotation();
+    const bool quarter = std::abs(turn.m11()) < 1e-9 && std::abs(turn.m22()) < 1e-9;
+    if (turn.type() <= QTransform::TxScale || quarter) view.offset_ = turn.inverted().map(view.onScreenPixel(turn.map(view.offset_)));
 }
 
 CanvasWidget::Painted::~Painted()
 {
     view_.zoom_ = zoom_;
     view_.offset_ = offset_;
+    view_.exactOffset_ = exact_;
 }
 
 void CanvasWidget::zoomBy(double factor)
@@ -6165,6 +6213,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         drag_ = Drag::Paint;
         session_->beginLiveFilterMask();
         showPaintChange(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_));
+        if (stroke_->holdsFirst()) showTail();
         if (brush.buildUp) airTimer_.start();
         return;
     }
@@ -6210,6 +6259,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         mixerWaits_ = b.size > kMixerPreviewSize;
         session_->notifyPixels(toQRect(mixerStep([x = static_cast<float>(docPos.x()), y = static_cast<float>(docPos.y()), p = static_cast<float>(pressure),
                                                   pose = pose_](img::MixerStroke& m) { return m.begin(x, y, p, pose); })));
+        if (mixer_->holdsFirst()) showTail();
         if (b.buildUp) airTimer_.start();
         if (!tools_->mixerSymmetryWarned && activeSymmetry()) showSymmetryAlert();
         return;
@@ -6277,6 +6327,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     drag_ = Drag::Paint;
     session_->beginLiveFilterMask();
     session_->notifyPixels(toQRect(eachStroke([&](img::BrushStroke& s) { return s.begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_); })));
+    if (stroke_->holdsFirst()) showTail();
     if (buildUp) airTimer_.start();
 }
 
@@ -6704,6 +6755,7 @@ void CanvasWidget::finishPaint(bool commit)
         img::Rect late;
         for (const auto& step : std::exchange(mixerLate_, {}))
             late = late.united(step(*mixer_));
+        late = late.united(mixer_->finish());
         if (!late.empty()) session_->notifyPixels(toQRect(late));
         mixer_.reset();
         mixerSample_.reset();
@@ -6849,18 +6901,21 @@ void CanvasWidget::showTail()
     tailTimer_.stop();
     dropTail();
     // La Densité, la Goutte d'eau et les autres retouches n'en montrent pas, comme dans PhotoCraft
-    if ((!stroke_ && !mixer_) || !smoother_ || retouch_ || art_ || heal_ || mixerWaits_) return;
+    const bool held = stroke_ ? stroke_->holdsFirst() : mixer_ && mixer_->holdsFirst(); // le premier tampon attend sa direction
+    if ((!stroke_ && !mixer_) || (!smoother_ && !held) || retouch_ || art_ || heal_ || mixerWaits_) return;
     img::Plane* target = session_->paintTarget();
     if (!target) return;
-    img::StrokeSmoother rest = *smoother_;
     std::vector<img::SmoothPoint> out;
-    rest.finish(out);
+    if (smoother_) {
+        img::StrokeSmoother rest = *smoother_;
+        rest.finish(out);
+    }
     std::vector<img::SmoothPoint> mirrored;
     if (mirrorSmoother_) {
         img::StrokeSmoother other = *mirrorSmoother_;
         other.finish(mirrored);
     }
-    if (out.empty() && mirrored.empty()) return;
+    if (out.empty() && mirrored.empty() && !held) return;
     underTail_ = target->pixels;
     if (mixer_) {
         // Pinceau mélangeur : la fin se peint sur une copie du trait, et la charge de la forme, que la copie partage avec
@@ -6868,6 +6923,7 @@ void CanvasWidget::showTail()
         const img::MixerState load = tools_->mixerState;
         img::MixerStroke copy = *mixer_;
         for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
+        tail_ = tail_.united(copy.finish());
         tools_->mixerState = load;
     } else {
         const auto follow = [&](img::BrushStroke copy) {
@@ -7014,6 +7070,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     if (magnetic_ && bool(mods_ & Qt::AltModifier) != bool(mods & Qt::AltModifier)) magnetic_->altChanged(mods & Qt::AltModifier);
     mods_ = mods;
     holdShift(mods & Qt::ShiftModifier);
+    holdAlt(mods & Qt::AltModifier);
     if (drag_ == Drag::EditBox) {
         editBox_ = editBoxDragged(editFrom_, editPart_, toDoc(pos) - editStart_);
         update();
@@ -9075,7 +9132,7 @@ void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
         for (const QRect& band : bands) {
             Frame tiles;
             const double exact = scale * devicePixelRatioF();
-            tiles.smooth = !pixelArt_ && (!(std::abs(exact - 1) < 1e-6 || exact >= 2) || viewTransformed());
+            setSampling(tiles, exact);
             appendTiles(tiles, cache.tiles, cache.document, level, scale, origin, band);
             if (tiles.tiles.empty()) continue;
             p.save();
@@ -12149,6 +12206,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(true);
+    if (e->key() == Qt::Key_Alt) holdAlt(true);
     if (e->key() == Qt::Key_Shift && (tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Type) && drag_ == Drag::None) updateCursorShape();
     if (e->key() == Qt::Key_Shift || e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)
         showShiftAdds((e->key() == Qt::Key_Shift || (e->modifiers() & Qt::ShiftModifier)) && e->key() != Qt::Key_Alt && e->key() != Qt::Key_Control &&
@@ -12569,6 +12627,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         syncObjectFinder();
     }
     if (e->key() == Qt::Key_Shift) holdShift(false);
+    if (e->key() == Qt::Key_Alt) holdAlt(false);
     if (e->key() == Qt::Key_Shift && (tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Type) && drag_ == Drag::None) updateCursorShape();
     if (e->key() == Qt::Key_Shift) showShiftAdds(false);
     if (drag_ == Drag::BrushResize && (e->key() == Qt::Key_Alt || (resizeCtrl_ && e->key() == Qt::Key_Control))) {

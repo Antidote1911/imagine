@@ -188,7 +188,7 @@ protected:
             for (int x = static_cast<int>(target.left()); x < target.right(); x += c)
                 p.fillRect(x, y, c, c, ((x / c + y / c) & 1) ? QColor(204, 204, 204) : Qt::white);
         p.restore();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, shownZoom() < 1 - 1e-8);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, screenzoom::smooth(shownZoom()));
         p.drawImage(target, dlg_->image());
         p.setRenderHint(QPainter::Antialiasing);
         drawPlanes(p);
