@@ -236,8 +236,15 @@ private slots:
             if (!s->loadingHistory()) QSKIP("historique lu trop vite");
             Boxes boxes(w);
             boxes.cancel = cancel;
+            // La lecture ne finit qu'une fois la boîte vue, si rapide que soit la machine
+            bool asked = false;
+            s->waitHistory = [&, wait = s->waitHistory](const std::function<bool()>& ended, std::atomic<bool>& stop) {
+                asked = true;
+                wait([&] { return ended() && (boxes.seen > 0 || stop); }, stop);
+            };
             QTest::keyClick(w.currentCanvas(), Qt::Key_X);
             QVERIFY(!s->loadingHistory());
+            if (!asked) QSKIP("historique lu trop vite");
             QVERIFY(boxes.seen > 0);
             QVERIFY(boxes.labels.first().contains(QStringLiteral("historique")));
             QCOMPARE(s->history().count(), cancel ? 1 : 7);
