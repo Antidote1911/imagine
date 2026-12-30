@@ -41539,6 +41539,56 @@ static void testJxlFiles()
     }
 }
 
+// Lu et écrit par bandes, un JPEG XL plus haut et plus large que les rectangles de libjxl (2 048) a les pixels de l'image donnée d'un
+// bloc ; un puits ou une source qui refuse arrête tout
+static void testJxlBands()
+{
+    for (const bool alpha : {false, true}) {
+        FlatImage f;
+        CHECK(f.allocate(2100, 4200, {ColorMode::Rgb, SampleType::U8}));
+        f.alpha = alpha;
+        for (size_t i = 0; i < f.pixels(); ++i) {
+            uint8_t* p = f.at(i);
+            const size_t x = i % 2100, y = i / 2100;
+            p[0] = uint8_t(x / 9);
+            p[1] = uint8_t(y / 17);
+            p[2] = uint8_t((x / 50 + y / 70) * 31);
+            p[3] = alpha ? uint8_t(y / 17) : 255;
+        }
+        std::string error;
+        int asked = 0;
+        const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                                   asked = std::max(asked, n);
+                                   return bandsOf(f).rows(y, n, out);
+                               }};
+        const auto file = encodeJxlBands(source, 100, error);
+        CHECK(isJxl(file) && asked < 4200); // jamais l'image entière
+        int next = 0, bands = 0;
+        bool same = true;
+        const FlatSink to{[&](const FlatImage& h) { return h.width == 2100 && h.height == 4200 && h.alpha == alpha && !h.icc.empty(); },
+                          [&](const FlatImage& band) {
+                              same = same && std::equal(band.px.begin(), band.px.end(), f.at(size_t(next) * 2100));
+                              next += band.height;
+                              return ++bands > 0;
+                          }};
+        CHECK(decodeJxl(file, to, error) && same && next == 4200 && bands > 4);
+        const FlatSink stop{[](const FlatImage&) { return true; }, [](const FlatImage&) { return false; }};
+        CHECK(!decodeJxl(file, stop, error) && !error.empty());
+        CHECK(encodeJxlBands(FlatBands{f.described(), [](int, int, FlatImage&) { return false; }}, 80, error).empty());
+        // Un calcul abandonné traverse libjxl
+        const auto thrown = [](const auto& work) {
+            try {
+                work();
+            } catch (const Cancelled&) {
+                return true;
+            }
+            return false;
+        };
+        CHECK(thrown([&] { encodeJxlBands(FlatBands{f.described(), [](int, int, FlatImage&) -> bool { throw Cancelled{}; }}, 80, error); }));
+        CHECK(thrown([&] { decodeJxl(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) -> bool { throw Cancelled{}; }}, error); }));
+    }
+}
+
 // Bandes complétées dans le désordre, comme les tuiles d'un OpenEXR
 static void testFlatRows()
 {
@@ -41670,6 +41720,10 @@ static void testHeifFiles()
             if (!decodeHeif(bytes, back, error)) { CHECK(false); continue; }
             CHECK(back.alpha == alpha && back.icc == f.icc && back.format.sample == sample);
             if (back.width != f.width || back.height != f.height) { CHECK(false); continue; }
+            // Les mêmes octets, l'image étant demandée puis rendue par bandes
+            CHECK(encodeAvifBands(bandsOf(f), 92, error) == bytes);
+            FlatImage rows;
+            CHECK(decodeHeif(bytes, wholeSink(rows), error) && rows.px == back.px && rows.icc == back.icc);
             for (size_t i = 0; i < f.pixels(); ++i)
                 for (int c = 0; c < 4; ++c)
                     CHECK(std::abs(readSample(back.at(i), sample, c) - readSample(f.at(i), sample, c)) < (c == 3 ? 0.01f : 0.04f));
@@ -60025,7 +60079,7 @@ static void testEllipseEdge()
     X(testFlatImageFiles) \
     X(testHeifFiles) X(testHeifGrids) \
     X(testJp2Files) \
-    X(testJxlFiles) \
+    X(testJxlFiles) X(testJxlBands) \
     X(testLayeredTiff) \
     X(testIntelBlocks) \
     X(testIntelUnknownBlocks) \

@@ -92,7 +92,7 @@ public:
     ~Session() override;
 
     // Document d'un seul calque rempli par l'image.
-    static img::Document documentFromImage(const QImage& image);
+    static img::Document documentFromImage(const QImage& image, bool consumed = false); // consumed : les pixels de l'image, que personne d'autre ne tient, sont perdus au fur et à mesure
     // Format natif .imagine (calques, positions, sélection). En cas d'échec, error dit pourquoi.
     static bool readNative(const QString& path, img::Document& doc, QString& error);
     bool canSavePreview() const { return canSavePreview(doc_); }

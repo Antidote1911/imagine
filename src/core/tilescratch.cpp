@@ -76,20 +76,23 @@ std::string systemError()
 #endif
 }
 
-// Les pages entières de p sortent tout de suite de la mémoire du programme : l'allocateur garde sinon pour lui des blocs de cette
-// taille. À n'appeler que juste avant de libérer p
-void dropPages(const std::vector<uint8_t>& v)
+// L'allocateur garde sinon pour lui des blocs de cette taille. À n'appeler que juste avant de libérer v
+void dropPages(const std::vector<uint8_t>& v) { img::dropPages(v.data(), v.size()); }
+
+} // namespace
+
+void dropPages(const void* bytes, size_t size)
 {
 #ifdef __linux__
     static const auto page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
-    const uintptr_t from = (reinterpret_cast<uintptr_t>(v.data()) + page - 1) / page * page, to = reinterpret_cast<uintptr_t>(v.data() + v.size()) / page * page;
+    const auto start = reinterpret_cast<uintptr_t>(bytes);
+    const uintptr_t from = (start + page - 1) / page * page, to = (start + size) / page * page;
     if (to > from) madvise(reinterpret_cast<void*>(from), to - from, MADV_DONTNEED);
 #else
-    (void)v;
+    (void)bytes;
+    (void)size;
 #endif
 }
-
-} // namespace
 
 // ---------------------------------------------------------------- blocs LZ4
 

@@ -18371,6 +18371,10 @@ Do you want to continue?</translation>
 <context>
     <name>MatchFontDialog</name>
     <message>
+    <message>
+        <source>Impossible d’encoder cette image WebP.</source>
+        <translation>This WebP image could not be encoded.</translation>
+    </message>
         <source>Correspondance de police</source>
         <translation>Match Font</translation>
     </message>

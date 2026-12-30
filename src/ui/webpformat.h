@@ -4,7 +4,13 @@
 #include <QByteArrayView>
 #include <QImage>
 
+#include <cstdint>
 #include <memory>
+#include <vector>
+
+namespace img {
+struct FlatBands;
+}
 
 namespace imageio {
 
@@ -19,6 +25,9 @@ inline bool isWebp(QByteArrayView bytes)
 {
     return bytes.size() >= 12 && bytes.startsWith("RIFF") && bytes.sliced(8, 4) == "WEBP";
 }
+
+// Une image RVB 8 bits, alpha droit, demandée par bandes ; qualité 100 : sans perte. Son profil est celui de l'image. Vide : refusée
+QByteArray encodeWebp(const img::FlatBands& image, int quality, const QByteArray& xmp, const std::vector<uint8_t>& exif);
 
 // Un WebP animé, sans perte, qui recommence sans fin ; images de même taille, transparence gardée
 class WebpAnimation {

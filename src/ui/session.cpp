@@ -151,7 +151,7 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     }
 }
 
-img::Document Session::documentFromImage(const QImage& image)
+img::Document Session::documentFromImage(const QImage& image, bool consumed)
 {
     imageio::ImageRows rows(image.width(), image.height());
     for (int y = 0; y < image.height(); y += img::kTile) {
@@ -159,6 +159,7 @@ img::Document Session::documentFromImage(const QImage& image)
         QImage band(image.constScanLine(y), image.width(), std::min(img::kTile, image.height() - y), image.bytesPerLine(), image.format());
         band.setColorTable(image.colorTable());
         rows.add(band, y);
+        if (consumed) img::dropPages(image.constScanLine(y), static_cast<size_t>(band.height()) * static_cast<size_t>(image.bytesPerLine()));
     }
     return rows.finish(tr("Arrière-plan").toStdString(), tr("Calque 0").toStdString());
 }

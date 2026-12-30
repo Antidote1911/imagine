@@ -780,8 +780,8 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size()));
     decltype(&img::decodeJp2) decode = nullptr;
     if (format.isEmpty() ? img::isJp2(bytes) : format == "jp2" || format == "j2k" || format == "j2c" || format == "jpc") decode = img::decodeJp2;
-    else if (format.isEmpty() ? img::isJxl(bytes) : format == "jxl") decode = img::decodeJxl;
-    const bool heif = !decode && (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif");
+    const bool jxl = !decode && (format.isEmpty() ? img::isJxl(bytes) : format == "jxl");
+    const bool heif = !decode && !jxl && (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif");
     if (decode) {
         std::string why;
         if (!decode(bytes, flat, why)) { error = QString::fromStdString(why); return false; }
@@ -789,7 +789,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         doc = img::documentFromFlat(flat, background, layer);
         return true;
     }
-    std::optional<img::FlatReader> tiles; // OpenEXR, HEIF : les bandes passent du décodeur aux tuiles
+    std::optional<img::FlatReader> tiles; // OpenEXR, HEIF, JPEG XL : les bandes passent du décodeur aux tuiles
     const img::FlatSink bands{[&](const img::FlatImage& described) {
                                   if (static_cast<double>(described.pixels()) * described.format.pixelBytes() > 32e9) return false; // comme FlatImage::allocate
                                   flat = described.described();
@@ -800,9 +800,9 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
                                   tiles->add(band);
                                   return true;
                               }};
-    if (heif) {
+    if (heif || jxl) {
         std::string why;
-        if (!img::decodeHeif(bytes, bands, why)) { error = QString::fromStdString(why); return false; }
+        if (!(jxl ? img::decodeJxl(bytes, bands, why) : img::decodeHeif(bytes, bands, why))) { error = QString::fromStdString(why); return false; }
         if (warnings) for (const auto& w : flat.warnings) *warnings << QString::fromStdString(w);
         doc = tiles->finish(background, layer);
         return true;
@@ -932,7 +932,12 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             p.setCompositionMode(QPainter::CompositionMode_Clear);
             for (const QRect& r : QRegion(all) - frame) p.fillRect(r, Qt::black);
         }
-    if (shown) *shown = image;
+    const bool ours = reader.format() == kWebpFormat || reader.format() == "webp"; // une image que le lecteur d'Imagine a faite, à lui seul
+    if (shown && !ours) *shown = image;
+    if (shown && ours) { // ses textes suffisent
+        *shown = QImage(1, 1, QImage::Format_RGB32);
+        for (const QString& key : image.textKeys()) shown->setText(key, image.text(key));
+    }
     const PngHead png = openedPng(data);
     const img::Density webp = isWebp(data) ? metadataDensity(data) : img::Density{};
     double dpi = png.type >= 0 ? png.dpi : webp.x; // celle d'un JPEG : readJpegExtras
@@ -970,7 +975,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     const bool cmyk = false;
 #endif
     if (image.depth() <= 32 && !gray && !cmyk && image.format() != QImage::Format_BGR30 && image.format() != QImage::Format_RGB30 && image.format() != QImage::Format_A2RGB30_Premultiplied && image.format() != QImage::Format_A2BGR30_Premultiplied) {
-        doc = Session::documentFromImage(image); // RVB 8 bits : le chemin de toujours
+        doc = Session::documentFromImage(image, ours && image.isDetached()); // RVB 8 bits : le chemin de toujours
         doc.color.format.mode = mode;
         doc.color.table = table;
         if (entries && entries->extent() == doc.bounds()) doc.color.indices = std::move(entries);
@@ -1169,22 +1174,46 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         QString why;
         return writePng(bands, sink, options.comment, why) || fail(why);
     }
+    const bool webp = suffix == QLatin1String("webp");
+    if (avif || jxl || webp) { // par bandes jusqu'à la bibliothèque du format
+        img::FlatBands bands = img::fileBands(doc, t);
+        if (bands.head.width <= 0) return fail(tr("Image trop grande."));
+        // L'AVIF est toujours RVB. Les gris passent en sGray et les couleurs sans profil en sRVB.
+        // Un WebP aussi, dont le profil de gris se perdrait (PhotoCraft #5875).
+        img::FlatImage turned; // vit autant que bands
+        if ((avif && (bands.head.format.colors() == 1 || !options.embed)) || (webp && bands.head.format.colors() == 1 && !bands.head.icc.empty())) {
+            turned = bands.whole();
+            if (turned.px.empty()) return fail(tr("Image trop grande."));
+            img::convertFlatToSrgb(turned);
+            // La conversion retire le profil source. Les gris sont ensuite répétés sur les trois composantes.
+            if (options.embed) turned.icc = img::IccProfile::builtin("srgb")->bytes();
+            bands = img::bandsOf(turned);
+        }
+        if (!options.embed) bands.head.icc.clear();
+        bands.rows = [rows = std::move(bands.rows), h = bands.head.height](int y, int n, img::FlatImage& out) {
+            const bool done = rows(y, n, out);
+            img::progress(double(y + n) / std::max(1, h));
+            return done;
+        };
+        if (webp) {
+            // Un WebP n'a pas d'autre champ que l'EXIF pour sa résolution (PhotoCraft #8775)
+            const bool density = std::isfinite(doc.resolution) && doc.resolution > 0 && doc.resolution != 72;
+            const std::vector<uint8_t> exif = !options.exif.isEmpty() ? bytesOf(options.exif) : density ? img::densityExif(doc.resolution) : std::vector<uint8_t>{};
+            return put(encodeWebp(bands, options.quality, QByteArray::fromStdString(img::documentXmp(doc)), exif)) || fail(tr("Impossible d’encoder cette image WebP."));
+        }
+        bands.head.exif.assign(options.exif.begin(), options.exif.end());
+        bands.head.xmp = img::documentXmp(doc);
+        std::string why;
+        return put(jxl ? img::encodeJxlBands(bands, options.jxlQuality, why) : img::encodeAvifBands(bands, options.quality, why)) || fail(QString::fromStdString(why));
+    }
     img::FlatImage flat = img::forFile(doc, t);
     if (flat.px.empty()) return fail(tr("Image trop grande."));
-    // L'AVIF est toujours RVB. Les gris passent en sGray et les couleurs sans profil en sRVB.
-    // Un WebP aussi, dont le profil de gris se perdrait (PhotoCraft #5875).
-    if ((avif && (flat.format.colors() == 1 || !options.embed)) || (suffix == QLatin1String("webp") && flat.format.colors() == 1 && !flat.icc.empty())) {
-        img::convertFlatToSrgb(flat);
-        // La conversion retire le profil source. Les gris sont ensuite répétés sur les trois composantes.
-        if (options.embed) flat.icc = img::IccProfile::builtin("srgb")->bytes();
-    }
     if (!options.embed) flat.icc.clear();
-    if (avif || jxl || jp2) {
+    if (jp2) {
         flat.exif.assign(options.exif.begin(), options.exif.end());
         flat.xmp = img::documentXmp(doc);
         std::string why;
-        const std::vector<uint8_t> bytes = jp2 ? img::encodeJp2(flat, options.jp2Quality, why) : jxl ? img::encodeJxl(flat, options.jxlQuality, why) : img::encodeAvif(flat, options.quality, why);
-        return put(bytes) || fail(QString::fromStdString(why));
+        return put(img::encodeJp2(flat, options.jp2Quality, why)) || fail(QString::fromStdString(why));
     }
     if (exr) return put(img::encodeExr(flat)) || fail(tr("Image trop grande."));
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
@@ -1207,15 +1236,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     QByteArray out;
     QBuffer buffer(&out);
     buffer.open(QIODevice::WriteOnly);
-    const bool webp = suffix == QLatin1String("webp");
-    QImageWriter writer(&buffer, webp ? kWebpFormat : suffix.toLatin1());
-    if (webp) {
-        writer.setQuality(options.quality);
-        if (const std::string xmp = img::documentXmp(doc); !xmp.empty()) image.setText(QString::fromLatin1(kXmpKey), QString::fromStdString(xmp));
-        // Un WebP n'a pas d'autre champ que l'EXIF pour sa résolution (PhotoCraft #8775)
-        if (std::isfinite(doc.resolution) && doc.resolution > 0 && doc.resolution != 72) image.setText(QString::fromLatin1(kDensityKey), QString::number(doc.resolution, 'g', 12));
-    }
-    if (webp && !options.exif.isEmpty()) image.setText(QString::fromLatin1(kExifKey), QString::fromLatin1(options.exif.toBase64()));
+    QImageWriter writer(&buffer, suffix.toLatin1());
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
     if (!writer.write(image)) return fail(writer.errorString());
     if (suffix == QLatin1String("bmp")) clearBmpPadding(out);

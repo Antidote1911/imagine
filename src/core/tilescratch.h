@@ -80,6 +80,10 @@ struct SpilledTile {
     SpilledTile& operator=(const SpilledTile&) = delete;
 };
 
+// Les pages entières de ces octets sortent tout de suite de la mémoire du programme, et leur contenu est perdu : seulement ceux que
+// plus personne ne lira, d'un bloc que l'on possède. Sans effet hors de Linux
+void dropPages(const void* bytes, size_t size);
+
 size_t tileBytes(const Tile& t); // mémoire de ses pixels
 inline size_t tileBytes(const MaskTile& t) { return t.v.size(); }
 // Ses pixels ne sont partagés avec aucune autre tuile : les retirer libère leur mémoire, et personne d'autre ne les lit
