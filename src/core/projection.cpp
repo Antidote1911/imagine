@@ -816,6 +816,19 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
 
 Layer projectPixels(const Layer& source, const Homography& forward, Resample method, const ProjectionOptions& options)
 {
+    // Un déplacement entier rend chaque pixel tel quel : le calque change de place et garde ses tuiles
+    if (!options.clip && !options.crop && options.keys == ProjectionOptions::Keys::None) {
+        const std::array<double, 9> move{1, 0, forward.m[2], 0, 1, forward.m[5], 0, 0, 1};
+        const auto whole = [](double v) { return v == std::round(v) && std::abs(v) < 1 << 20; };
+        if (forward.m == move && whole(forward.m[2]) && whole(forward.m[5])) {
+            Layer out = source;
+            out.mask.reset();
+            out.x += static_cast<int>(forward.m[2]);
+            out.y += static_cast<int>(forward.m[5]);
+            out.pixels.pruneEmpty();
+            return out;
+        }
+    }
     return withPixelKind(source.pixels, [&](auto kind) { return projected(source, forward, method, options, kind); });
 }
 

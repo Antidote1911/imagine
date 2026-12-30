@@ -62457,6 +62457,67 @@ static void testEllipseEdge()
     CHECK(std::abs(area - std::numbers::pi * 100 * 75) < 50);
 }
 
+// Un déplacement entier garde les tuiles du calque : les mêmes pixels que le calcul complet (ici imposé par clip), à toute
+// profondeur, avec des alphas partiels, une tuile vide et des bords quelconques
+static void testWholeShiftKeepsPixels()
+{
+    for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab, ColorMode::Grayscale})
+        for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            if (sample == SampleType::F32 && (mode == ColorMode::Cmyk || mode == ColorMode::Lab)) continue;
+            Layer l;
+            const Rect area{-37, 11, 300, 150};
+            const auto c = std::make_shared<DocumentColor>();
+            c->format = {mode, sample};
+            const bool bytes = mode == ColorMode::Rgb && sample == SampleType::U8;
+            const int n = c->format.channels();
+            uint32_t seed = 7;
+            const auto next = [&] { return static_cast<float>((seed = seed * 1664525u + 1013904223u) >> 16) / 65535.f; };
+            if (bytes) {
+                std::vector<uint8_t> px;
+                for (int i = 0; i < area.w * area.h; ++i) {
+                    const int a = i % 5 ? 255 : static_cast<int>(next() * 255);
+                    for (int k = 0; k < 3; ++k) px.push_back(static_cast<uint8_t>(next() * static_cast<float>(a)));
+                    px.push_back(static_cast<uint8_t>(a));
+                }
+                l.pixels.writeRect(area, px.data(), area.w * 4);
+            } else {
+                l.pixels.setColor(c);
+                std::vector<float> px;
+                for (int i = 0; i < area.w * area.h; ++i) {
+                    for (int k = 0; k < n - 1; ++k) px.push_back(next());
+                    px.push_back(i % 5 ? 1.f : next());
+                }
+                writeNative(l.pixels, *c, area, px.data());
+            }
+            l.x = 5, l.y = -3;
+            const Rect asked{-100, -100, 600, 400};
+            ProjectionOptions slow;
+            slow.clip = asked;
+            for (const Resample method : {Resample::Nearest, Resample::Bilinear, Resample::Bicubic, Resample::BicubicSharper, Resample::BicubicAutomatic}) {
+                const Homography move{{1, 0, 41, 0, 1, 77, 0, 0, 1}};
+                const Layer quick = projectPixels(l, move, method), full = projectPixels(l, move, method, slow);
+                CHECK(contentBounds(quick) == contentBounds(full) && contentBounds(quick) == contentBounds(l).translated(41, 77));
+                if (bytes) {
+                    std::vector<uint8_t> a(static_cast<size_t>(asked.w * asked.h) * 4), b = a;
+                    quick.pixels.readRect(asked.translated(-quick.x, -quick.y), a.data(), asked.w * 4);
+                    full.pixels.readRect(asked.translated(-full.x, -full.y), b.data(), asked.w * 4);
+                    CHECK(a == b);
+                    continue;
+                }
+                std::vector<float> a(static_cast<size_t>(asked.w * asked.h * n)), b = a;
+                readNative(quick.pixels, *c, asked.translated(-quick.x, -quick.y), a.data());
+                readNative(full.pixels, *c, asked.translated(-full.x, -full.y), b.data());
+                bool same = true;
+                for (size_t i = 0; i < a.size(); ++i) {
+                    const size_t alpha = i - i % static_cast<size_t>(n) + static_cast<size_t>(n) - 1;
+                    if (a[alpha] == 0 && b[alpha] == 0) continue; // la couleur d'un pixel transparent ne se voit pas
+                    same &= sample == SampleType::F32 ? std::abs(a[i] - b[i]) < 1e-6f : a[i] == b[i];
+                }
+                CHECK(same);
+            }
+        }
+}
+
 #define CORE_TESTS(X) \
     X(testMergedTilesMatchTheView) \
     X(testEllipseEdge) \
@@ -63052,7 +63113,8 @@ static void testEllipseEdge()
     X(testNativeLimitsCanReopen) \
     X(testZipStopsBeforeItsLimit) \
     X(testFileBandsComposeOnce) \
-    X(testDamagedPresetFiles)
+    X(testDamagedPresetFiles) \
+    X(testWholeShiftKeepsPixels)
 
 // Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là
 int main(int argc, char** argv)
