@@ -38,7 +38,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.48.0
+### Version 0.49.0
 
 - [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, sélections et vues, série 455 (`test_484_objetsb.cpp`) : Définir une
       sélection garde
