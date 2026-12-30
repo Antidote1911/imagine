@@ -6311,12 +6311,16 @@ private slots:
         s->commit(QStringLiteral("Masque"));
         s->setEditingMask(true);
         visit();
-        // Filtre photo, Isohélie et Vibrance ont chacun leur ligne de réinitialisation.
+        // Filtre photo, Isohélie, Vibrance et Niveaux ont chacun leur ligne de réinitialisation.
         s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::PhotoFilter}, QStringLiteral("Filtre"), QStringLiteral("Filtre photo"));
         visit();
         s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Posterize}, QStringLiteral("Isohélie"), QStringLiteral("Isohélie"));
         visit();
         s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Vibrance, .vibrance = 10}, QStringLiteral("Vibrance"), QStringLiteral("Vibrance"));
+        visit();
+        img::Adjustment levels{.kind = img::Adjustment::Kind::Levels};
+        levels.levelsMaster.gamma = 1.5f;
+        s->newAdjustmentLayer(levels, QStringLiteral("Niveaux"), QStringLiteral("Niveaux"));
         visit();
         QStringList missing;
         for (const PanelCommand& c : panelCommands())

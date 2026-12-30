@@ -265,7 +265,86 @@ private slots:
         }
     }
 
+    // Le menu d'un calque Niveaux : préréglages, options d'Auto, écrêtage et Réinitialiser, qui garde les composantes du mode
+    // (PhotoCraft #25709)
+    void levelsMenu()
+    {
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("properties/levelsClipping")); });
+        QSettings().remove(QStringLiteral("properties/levelsClipping"));
+        for (const char* mode : {"", "image.mode.lab", "image.mode.cmyk"}) {
+            MainWindow w;
+            w.resize(1300, 900);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            Session* s = w.newDocument(60, 40, true)->session();
+            if (*mode) w.command(QLatin1String(mode))->trigger();
+            img::Adjustment a{.kind = img::Adjustment::Kind::Levels};
+            using Space = img::Adjustment::ToneSpace;
+            a.toneSpace = !*mode ? Space::Rgb : QLatin1String(mode).endsWith(QLatin1String("lab")) ? Space::Lab : Space::Cmyk;
+            const auto start = img::encodeAdjustment(a);
+            a.levelsChannels[0].gamma = 1.5f;
+            s->newAdjustmentLayer(a, QStringLiteral("Niveaux 1"), QStringLiteral("Niveaux"));
+            const int layer = s->doc().active();
+            PropertiesPanel* panel = w.propertiesPanel();
+            QTRY_VERIFY(panel->adjustmentEditor() && panel->isVisible());
+            const auto rows = [&](QMenu& menu) {
+                w.panelMenuRows(QStringLiteral("properties"), menu);
+                QStringList out;
+                for (QAction* row : menu.actions()) out << (row->isSeparator() ? QStringLiteral("-") : row->text());
+                return out;
+            };
+            QMenu menu;
+            const QStringList expected{QStringLiteral("Sélection automatique du paramètre"), QStringLiteral("-"),
+                                       QStringLiteral("Enregistrer le paramètre prédéfini de niveaux…"), QStringLiteral("Charger le paramètre prédéfini de niveaux…"),
+                                       QStringLiteral("Supprimer le paramètre prédéfini actif"), QStringLiteral("-"), QStringLiteral("Options automatiques…"),
+                                       QStringLiteral("Afficher l'écrêtage des points noir et blanc"), QStringLiteral("-"), QStringLiteral("Réinitialiser les niveaux")};
+            QCOMPARE(rows(menu).mid(0, expected.size()), expected);
+            const auto on = menu.actions();
+            QVERIFY(!on[4]->isEnabled()); // aucun préréglage choisi
+            QVERIFY(on[7]->isCheckable() && !on[7]->isChecked() && on[9]->isEnabled());
+            w.command(QStringLiteral("panel.properties.levelsClipping"))->trigger();
+            QVERIFY(PropertiesPanel::levelsClipping());
+            PropertiesPanel::setLevelsClipping(false);
+            const int before = s->history().count();
+            w.command(QStringLiteral("panel.properties.resetLevels"))->trigger();
+            QCOMPARE(s->history().count(), before + 1);
+            QCOMPARE(img::encodeAdjustment(*s->doc().layer(layer).adjustment), start);
+            QMenu after;
+            rows(after);
+            QVERIFY(!after.actions()[9]->isEnabled());
+            s->setUnsaved(false);
+        }
+    }
 
+    // Glisser le point noir montre l'écrêtage sans Alt quand le menu le demande, au panneau seulement (PhotoCraft #25709)
+    void levelsClippingDrag()
+    {
+        const auto forget = qScopeGuard([] { QSettings().remove(QStringLiteral("properties/levelsClipping")); });
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->newAdjustmentLayer({.kind = img::Adjustment::Kind::Levels}, QStringLiteral("Niveaux 1"), QStringLiteral("Niveaux"));
+        PropertiesPanel* panel = w.propertiesPanel();
+        QTRY_VERIFY(panel->adjustmentEditor() && panel->isVisible());
+        auto* input = panel->adjustmentEditor()->findChild<QWidget*>(QStringLiteral("levelsInputBar"));
+        QVERIFY(input);
+        QList<img::ClippingPreview> shown;
+        connect(s, &Session::clippingPreviewChanged, this, [&](img::ClippingPreview mode) { shown << mode; });
+        using Mode = img::ClippingPreview;
+        const int y = input->height() - 6;
+        for (const bool on : {false, true}) {
+            shown.clear();
+            PropertiesPanel::setLevelsClipping(on);
+            QTest::mousePress(input, Qt::LeftButton, {}, QPoint(8, y));
+            QMouseEvent move(QEvent::MouseMove, QPointF(30, y), input->mapToGlobal(QPointF(30, y)), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(input, &move);
+            QTest::mouseRelease(input, Qt::LeftButton, {}, QPoint(30, y));
+            QCOMPARE(shown, on ? (QList<Mode>{Mode::Shadows, Mode::None}) : QList<Mode>());
+        }
+        s->setUnsaved(false);
+    }
 
 
 };

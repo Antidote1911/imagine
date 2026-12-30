@@ -24614,6 +24614,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PropertiesPanel</name>
     <message>
+        <source>Enregistrer le paramètre prédéfini de niveaux…</source>
+        <translation>Save Levels Preset…</translation>
+    </message>
+    <message>
+        <source>Charger le paramètre prédéfini de niveaux…</source>
+        <translation>Load Levels Preset…</translation>
+    </message>
+    <message>
+        <source>Supprimer le paramètre prédéfini actif</source>
+        <translation>Delete Current Preset</translation>
+    </message>
+    <message>
+        <source>Options automatiques…</source>
+        <translation>Auto Options…</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;écrêtage des points noir et blanc</source>
+        <translation>Show Clipping for Black/White Points</translation>
+    </message>
+    <message>
+        <source>Réinitialiser les niveaux</source>
+        <translation>Reset Levels</translation>
+    </message>
+    <message>
         <source>Réinitialiser la vibrance</source>
         <translation>Reset Vibrance</translation>
     </message>
