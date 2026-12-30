@@ -22051,8 +22051,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Pattern changes will not be saved for the next session.</translation>
     </message>
     <message>
-        <source>La bibliothèque de motifs est trop volumineuse.</source>
-        <translation>The pattern library is too large.</translation>
+        <source>La bibliothèque de motifs est trop volumineuse : %1 octets, pour %2 octets au plus.</source>
+        <translation>The pattern library is too large: %1 bytes; the limit is %2 bytes.</translation>
     </message>
     <message>
         <source>Ce fichier ne contient aucun motif.</source>

@@ -11,6 +11,7 @@
 #include "curvepresets.h"
 #include "hdrpresets.h"
 #include "adjustmentpresets.h"
+#include "tonalpresetrow.h"
 #include "actionrecorder.h"
 #include "core/smartadjustment.h"
 #include "gradientpicker.h"
@@ -3907,6 +3908,7 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
             return;
         }
         constexpr int limit = 64 * 1024;
+        if (presetTooLarge(&dlg, dlg.windowTitle(), file, limit)) return;
         const auto bytes = file.read(limit + 1);
         if (bytes.size() > limit || !restore(bytes.startsWith('{') ? QJsonDocument::fromJson(bytes).object() : fromShh(bytes)))
             QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Ce fichier de réglages Tons foncés/Tons clairs est invalide."));

@@ -1,13 +1,13 @@
 #include "common.h"
 
-#include "../../src/core/hdt.h"
 #include "../../src/core/smartobject.h"
 #include "../../src/ui/actionspanel.h"
 #include "../../src/ui/aligndialogs.h"
+#include "../../src/ui/patternpicker.h"
 
 #include <random>
 
-// Case Pas décochée, transformation trop grande, fichiers de réglages trop gros, objets dynamiques à part, mémoire de Photomerge, lot 459
+// Case Pas décochée, transformation trop grande, fichiers de réglages trop gros, mémoire de Photomerge, lot 459
 class UiTest459Calques : public UiTests {
     Q_OBJECT
 
@@ -174,6 +174,57 @@ private slots:
         QVERIFY2(error.contains(QLocale().formattedDataSize(1 << 20)) && error.contains(QStringLiteral("mémoire")), qPrintable(error));
         choice.options.room = 0;
         QVERIFY2(w.photomerge(choice, error), qPrintable(error));
+    }
+
+    // Un .shh trop gros, et une bibliothèque de motifs, se refusent en nommant leur taille et la limite (PhotoCraft #22061)
+    void bigPresetNamesLimit()
+    {
+        QTemporaryDir dir;
+        struct Case {
+            const char *command, *file, *load;
+            qint64 limit;
+        };
+        for (const Case& k : {Case{"image.adjustments.shadowsHighlights", "gros.shh", "shadowsLoad", 64 * 1024}}) {
+            const QString path = dir.filePath(QLatin1String(k.file));
+            QFile big(path);
+            QVERIFY(big.open(QIODevice::WriteOnly) && big.resize(k.limit + 1234));
+            big.close();
+            MainWindow w;
+            QVERIFY(opened(w, 40, 40));
+            w.currentSession()->doc().activeLayer()->pixels.fillRect({0, 0, 40, 40}, {90, 90, 90, 255});
+            QString told;
+            QTimer answers;
+            connect(&answers, &QTimer::timeout, &w, [&] {
+                QWidget* top = QApplication::activeModalWidget();
+                if (auto* box = qobject_cast<QMessageBox*>(top)) {
+                    told = box->text();
+                    box->accept();
+                } else if (auto* files = qobject_cast<QFileDialog*>(top)) {
+                    files->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(path);
+                    QMetaObject::invokeMethod(files, "accept", Qt::QueuedConnection);
+                }
+            });
+            QTimer::singleShot(0, &w, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                const auto close = qScopeGuard([&] { dialog->reject(); });
+                QObject* load = dialog->findChild<QObject*>(QLatin1String(k.load));
+                QVERIFY(load);
+                answers.start(20);
+                if (auto* action = qobject_cast<QAction*>(load)) action->trigger();
+                else static_cast<QPushButton*>(load)->click();
+                answers.stop();
+            });
+            QVERIFY(w.command(QLatin1String(k.command)));
+            w.command(QLatin1String(k.command))->trigger();
+            QVERIFY2(told.contains(QLocale().toString(k.limit + 1234)) && told.contains(QLocale().toString(k.limit)), qPrintable(QLatin1String(k.file) + QStringLiteral(" : ") + told));
+        }
+        QFile motifs(dir.filePath(QStringLiteral("gros.pat")));
+        QVERIFY(motifs.open(QIODevice::WriteOnly) && motifs.resize((qint64(1) << 30) + 7)); // creux : rien sur le disque
+        motifs.close();
+        QString why;
+        QVERIFY(!PatternLibrary::instance().importFile(motifs.fileName(), why));
+        QVERIFY2(why.contains(QLocale().toString((qint64(1) << 30) + 7)) && why.contains(QLocale().toString(qint64(1) << 30)), qPrintable(why));
     }
 };
 
