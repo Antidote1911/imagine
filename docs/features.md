@@ -2365,8 +2365,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Bitmap mode the Eraser has a hard edge and works from 50% opacity.
 - Save: large documents are saved without freezing the window. The tab and the status bar show it, and you can keep
   working. Changes you make meanwhile are not in the file: the document stays marked as modified. Cancel, in the status
-  bar, keeps the previous file (Imagine, PSD, PSB, TIFF and PNG formats). Closing or quitting waits until the file is
+  bar, keeps the previous file (Imagine, PSD, PSB, TIFF, PNG, WebP, PDF and OpenRaster formats). Closing or quitting waits until the file is
   saved.
+- Preferences › File Handling › **Save in Background**: keep working while a large document is saved. When off, the
+  window waits until the file is written.
+- During **Save All**, Cancel finishes the current document and leaves the others. During an action or a batch, it keeps
+  the old file and stops everything.
+- `imagine-cli` does not replace a file another application changed since it was read.
 - Check Spelling opens the type layer and selects the word in it.
 - Open: the type list offers each format separately. XPM2 images open.
 - Save As: ICO, up to 256 × 256 pixels. Choosing another type changes the suggested extension.

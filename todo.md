@@ -109,11 +109,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Enregistrer sans figer la fenêtre (#2017, #3389), série 441 (`test_442_objetsb.cpp`) : copie figée du document, ancien
       fichier remplacé d'un coup à la fin, Annuler dans la barre d'état. `tests/ui/common.h` met `MainWindow::saveWaitMs` à 60 s :
       un essai qui veut voir l'écriture à part doit le remettre à 0.
-- [ ] Enregistrement encore sur place : actions, lots, ligne de commande, pilotage et Tout enregistrer (liens, scripts et
-      questions se suivent d'un document à l'autre).
+- [x] Tout enregistrer, actions et lots : écrits à part sous une boîte qui laisse vivre la fenêtre, série 447
+      (`test_460_objetsb.cpp`). Ligne de commande et enregistrement direct du pilotage : sur place, ils n'ont pas de fenêtre à
+      garder vivante.
 - [x] Enregistrement à part : pourcentage, boîte à la fermeture, PDF et OpenRaster écrits à part, série 446.
-- [ ] Enregistrement à part : pas de préférence pour le désactiver ; PDF, WebP, AVIF et JPEG XL sans pourcentage. Écart voulu : le
-      document peut être retouché pendant l'écriture.
+- [x] Préférence « Enregistrer en arrière-plan » ; pourcentage et Annuler pour WebP et PDF, série 447. Écarts voulus : le document
+      peut être retouché pendant l'écriture ; décochée, elle ne coupe pas la récupération.
+- [ ] AVIF et JPEG XL : pas de pourcentage, leurs bibliothèques ne disent pas où en est l'encodage.
+- [x] `imagine-cli` ne remplace pas un fichier changé par une autre application depuis sa lecture, série 447.
 - [x] Calques, série 440 (`test_437_calques.cpp`) : objets dynamiques dessinés avec les variantes du bicubique, masques compris,
       méthode gardée dans le PSD (#28339) ; texte ou objet de PSD pixellisé enregistré en pixels (#4034) ; dégradé redessiné quand
       son masque est transformé (#6808) ; Gomme en Bitmap (#17703) ; réglage inconnu signalé (#6541) ; pas de nouveau filtre sous
@@ -985,8 +988,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       `testKnockoutsAndFiltersCostTheirArea`, `docksLeaveAStrip`.
 - [x] Exposition et Contraste de Lumière, filtres à somme glissante, Flou de surface et courbes de fusion limités à la zone que
       montrent les masques, série 445.
-- [ ] Encore calculés en entier : les quatre réglages d'analyse de Lumière, Autre (noyau), Dispersion, Flou de l'objectif, et les
-      courbes de fusion sur un fond à demi transparent ou pour un calque Normal en Lab.
+- [x] Autre (noyau), Dispersion et Flou de l'objectif limités à la zone que montrent les masques, série 447 (3 à 4 fois plus
+      rapides avec un petit masque). Lumière mesure toute l'image par définition : seule sa dernière étape est limitée.
+- [ ] Encore calculées en entier : les courbes de fusion sur un fond à demi transparent ou pour un calque Normal en Lab.
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.

@@ -2569,8 +2569,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - En Bitmap, la Gomme a un bord net et agit à partir de 50 % d'opacité.
 - Enregistrer : un grand document s'enregistre sans figer la fenêtre. L'onglet et la barre d'état l'indiquent, et vous
   pouvez continuer à travailler. Ce que vous changez pendant ce temps n'est pas dans le fichier : le document reste
-  marqué comme modifié. Annuler, dans la barre d'état, garde l'ancien fichier (formats Imagine, PSD, PSB, TIFF et PNG).
+  marqué comme modifié. Annuler, dans la barre d'état, garde l'ancien fichier (formats Imagine, PSD, PSB, TIFF, PNG, WebP, PDF et OpenRaster).
   Fermer ou quitter attend la fin de l'enregistrement.
+- Préférences › Gestion des fichiers › **Enregistrer en arrière-plan** : vous continuez à travailler pendant qu'un grand
+  document s'enregistre. Décochée, la fenêtre attend la fin.
+- Pendant **Tout enregistrer**, Annuler finit le document en cours et laisse les suivants. Pendant une action ou un lot,
+  il garde l'ancien fichier et arrête tout.
+- `imagine-cli` ne remplace pas un fichier qu'une autre application a modifié depuis sa lecture.
 - Vérifier l'orthographe ouvre le calque de texte et y choisit le mot.
 - Ouvrir : la liste des types propose chaque format à part. Les images XPM2 s'ouvrent.
 - Enregistrer sous : ICO, jusqu'à 256 × 256 pixels. Choisir un autre type change l'extension proposée.
