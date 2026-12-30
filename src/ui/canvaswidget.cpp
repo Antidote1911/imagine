@@ -1523,7 +1523,6 @@ void CanvasWidget::paintEvent(QPaintEvent* e)
     paintPicture(p, f, shown);
     p.restore();
     paintOverlay(p, exposed, f);
-    paintRulers(p);
 }
 
 // Les bords de l'image s'arrondissent au pixel de l'écran, comme ses tuiles : la ligne ne couvre jamais ses pixels
@@ -1552,6 +1551,7 @@ void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& 
         paintOverlayUnrotated(p, viewRotation().inverted().mapRect(QRectF(exposed)).toAlignedRect(), picture);
         p.restore();
     }
+    paintRulers(p); // ici, pour la vue OpenGL aussi
     paintSamplingRing(p);
 }
 
