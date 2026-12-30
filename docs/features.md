@@ -2468,6 +2468,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Brush: with **Wet Edges**, the darker rim stays crisp at lower flow, opacity or roundness.
 - Dragging all the filters of a smart object onto another one also brings their mask, if the other only has an untouched
   white mask.
+- **Batch** on RAW photos: the first one asks for its settings and the next ones reuse them, unless file open options
+  dialogs are suppressed.
+- The **Image Processor** reads and writes Photoshop's XML settings files.
+- Opening and saving a large **WebP**, **JPEG XL** or **HEIC** file takes less memory.
+- **Path Selection** moves the path of a type layer, and its text with it.
+- After a crash, a recovery copy older than the file always asks before replacing it.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

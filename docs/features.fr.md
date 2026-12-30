@@ -2682,6 +2682,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pinceau : avec **Bords humides**, le bord plus foncé reste net à un flux, une opacité ou un arrondi plus bas.
 - Glisser tous les filtres d'un objet dynamique sur un autre apporte aussi leur masque, si l'autre n'a qu'un masque
   blanc intact.
+- **Traitement par lots** de photos RAW : la première demande ses réglages, les suivantes les prennent, sauf si les
+  boîtes d'ouverture sont supprimées.
+- Le **Processeur d'images** lit et écrit les fichiers de réglages XML de Photoshop.
+- Ouvrir et enregistrer un grand **WebP**, **JPEG XL** ou **HEIC** prend moins de mémoire.
+- La **Sélection de tracé** déplace le tracé d'un texte, et le texte avec lui.
+- Après un arrêt brutal, une copie de secours plus ancienne que le fichier demande toujours avant de le remplacer.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

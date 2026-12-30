@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Traitement par lots : la première photo RAW demande ses réglages, les suivantes les prennent ; « Supprimer les boîtes de
+      dialogue d'options d'ouverture » les ouvre sans rien demander, série 447 (`batchAsksRawSettingsOnce`). Écart voulu :
+      PhotoCraft n'ouvre jamais la boîte.
+- [x] Récupération : une copie de secours plus ancienne que le fichier demande avant de le remplacer, série 447
+      (`test_463_objetsa.cpp`).
 - [x] Nouveautés de PhotoCraft jusqu'à `6dd95d75ff`, règles de calcul, série 447 : Cadre d'un rectangle aux coins coupés à 45°
       dehors (#26936), Bords humides à un flux, une opacité ou un arrondi plus bas (#27547), teinte de TSL/TSI sur 256 pas en 8
       bits (#30236), masque filtrant qui suit toute la pile de filtres.
@@ -449,8 +454,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       couleur (#14374).
 - [x] Correcteur en Aperçu du motif : l'aperçu pendant le trait se raccorde par-delà le bord (`healingPreviewCrossesTheEdge`). Le
       Correcteur localisé s'arrête au bord, comme dans Photoshop (mesure de PhotoCraft).
-- [ ] Encres choisies : les méthodes de dégradé autres que Classique passent encore par l'écran. Le mélange tramé, à plusieurs
-      arrêts ou transparent n'a pas été mesuré dans Photoshop.
+- [ ] Encres choisies : les dégradés Perceptif, Linéaire et Lisse passent par l'écran, où ces méthodes sont définies ; PhotoCraft
+      ne garde les encres qu'en Classique (#28532). À mesurer dans Photoshop, avec le mélange tramé, à plusieurs arrêts ou
+      transparent.
 - [x] Fichiers et boîtes (`test_424_fichiers.cpp`, `testScanCropSizes`) : Rogner et désincliner garde la photo entière et laisse
       l'ombre du couvercle (#29943) ; Camera Raw développé d'abord à la taille de l'écran (#33211) ; alertes au nom d'Estampage et
       de Dispersion (#29756) ; étapes `.atn` jouées et réécrites : Tons foncés/Tons clairs, Peinture à l'huile, Correspondance de
@@ -1442,7 +1448,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       d'exemple. Essai `testAffinityLayers`.
 - [x] Affinity : contour de tout un texte (en Contour de calque) et profil CMJN incorporé, qui donne ses couleurs et reste celui du document, série 308. Sans fichier
       d'exemple. Essai `testAffinityLayers`.
-- [ ] Affinity, dégradés d'un document CMJN ou Lab : Affinity les mélange dans l'espace du document, Imagine en RVB.
+- [x] Affinity, dégradés d'un document CMJN ou Lab mélangés dans l'espace du document, série 447 (`testAffinityLayers`).
+- [ ] Affinity CMJN sans profil incorporé : Imagine prend ses encres par défaut ; une exportation d'Affinity ressemble plutôt à US
+      Web Coated SWOP. Un seul fichier le montre.
 - [ ] Affinity, reste des effets : côté d'un contour centré ou intérieur, dégradé placé d'une incrustation, bruit uniforme et réglages dans un autre espace que
       le RVB supposés sans exemple ; effet 3D importé en biseau ; autres réglages (Vibrance, Exposition, Dégradé…) sans fichier d'exemple.
 - [ ] Affinity : essayer de vrais `.afphoto` et `.afpub`, seuls des `.af` et `.afdesign` l'ont été. Laissés de côté avec un avertissement :
@@ -2407,9 +2415,8 @@ est terminée. Les écarts qui restent sont en section 7.
       `warpedTextClicks`. Pas essayé : masque de texte, texte vertical ou de paragraphe déformés.
 - [ ] Panneau Paragraphe : le sens du paragraphe n'est pas écrit dans le PSD (PhotoCraft non plus). Les listes sont conservées par paragraphe dans les fichiers Imagine.
       En PSD et PSB, les marqueurs apparaissent dans les pixels du calque sans être enregistrés comme attributs de liste.
-- [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft ; les autres langues ne sont pas vérifiées) ;
-      pas d'étape enregistrée dans une action ; pas de case « Ne plus afficher » pour les calques masqués ou verrouillés (sans
-      effet dans PhotoCraft).
+- [ ] Orthographe : dictionnaires anglais et allemand seulement (ceux de PhotoCraft). Un calque masqué ou verrouillé propose
+      Passer ou Tout passer, sans « Ne plus afficher », sans effet dans PhotoCraft.
 - [ ] Panneau Caractère : la langue change la césure, mais pas la composition (Qt ne l'associe pas à une plage de texte), et ne
       s'écrit pas dans le PSD (PhotoCraft non plus) ; crénages Métrique et Optique identiques.
 - [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix d'Imagine, non
@@ -2444,19 +2451,18 @@ est terminée. Les écarts qui restent sont en section 7.
 
 #### Dimensions, transformations et sortie
 
-- [ ] Taille de l’image. Pour limiter la mémoire de l’aperçu, une zone de calcul de plus de quatre
-      millions de pixels imposée par les effets peut nécessiter la fusion native avant réduction.
-      Les objets dont un filtre dynamique exige un grand rendu intégral ou l’accès au cache de la
-      fenêtre utilisent leur rendu actuel. Au-delà d’un agrandissement de 64 fois, Conserver les
-      détails garde le filtre de Lanczos sans accentuation. La validation reste complète.
+- [x] Taille de l'image, limites gardées de l'aperçu (la validation est complète) : au-delà de quatre millions de pixels de
+      calcul, il part de l'image fusionnée ; un objet dynamique dont un filtre exige un grand rendu ou la fenêtre garde son rendu
+      actuel ; au-delà de 64 fois, Conserver les détails n'accentue pas.
 - [ ] Rendu › Flamme, Cadre photo, Arbre (rendus de PhotoCraft) : les dessins sont ceux de PhotoCraft, pas ceux
       de Photoshop ; les 34 arbres et 16 cadres ont les noms de PhotoCraft ; pas de
       choix du type de feuilles ni de « Rendre les formes aléatoires » pour l'arbre
 - [x] Modes d'affichage : message à l'entrée du plein écran et panneaux qui paraissent au bord, série 188
-- [ ] Processeur d’images. Les configurations utilisent le format JSON d’Imagine. En traitement récursif au
-      même emplacement, les JPG dans JPEG, PSD dans PSD et TIF dans TIFF sont considérés comme des sorties.
-      « Ouvrir la première image » concerne les RAW des dossiers. Les images ouvertes gardent leurs réglages.
-- [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : un fichier à plusieurs calques est aplati
+- [x] Processeur d'images : réglages XML de Photoshop lus et écrits (le JSON d'Imagine reste lu) ; l'action voit l'image aplatie
+      pour le JPEG et les calques pour le PSD et le TIFF, ses enregistrements sont passés, série 447. En traitement récursif au
+      même emplacement, les dossiers JPEG, PSD et TIFF sont pris pour des sorties. Pas essayé : un fichier XML relu par Photoshop.
+- [x] Chargement des fichiers dans une pile (règles de PhotoCraft) : un fichier à plusieurs calques est aplati. Comparé des deux
+      côtés, série 447.
 - [x] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; les objets liés sont copiés dans Links,
       y compris ceux des objets incorporés, jusqu'à huit niveaux (#14081, série 166) ; un fichier lié manquant garde
       son lien
@@ -2607,8 +2613,8 @@ est terminée. Les écarts qui restent sont en section 7.
 
 - [ ] Filtres. En 32 bits, les couleurs passent en lumière linéaire. En Lab, les faces sombres de
       l’Extrusion modifient seulement la clarté là où PhotoCraft atténue aussi a et b.
-- [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : filtres
-      Filter Factory (leurs formules comptent en 256 niveaux)
+- [x] Calculs qui passent encore par 8 bits : seulement Filter Factory, dont les formules comptent en 256 niveaux par définition.
+      Les pixels non changés restent exacts.
 - [ ] Modes et profondeurs, écarts avec PhotoCraft : encres d'une image multicouche imprimées à l'écran en 8 bits (leurs
       valeurs, elles, sont exactes) ;
       en 32 bits, ces couleurs sont converties de sRVB en linéaire (PhotoCraft peint la valeur brute ; les champs flottants du sélecteur donnent la valeur du pixel) ; Vibrance
@@ -2642,7 +2648,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Panneau Actions : les évènements écrits restent à vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
       PhotoCraft. Bibliothèques (Commandes, Cadres, Effets d'image…) grisées : PhotoCraft n'en a pas et les fichiers
       d'Adobe ne sont pas libres. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus,
-      sans avertissement ; « Interrompre pour l'annotation audio » grisé (pas d'annotations audio)
+      la boîte le dit ; « Interrompre pour l'annotation audio » grisé (pas d'annotations audio)
 - [x] Styles de caractères et de paragraphes, série 212 : libellés traduits de l'anglais ; comme dans PhotoCraft, les formats de
       caractères d'un style de paragraphe ne s'écrivent pas dans un PSD
 - [ ] Compositions de calques (règles de PhotoCraft) : la case « Sélection de compositions de calques d'objets
@@ -2685,7 +2691,8 @@ est terminée. Les écarts qui restent sont en section 7.
       `paintBeyondCanvasAndPathBar`.
 - [x] Tracé d'un texte modifié par la Sélection directe et les outils de point, dans une forme ou sur un tracé (PhotoCraft #9114, #12313),
       série 380, essai `typePathEditing`.
-- [ ] La Sélection de tracé ne déplace pas ce tracé seul. Il n'a pas de ligne dans le panneau Tracés, comme dans PhotoCraft.
+- [x] La Sélection de tracé déplace le tracé d'un texte par sa ligne, et le texte avec lui (aide d'Adobe), série 447, essai
+      `pathSelectionMovesTheTypePath463`. Il n'a pas de ligne dans le panneau Tracés, comme dans PhotoCraft.
 - [x] Collage sur un calque de réglage (#9863), pointeur de rotation à 200 points de la boîte au plus (#19616), série 379, essai
       `pasteAboveAdjustment`.
 - [x] Menu du clic droit de l'Ellipse et du Trait en mode Tracé (#33967), essai `ellipseLinePathMenu` ; point de référence d'une boîte
@@ -3129,12 +3136,12 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] TIFF à calques en ordre Intel lus par bandes, série 241 : 1 002 Mio au lieu de 2 399 pour 1,06 Go.
 - [x] JPEG progressifs, OpenEXR et PNG avec bloc eXIf lus par bandes, série 242. À 100 Mpx : 735 Mio au lieu de 830, 2 512 au lieu
       de 4 524, 723 au lieu de 1 090. Essais `jpegBands`, `testFlatRows`, `pngBands`.
-- [ ] Encore entiers en mémoire : WebP, JPEG XL, HEIF et AVIF (deux fois l'image, trois à quatre pour AVIF), coefficients des JPEG
-      progressifs, PNG entrelacés ou à palette ; à l'enregistrement seulement, TIFF à couches séparées et à calques en ordre Intel.
-      Mesuré à 100 Mpx, série 246 : 836 Mio en WebP, 833 en JPEG XL, 887 en HEIC, 1 530 en AVIF ; les bibliothèques WebP, HEIF et
-      AVIF rendent l'image entière. HEIC et AVIF en grille lus par rangées de tuiles avec libheif
-      1.19 ou plus, série 255 (561 Mio au lieu de 924 à 105 Mpx, essai `testHeifGrids`) ; entiers avec une version plus ancienne, un alpha,
-      un recadrage ou un miroir. Pas essayé sur une vraie photo d'iPhone.
+- [x] WebP, JPEG XL, HEIF et AVIF passent par bandes, série 447 (`webpGoesByBands`, `testJxlBands`). À 100 Mpx, lecture : 456 Mio
+      en WebP (826 avant), 708 en JPEG XL (836), 634 en HEIC (876) ; écriture : 662 en WebP (1 966), 1 322 en JPEG XL sans perte
+      (1 972). Sans gain à la lecture : AVIF, WebP sans perte, JPEG XL progressif, que la bibliothèque garde entiers.
+- [ ] Encore entiers en mémoire : JPEG XL avec perte à l'écriture (environ 8 Gio pour 100 Mpx dans libjxl), JPEG 2000,
+      coefficients des JPEG progressifs, PNG entrelacés ou à palette ; à l'enregistrement, TIFF à couches séparées et à calques en
+      ordre Intel. HEIC en grille : pas essayé sur une vraie photo d'iPhone.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
 - [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
       par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.
@@ -8457,9 +8464,10 @@ la 0.37.0.
 - [x] Espaces de travail dédiés à Fluidité et à la Galerie de filtres, série 179. La Galerie d’effets de flou garde sa boîte
       à côté de l’image, comme dans PhotoCraft.
 - [x] Import et export des actions Photoshop `.atn`. Vérifications en série 170.
-- [ ] Actions `.atn`. 21 étapes des fichiers de Photoshop restent conservées sans être jouées (série 177) : chemins Mac et
-      Windows (dont leurs PDF et GIF), Courbes automatiques, fonctions génératives, Camera Raw, motifs absents. Le Cisaillement des actions
-      s’écarte de Photoshop jusqu’à 8 pixels sur une courbe extrême. Aucune action n’a été comparée en entier.
+- [ ] Actions `.atn`. 19 étapes sur 1 673 des ensembles de Photoshop restent gardées sans être jouées : chemins de Mac, lot vide,
+      « Auto color balance » et « Auto adjust tone », fonctions génératives, motifs absents. Le Cisaillement des actions s'écarte
+      de Photoshop jusqu'à 8 pixels sur une courbe extrême. Aucune action n'a été comparée en entier. Une action désignée par son
+      rang et le filtre Camera Raw se jouent depuis la série 447 ; pas une cible par identifiant, ni un rang sans ensemble.
 - [x] Actions `.atn` : Enregistrer en PDF (« High Quality Print ») et en GIF non entrelacé, vers un chemin de ce système, série 248 (essai
       `copySteps`). Le PDF n'est pas réduit à 300 ppp comme le demande le préréglage.
 - [x] Nouveaux calques de remplissage : le masque est visé dès la création, série 177.
