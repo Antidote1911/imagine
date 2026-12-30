@@ -84,6 +84,9 @@ private slots:
     // Trop grand pour être relu : refusé avant d'écrire le moindre calque
     void openRasterRefusesATooLargeLayer()
     {
+        const int most = QImageReader::allocationLimit();
+        QImageReader::setAllocationLimit(256);
+        const auto reset = qScopeGuard([most] { QImageReader::setAllocationLimit(most); });
         img::Document doc(9000, 9000);
         doc.addLayer("Fond");
         doc.layer(0).pixels.fillRect(doc.bounds(), {10, 20, 30, 255});

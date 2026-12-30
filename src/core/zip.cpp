@@ -156,6 +156,7 @@ std::optional<std::string> zipMimetype(const std::vector<uint8_t>& b)
 
 void ZipWriter::add(const std::string& name, const std::vector<uint8_t>& data, bool store)
 {
+    if (full_ = full_ || out_.size() + data.size() > most_; full_) return;
     std::vector<uint8_t> packed;
     uint16_t method = 0;
     if (!store && !data.empty()) {
@@ -223,6 +224,7 @@ std::vector<uint8_t> ZipWriter::finish()
     put32(out_, dirSize);
     put32(out_, dirAt);
     put16(out_, 0);
+    if (full_ || out_.size() > most_) return {};
     std::vector<uint8_t> done;
     done.swap(out_);
     central_.clear();

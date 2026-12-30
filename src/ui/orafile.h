@@ -30,6 +30,7 @@ bool kritaBlend(const QString& id, img::BlendMode& mode, bool& approx);
 bool isSuffix(const QString& suffix); // « ora », en minuscules
 bool matches(const QByteArray& head); // par l'entrée mimetype
 bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QStringList* warnings = nullptr);
+bool decode(const std::vector<uint8_t>& bytes, img::Document& doc, QString& error, QStringList* warnings = nullptr);
 // Vide en cas d'échec, avec sa raison ; warnings : ce que le fichier ne garde pas
 QByteArray encode(const img::Document& doc, QString& error, QStringList* warnings = nullptr);
 // Ce que encode ne garderait pas ; rien n'est encodé. Un mode que le format n'a pas compte aussi

@@ -2,6 +2,7 @@
 
 #include "documentio.h"
 #include "imageio.h"
+#include "psdfiles.h"
 
 #include "core/color.h"
 #include "core/colormanage.h"
@@ -15,6 +16,7 @@
 #include <QFile>
 #include <QImage>
 #include <QImageReader>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -40,12 +42,37 @@ QString tr(const char* text) { return QCoreApplication::translate("OpenRaster", 
 
 constexpr const char* kMimetype = "image/openraster";
 constexpr int kMaxSide = 300000;
-constexpr size_t kMaxPixelBytes = size_t(1) << 30;
 constexpr int kMaxNodes = 8192;
-constexpr size_t kMaxEntry = size_t(512) << 20;
-constexpr size_t kMaxStackXml = size_t(16) << 20;
+constexpr uint64_t kMaxEntry = 0xffffffff; // une archive ZIP sans ZIP64
+constexpr size_t kMaxStackXml = size_t(64) << 20;
 constexpr int kMaxDepth = 64;
 constexpr int kThumbnailSide = 256;
+constexpr int kMaxPlace = 4 * kMaxSide; // position d'un calque
+
+// Ce que Qt accepte de décoder pour une seule image. Le lecteur et l'écriture s'y tiennent tous les deux
+uint64_t mostImage()
+{
+    const int megabytes = QImageReader::allocationLimit();
+    return megabytes > 0 ? static_cast<uint64_t>(megabytes) << 20 : UINT64_MAX;
+}
+uint64_t pixelBytes(int64_t w, int64_t h, bool sixteen) { return static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * (sixteen ? 8 : 4); }
+
+// Un nom qu'un fichier XML peut porter : sans les caractères de commande, qu'aucun lecteur n'accepte
+QString xmlName(const std::string& name)
+{
+    QString out;
+    const QString all = QString::fromStdString(name);
+    for (qsizetype i = 0; i < all.size(); ++i) {
+        const QChar c = all[i];
+        if (c.isHighSurrogate() && i + 1 < all.size() && all[i + 1].isLowSurrogate()) {
+            out += c;
+            out += all[++i];
+        } else if (!c.isSurrogate() && c.unicode() < 0xfffe && (c.unicode() >= 0x20 || c == u'\t' || c == u'\n' || c == u'\r')) {
+            out += c;
+        }
+    }
+    return out;
+}
 
 // Les modes de Krita (attribut compositeop d'un .kra, ou krita:<id> dans un ORA) ; approx : la formule de Krita diffère
 struct KritaMode {
@@ -191,20 +218,23 @@ struct Node {
     std::vector<Node> children;
 };
 
+bool isSixteen(const QImage& im) { return im.depth() == 64 || im.format() == QImage::Format_Grayscale16; }
+
 struct Reader {
     explicit Reader(const img::ZipReader& z) : zip(z) {}
     const img::ZipReader& zip;
     Warnings warnings;
     bool explicitIso = false;
     int nodes = 0;
-    size_t budget = kMaxPixelBytes;
+    uint64_t most = psdfiles::readBudget(), budget = most; // les pixels de tous les calques, d'après la mémoire libre
     std::vector<QImage> images;
     QString error;
 
     int png(const QString& src, const QString& layer)
     {
+        img::cancellationPoint();
         std::string why;
-        const auto data = zip.read(src.toStdString(), kMaxEntry, &why);
+        const auto data = zip.read(src.toStdString(), static_cast<size_t>(std::min(kMaxEntry, most)), &why);
         if (!data) {
             if (!why.empty()) {
                 error = QString::fromStdString(why);
@@ -213,7 +243,7 @@ struct Reader {
             warnings.layer(layer, tr("l'image du calque manque dans l'archive ; le calque s'ouvre vide"));
             return -1;
         }
-        QByteArray bytes(reinterpret_cast<const char*>(data->data()), static_cast<qsizetype>(data->size()));
+        QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char*>(data->data()), static_cast<qsizetype>(data->size()));
         if (imageio::svgRefused(bytes)) {
             error = tr("%1 : image refusée, elle montre un autre fichier").arg(src);
             return -2;
@@ -226,18 +256,22 @@ struct Reader {
             error = tr("%1 : image trop grande").arg(src);
             return -2;
         }
+        // Ce qui dépasse la mémoire est refusé avant d'être décodé ; à 4 ou 8 octets par pixel, comme les tuiles
+        const auto fits = [&](const QSize& s, bool sixteen) {
+            if (pixelBytes(s.width(), s.height(), sixteen) <= budget) return true;
+            error = tr("les calques décodés dépassent les %1 qu'Imagine peut prendre en ce moment sur cet ordinateur").arg(QLocale().formattedDataSize(static_cast<qint64>(most)));
+            return false;
+        };
+        if (size.isValid() && !fits(size, false)) return -2;
         const QByteArray format = reader.format();
         QImage image = reader.read();
         if (image.isNull()) {
             error = QStringLiteral("%1 : %2").arg(src, reader.errorString());
             return -2;
         }
-        const size_t need = static_cast<size_t>(image.width()) * static_cast<size_t>(image.height()) * 8;
-        if (need > budget) {
-            error = tr("les calques décodés dépassent la limite de 1 Gio");
-            return -2;
-        }
-        budget -= need;
+        const bool sixteen = isSixteen(image);
+        if (!fits(image.size(), sixteen)) return -2;
+        budget -= pixelBytes(image.width(), image.height(), sixteen);
         if (format != "png") warnings.note(tr("des images de calque ne sont pas en PNG comme le veut OpenRaster ; elles ont été lues quand même"));
         images.push_back(std::move(image));
         return static_cast<int>(images.size()) - 1;
@@ -282,7 +316,7 @@ struct Reader {
                 props(a, n.layer, index);
                 n.x = static_cast<int>(std::lround(a.value(QLatin1String("x")).toDouble()));
                 n.y = static_cast<int>(std::lround(a.value(QLatin1String("y")).toDouble()));
-                if (std::abs(n.x) > 4 * kMaxSide || std::abs(n.y) > 4 * kMaxSide) {
+                if (std::abs(n.x) > kMaxPlace || std::abs(n.y) > kMaxPlace) {
                     error = tr("position de calque hors limites");
                     return false;
                 }
@@ -379,6 +413,8 @@ struct Writer {
     Warnings warnings;
     bool sixteen = false, linear = false;
     bool dry = false; // les avertissements seulement
+    int nodes = 0;
+    uint64_t reopening = 0; // octets de pixels que la relecture demandera
     QString error;
 
     // Un calque à écrire : son image, réduite aux pixels non transparents
@@ -526,7 +562,7 @@ struct Writer {
         if (l.fillOpacity < 255)
             warnings.layer(name, l.group ? tr("l'opacité du fond est combinée à l'opacité du calque") : tr("l'opacité du fond est appliquée aux pixels enregistrés"));
         const float opacity = l.group ? l.opacity / 255.f * l.fillOpacity / 255.f : l.opacity / 255.f;
-        x.writeAttribute(QStringLiteral("name"), name);
+        x.writeAttribute(QStringLiteral("name"), xmlName(l.name));
         x.writeAttribute(QStringLiteral("visibility"), l.visible ? QStringLiteral("visible") : QStringLiteral("hidden"));
         x.writeAttribute(QStringLiteral("opacity"), QString::number(opacity, 'g', 6));
         x.writeAttribute(QStringLiteral("composite-op"), op);
@@ -546,6 +582,10 @@ struct Writer {
             img::cancellationPoint();
             const img::Layer& l = doc.layer(i);
             const QString name = QString::fromStdString(l.name);
+            if ((l.group || (!l.filterLayer && !l.isAdjustment())) && ++nodes > kMaxNodes) {
+                error = tr("plus de %1 calques").arg(kMaxNodes);
+                return false;
+            }
             if (l.group) {
                 x.writeStartElement(QStringLiteral("stack"));
                 common(l, x);
@@ -578,14 +618,21 @@ struct Writer {
             img::Rect r = l.hasPixels() ? l.pixels.bounds().translated(l.x, l.y) : doc.bounds();
             if (!l.hasPixels() || l.pixels.fillValue().a != 0) r = r.united(doc.bounds());
             Picture p{i, l.mask && l.mask->shown() ? 3 : 2, {0, 0, 1, 1}, "data/layer" + std::to_string(pictures.size()) + ".png"};
-            const auto tooLarge = [&](const img::Rect& b, double limit) { return static_cast<double>(b.w) * b.h * 8 > limit; };
-            if (tooLarge(r, 16. * static_cast<double>(kMaxEntry))) p.box = r; // des pixels très loin les uns des autres : inutile de tout parcourir
+            // Ce que le lecteur accepte pour une image (PhotoCraft admit_streamed_layer)
+            const auto tooLarge = [&](const img::Rect& b, double times) {
+                return b.w > kMaxSide * times || b.h > kMaxSide * times || static_cast<double>(pixelBytes(b.w, b.h, sixteen)) > static_cast<double>(mostImage()) * times;
+            };
+            if (tooLarge(r, 16)) p.box = r; // des pixels très loin les uns des autres : inutile de tout parcourir
             else if (!r.empty()) p.box = tight(p, r);
-            // Relu à 8 octets par pixel : ce que le lecteur accepte pour une image (PhotoCraft admit_streamed_layer)
-            if (tooLarge(p.box, static_cast<double>(kMaxEntry))) {
+            if (tooLarge(p.box, 1)) {
                 error = tr("un calque de %1 × %2 est trop grand pour OpenRaster").arg(p.box.w).arg(p.box.h);
                 return false;
             }
+            if (std::abs(p.box.x) > kMaxPlace || std::abs(p.box.y) > kMaxPlace) {
+                error = tr("le calque « %1 » est trop loin de l'image pour OpenRaster").arg(name);
+                return false;
+            }
+            reopening += pixelBytes(p.box.w, p.box.h, sixteen);
             x.writeAttribute(QStringLiteral("x"), QString::number(p.box.x));
             x.writeAttribute(QStringLiteral("y"), QString::number(p.box.y));
             x.writeAttribute(QStringLiteral("src"), QString::fromStdString(p.src));
@@ -607,9 +654,10 @@ bool matches(const QByteArray& head)
     return m && *m == kMimetype;
 }
 
-bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QStringList* warningsOut)
+bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QStringList* warnings) { return decode(bytesOf(bytes), doc, error, warnings); }
+
+bool decode(const std::vector<uint8_t>& data, img::Document& doc, QString& error, QStringList* warningsOut)
 {
-    const std::vector<uint8_t> data = bytesOf(bytes);
     const auto fail = [&](const QString& why) {
         error = tr("document OpenRaster invalide : %1").arg(why);
         return false;
@@ -627,7 +675,6 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     const int w = a.value(QLatin1String("w")).toInt(), h = a.value(QLatin1String("h")).toInt();
     if (w <= 0 || h <= 0) return fail(tr("taille d'image invalide"));
     if (w > kMaxSide || h > kMaxSide) return fail(tr("la taille %1 × %2 dépasse %3 pixels de côté").arg(w).arg(h).arg(kMaxSide));
-    if (static_cast<size_t>(w) * static_cast<size_t>(h) * 8 > kMaxPixelBytes) return fail(tr("le canevas dépasse la limite de 1 Gio"));
     const double xres = a.value(QLatin1String("xres")).toDouble(), yres = a.value(QLatin1String("yres")).toDouble();
     Reader reader{*zip};
     reader.explicitIso = explicitIsolation(a.value(QLatin1String("version")).toString());
@@ -643,7 +690,7 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     if (x.hasError()) return fail(x.errorString());
 
     bool sixteen = false;
-    for (const QImage& im : reader.images) sixteen = sixteen || im.depth() == 64 || im.format() == QImage::Format_Grayscale16;
+    for (const QImage& im : reader.images) sixteen = sixteen || isSixteen(im);
     img::Document out(w, h);
     out.color.format = {img::ColorMode::Rgb, sixteen ? img::SampleType::U16 : img::SampleType::U8};
     if (xres > 0 && xres < 1e6) {
@@ -656,26 +703,31 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     layers.reserve(stackFlat.size());
     const img::DocumentColor* c = out.color.format.plainRgb8() ? nullptr : &out.color;
     for (Node* n : stackFlat) {
+        img::cancellationPoint();
         img::Layer l = std::move(n->layer);
         if (!n->group && n->image >= 0) {
             QImage& im = reader.images[static_cast<size_t>(n->image)];
             const img::Rect r{n->x, n->y, im.width(), im.height()};
-            std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
-            if (im.depth() == 64 || im.format() == QImage::Format_Grayscale16) {
-                im = im.convertToFormat(QImage::Format_RGBA64);
-                for (int y = 0; y < r.h; ++y) {
-                    const auto* s = reinterpret_cast<const quint16*>(im.constScanLine(y));
-                    for (int i = 0; i < r.w * 4; ++i) px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 4 + static_cast<size_t>(i)] = s[i] / 65535.f;
+            const bool wide = isSixteen(im);
+            im = std::move(im).convertToFormat(wide ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
+            if (im.isNull()) throw std::bad_alloc();
+            std::vector<float> px;
+            for (int top = r.y; top < r.bottom();) { // une rangée de tuiles à la fois : l'image entière en 32 bits prendrait quatre fois sa place
+                const int rows = std::min(img::kTile - ((top % img::kTile) + img::kTile) % img::kTile, r.bottom() - top);
+                const size_t n = static_cast<size_t>(r.w) * 4;
+                px.resize(n * static_cast<size_t>(rows));
+                for (int y = 0; y < rows; ++y) {
+                    const uchar* line = im.constScanLine(top - r.y + y);
+                    float* to = px.data() + n * static_cast<size_t>(y);
+                    if (wide)
+                        for (size_t i = 0; i < n; ++i) to[i] = reinterpret_cast<const quint16*>(line)[i] / 65535.f;
+                    else
+                        for (size_t i = 0; i < n; ++i) to[i] = line[i] / 255.f;
                 }
-            } else {
-                im = im.convertToFormat(QImage::Format_RGBA8888);
-                for (int y = 0; y < r.h; ++y) {
-                    const uchar* s = im.constScanLine(y);
-                    for (int i = 0; i < r.w * 4; ++i) px[static_cast<size_t>(y) * static_cast<size_t>(r.w) * 4 + static_cast<size_t>(i)] = s[i] / 255.f;
-                }
+                img::writeRgba(l.pixels, c, {r.x, top, r.w, rows}, px.data());
+                top += rows;
             }
             im = QImage();
-            img::writeRgba(l.pixels, c, r, px.data());
         }
         layers.push_back(std::move(l));
     }
@@ -725,6 +777,17 @@ QByteArray encode(const img::Document& doc, QString& error, QStringList* warning
     x.writeEndElement();
     x.writeEndElement();
     x.writeEndDocument();
+    // Ce que ce lecteur-ci refuserait : le dire avant d'écrire
+    if (static_cast<size_t>(xml.size()) > kMaxStackXml) {
+        error = tr("la description des calques est trop longue pour OpenRaster");
+        return {};
+    }
+    if (const uint64_t most = psdfiles::readCeiling(); w.reopening > most) {
+        error = tr("Rouvrir ce fichier demanderait environ %1 de mémoire pour ses calques, plus que les %2 qu'Imagine peut prendre sur cet ordinateur. Enregistrez au format .imagine, ou réduisez ou fusionnez des calques")
+                    .arg(QLocale().formattedDataSize(static_cast<qint64>(w.reopening)), QLocale().formattedDataSize(static_cast<qint64>(most)));
+        return {};
+    }
+    if (const QString note = psdfiles::reopeningNote(w.reopening); !note.isEmpty()) w.warnings.note(note);
 
     // L'image fusionnée, et sa vignette de 256 pixels au plus
     const img::Rect all = doc.bounds();
@@ -755,6 +818,10 @@ QByteArray encode(const img::Document& doc, QString& error, QStringList* warning
     w.zip.add("mergedimage.png", bytesOf(mergedPng), true);
     w.zip.add("Thumbnails/thumbnail.png", bytesOf(thumbPng), true);
     const std::vector<uint8_t> bytes = w.zip.finish();
+    if (bytes.empty()) {
+        error = tr("le fichier OpenRaster dépasserait 4 Go");
+        return {};
+    }
     if (warningsOut) *warningsOut = w.warnings.finish();
     return QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
 }
@@ -780,7 +847,14 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
         error = file.errorString();
         return false;
     }
-    return decode(file.readAll(), doc, error, warnings);
+    std::vector<uint8_t> data(static_cast<size_t>(std::max<qint64>(0, file.size())));
+    const qint64 got = data.empty() ? 0 : file.read(reinterpret_cast<char*>(data.data()), static_cast<qint64>(data.size()));
+    if (got < 0) {
+        error = file.errorString();
+        return false;
+    }
+    data.resize(static_cast<size_t>(got));
+    return decode(data, doc, error, warnings);
 }
 
 bool write(const QString& path, const img::Document& doc, QString& error, QStringList* warnings)

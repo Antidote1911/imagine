@@ -8,6 +8,7 @@
 #include "session.h"
 #include "textrender.h"
 
+#include "core/memory.h"
 #include "core/xmp.h"
 #include "core/fileformat.h"
 #include "core/geometry.h"
@@ -30,7 +31,7 @@ namespace psdfiles {
 
 namespace {
 
-uint64_t fixedBudget = 0;
+uint64_t fixedBudget = 0, fixedCeiling = 0;
 
 // Image du document entier en petit (160 px au plus, sur du blanc), comme celle de PhotoCraft
 constexpr int kThumbnail = 160;
@@ -154,7 +155,7 @@ void renderBareTexts(img::Document& doc)
 
 } // namespace
 
-void setReadBudget(uint64_t bytes) { fixedBudget = bytes; }
+void setReadBudget(uint64_t bytes, uint64_t most) { fixedBudget = bytes, fixedCeiling = most; }
 
 uint64_t readBudget()
 {
@@ -162,6 +163,22 @@ uint64_t readBudget()
     // Les pixels peuvent prendre les trois quarts de la mémoire libre, comme une grande image JPEG
     const uint64_t free = imageio::availableMemory(), least = img::PsdReadOptions().pixelBudget;
     return free && sizeof(void*) == 8 ? std::max(least, free - free / 4) : least;
+}
+
+uint64_t readCeiling()
+{
+    if (fixedCeiling) return fixedCeiling;
+    const uint64_t total = img::measureMemory().total, least = img::PsdReadOptions().pixelBudget;
+    return total ? std::max(least, total - total / 4) : UINT64_MAX;
+}
+
+QString reopeningNote(uint64_t bytes)
+{
+    const uint64_t budget = readBudget();
+    if (bytes <= budget) return {};
+    const QLocale locale;
+    return QCoreApplication::translate("PsdFiles", "Rouvrir ce fichier demanderait environ %1 de mémoire pour ses pixels, plus que les %2 qu'Imagine peut prendre en ce moment sur cet ordinateur.")
+        .arg(locale.formattedDataSize(static_cast<qint64>(bytes)), locale.formattedDataSize(static_cast<qint64>(budget)));
 }
 
 img::PsdReadOptions layerReadOptions()
@@ -254,11 +271,7 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     tell(notes, warnings);
     if (const QString lost = documentio::lostXmp(doc); notes && !lost.isEmpty()) *notes << lost;
     // Un fichier qu'Imagine refuserait de rouvrir : le dire maintenant (PhotoCraft #11697)
-    if (const uint64_t budget = readBudget(); notes && reopening > budget) {
-        const QLocale locale;
-        *notes << QCoreApplication::translate("PsdFiles", "Rouvrir ce fichier demanderait environ %1 de mémoire pour ses pixels, plus que les %2 qu'Imagine peut prendre en ce moment sur cet ordinateur.")
-                      .arg(locale.formattedDataSize(static_cast<qint64>(reopening)), locale.formattedDataSize(static_cast<qint64>(budget)));
-    }
+    if (const QString note = reopeningNote(reopening); notes && !note.isEmpty()) *notes << note;
     return true;
 }
 

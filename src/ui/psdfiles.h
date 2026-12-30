@@ -17,7 +17,9 @@ bool isSuffix(const QString& suffix); // en minuscules
 // Le contenu d'abord : un PSD mal nommé s'ouvre, une image nommée .psd aussi (par Qt)
 bool matches(const QString& path);
 uint64_t readBudget(); // mémoire que les pixels d'un fichier ouvert peuvent prendre, d'après celle qui est libre
-void setReadBudget(uint64_t bytes); // la même, fixée pour les essais ; 0 : d'après la mémoire libre
+uint64_t readCeiling(); // le plus qu'elle pourra jamais prendre sur cet ordinateur, toute la mémoire libre
+void setReadBudget(uint64_t bytes, uint64_t most = 0); // les mêmes, fixées pour les essais ; 0 : d'après la mémoire
+QString reopeningNote(uint64_t bytes); // l'avertissement d'un fichier dont les pixels dépassent readBudget ; vide sinon
 img::PsdReadOptions layerReadOptions(); // contenu des objets dynamiques dans un PSD ou un TIFF à calques
 bool read(const QString& path, img::Document& doc, QString& error, QStringList* notes = nullptr);
 // Écrit dans un fichier temporaire puis remplace. PSB si le nom finit par .psb, ou si big le dit ; maximize : image fusionnée véritable
