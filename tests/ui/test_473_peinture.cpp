@@ -6,6 +6,18 @@
 class UiTest473Peinture : public UiTests {
     Q_OBJECT
 
+    static CanvasWidget* big(MainWindow& w, int width = 6000, int height = 4000)
+    {
+        CanvasWidget* canvas = w.newDocument(width, height, true);
+        canvas->session()->editLayers([&](img::Document& d) {
+            for (int y = 0; y < height; y += 8)
+                for (int x = 0; x < width; x += 8) d.layer(0).pixels.fillRect({x, y, 8, 8}, {uint8_t(x / 24 + (x * 7 + y * 3) % 23), uint8_t(y / 17), uint8_t(x * y % 97 + 80), 255});
+            return true;
+        }, QStringLiteral("Test"));
+        return canvas;
+    }
+    std::vector<QImage> pictures;
+
 private slots:
     // Un filtre ou un réglage de commande sur un grand calque : calculé à part, le même résultat, un seul état, et Annuler
     void filtersOfALargeTarget473()
@@ -61,6 +73,63 @@ private slots:
                         else s.undo();
                     }
                 }
+    }
+
+    // Un changement étendu d'une grande image se compose dans un autre fil, dégradé compris : la même image à la fin
+    void wideChangesAreShownLater473()
+    {
+        const auto clean = qScopeGuard([area = CanvasWidget::wideArea] { CanvasWidget::wideArea = area; });
+        MainWindow w;
+        w.resize(1100, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = big(w, 1600, 1200);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("view.fitOnScreen"))->trigger();
+        const auto settle = [&] {
+            canvas->grab(); // demande l'image
+            QTRY_VERIFY_WITH_TIMEOUT(!canvas->pictureLate(), 20000 * kPatience);
+        };
+        const int first = s->history().index();
+        const auto play = [&](bool late) {
+            CanvasWidget::wideArea = late ? 100000 : std::numeric_limits<int64_t>::max();
+            std::vector<QImage> seen;
+            const auto keep = [&] {
+                settle();
+                seen.push_back(canvas->grab().toImage());
+            };
+            bool waited = false;
+            w.setTool(Tool::Gradient);
+            const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(300, 300));
+            for (const QPoint& p : {at(700, 500), at(1100, 900)}) {
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(canvas, &move);
+                waited |= canvas->pictureLate();
+                keep();
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(1100, 900));
+            keep();
+            // Un petit changement ensuite, puis Annuler
+            s->editLayers([](img::Document& d) {
+                d.layer(0).pixels.fillRect({40, 40, 60, 60}, {255, 0, 0, 255});
+                return true;
+            }, QStringLiteral("Test"));
+            keep();
+            s->jumpTo(first);
+            waited |= canvas->pictureLate();
+            keep();
+            QCOMPARE(waited, late);
+            pictures = seen;
+        };
+        play(false);
+        if (QTest::currentTestFailed()) return;
+        const auto wanted = std::exchange(pictures, {});
+        play(true);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(pictures.size(), wanted.size());
+        for (size_t i = 0; i < wanted.size(); ++i) QVERIFY2(pictures[i] == wanted[i], QByteArray::number(int(i)).constData());
+        QVERIFY(wanted[0] != wanted[1]);
     }
 };
 
