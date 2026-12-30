@@ -161,6 +161,7 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("eraseToHistory"), tools.eraseToHistory);
         break;
     case Tool::Pencil: m.insert(QStringLiteral("autoErase"), tools.autoErase); break;
+    case Tool::AdjustmentBrush: m.insert(QStringLiteral("subtract"), tools.adjustmentBrush.subtract); break;
     case Tool::ArtHistoryBrush:
         m.insert(QStringLiteral("artStyle"), static_cast<int>(tools.artStyle));
         m.insert(QStringLiteral("artArea"), tools.artArea);
@@ -312,6 +313,7 @@ QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         tools.setAutoErase(on);
         break;
     }
+    case Tool::AdjustmentBrush: flag("subtract", tools.adjustmentBrush.subtract); break;
     case Tool::ArtHistoryBrush:
         choice("artStyle", tools.artStyle, img::ArtStyle::LooseCurlLong);
         number("artArea", tools.artArea, 0, 500);
