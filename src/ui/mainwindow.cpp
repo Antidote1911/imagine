@@ -1588,8 +1588,21 @@ void MainWindow::createDocks()
         settings.setValue(QStringLiteral("channels/spotSolidity"), static_cast<int>(std::lround(got->opacity * 100)));
     });
     connect(channelsPanel_, &ChannelsPanel::mergeSpotRequested, this, [this](int k) {
-        Session* s = idleSession();
+        const QPointer<Session> s = idleSession();
         if (!s || k < 0 || k >= static_cast<int>(s->doc().channels.size())) return;
+        // La fusion aplatit les calques : la question d'abord, sauf pour un seul calque ou une fusion refusée (PhotoCraft #27563)
+        if (s->doc().layerCount() > 1 && s->canMergeSpot(k) && !(actionsPanel_ && actionsPanel_->playing())) {
+            const uint64_t asked = s->history().stateId(s->history().index());
+            QMessageBox box(QMessageBox::Question, tr("Imagine"), tr("Aplatir les calques ?"), QMessageBox::Ok | QMessageBox::Cancel, this);
+            box.setObjectName(QStringLiteral("mergeSpotFlatten"));
+            box.setDefaultButton(QMessageBox::Ok);
+            if (box.exec() != QMessageBox::Ok) return;
+            // La boîte n'arrête ni le contrôle à distance, ni un travail en cours
+            if (!s || currentSession() != s || s->history().stateId(s->history().index()) != asked) {
+                QMessageBox::warning(this, tr("Imagine"), tr("Le document a changé. Choisissez de nouveau « Fusionner la couche de ton direct »."));
+                return;
+            }
+        }
         const std::string name = k == s->alphaRow() ? std::string() : s->doc().channels[static_cast<size_t>(k)].name;
         if (s->mergeSpotChannel(k)) recorder::add({.kind = recorder::Kind::MergeSpot, .text = name});
     });

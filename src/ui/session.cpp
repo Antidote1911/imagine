@@ -2665,6 +2665,24 @@ bool Session::hasHiddenLayers() const
     return false;
 }
 
+// Masqué, ou écrêté sur un calque masqué : il ne paraît pas non plus et part avec lui, sauf tout verrouillé, lui ou un calque
+// visible qu'il contient (PhotoCraft #30499)
+bool Session::goesWithHidden(int i) const
+{
+    const img::Layer& l = doc_.layer(i);
+    if (!l.visible) return true;
+    if (!l.clipped) return false;
+    for (int k = doc_.subtreeStart(i); k <= i; ++k) {
+        bool shown = true;
+        for (int up = k; shown && up != i; up = doc_.parentOf(up)) shown = doc_.layer(up).visible;
+        if (shown && (doc_.layer(k).allLocks() & img::LockAll)) return false;
+    }
+    int base = -1;
+    for (int k = i - 1; k >= 0 && base < 0; --k)
+        if (doc_.parentOf(k) == doc_.parentOf(i) && !doc_.layer(k).clipped) base = k;
+    return base >= 0 && !doc_.layer(base).visible;
+}
+
 // Tout verrouiller, le sien ou celui d'un groupe, protège un calque masqué ; sur un plan de travail, non mesuré (PhotoCraft #30491)
 bool Session::canRemoveHiddenLayers() const
 {
@@ -2675,7 +2693,7 @@ bool Session::canRemoveHiddenLayers() const
         if (!doc_.layer(top).artboard) return false;
     }
     // Au moins un calque doit rester (PhotoCraft #30492)
-    if (std::ranges::none_of(doc_.childrenOf(-1), [&](int i) { return doc_.layer(i).visible || doc_.layer(i).artboard; })) return false;
+    if (std::ranges::none_of(doc_.childrenOf(-1), [&](int i) { return !goesWithHidden(i) || doc_.layer(i).artboard; })) return false;
     return hasHiddenLayers();
 }
 
@@ -2692,14 +2710,7 @@ void Session::removeHiddenLayers()
     // Du haut vers le bas ; un groupe masqué part avec son contenu, ce qui ne change pas les index du dessous
     for (int i = doc_.layerCount() - 1; i >= 0; --i) {
         if (i >= doc_.layerCount()) continue;
-        if (const img::Layer& l = doc_.layer(i); l.visible) {
-            // Écrêté sur un calque masqué, il ne paraît pas non plus et part avec lui, sauf tout verrouillé (PhotoCraft #30499)
-            if (!l.clipped || (l.allLocks() & img::LockAll)) continue;
-            int base = -1;
-            for (int k = i - 1; k >= 0 && base < 0; --k)
-                if (doc_.parentOf(k) == doc_.parentOf(i) && !doc_.layer(k).clipped) base = k;
-            if (base < 0 || doc_.layer(base).visible) continue;
-        }
+        if (!goesWithHidden(i)) continue;
         removed = doc_.removeLayer(i) || removed;
     }
     if (!removed) return;
