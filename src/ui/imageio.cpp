@@ -1175,6 +1175,12 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (png || bmp || gif) t.palette = true;
     const bool ico = suffix == QLatin1String("ico");
     if (ico && (doc.width() > 256 || doc.height() > 256)) return fail(tr("Le format ICO est limité à 256 × 256 pixels ; réduisez la taille de l'image.")); // Qt la réduirait sans le dire
+    // Ce que Qt refuserait de relire
+    const auto pixels = static_cast<int64_t>(doc.width()) * doc.height();
+    if ((suffix == QLatin1String("xbm") || suffix == QLatin1String("xpm")) && std::max(doc.width(), doc.height()) > 32767)
+        return fail(tr("%1 : %2 × %2 pixels au plus.").arg(suffix.toUpper()).arg(32767));
+    if (gif && std::max(doc.width(), doc.height()) > 65535) return fail(tr("%1 : %2 × %2 pixels au plus.").arg(suffix.toUpper()).arg(65535));
+    if ((bmp && pixels > (1 << 28)) || (gif && pixels >= (1 << 28))) return fail(tr("%1 : 268 millions de pixels au plus.").arg(suffix.toUpper()));
     if (bmp || gif || ico) t.icc = false;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (jpeg) t.cmyk = true;

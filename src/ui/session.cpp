@@ -201,8 +201,19 @@ static QByteArray nativePreview(const img::Document& doc, std::optional<bool> pr
     return png;
 }
 
+namespace {
+// Un document dont le fichier serait refusé à la relecture ne s'écrit pas : l'ancien fichier reste
+bool readable(const img::Document& doc, QString& error)
+{
+    const std::string why = img::unreadableLayer(doc);
+    if (!why.empty()) error = QString::fromStdString(why);
+    return why.empty();
+}
+} // namespace
+
 bool Session::writeCopy(const img::Document& doc, const QString& path, QString& error, std::optional<bool> preview)
 {
+    if (!readable(doc, error)) return false;
     const QByteArray png = nativePreview(doc, preview);
     const std::span<const uint8_t> thumbnail(reinterpret_cast<const uint8_t*>(png.constData()), static_cast<size_t>(png.size()));
     return filebands::save(path, error, [&](const img::FileSink& sink) { return img::encodeDocument(doc, sink, thumbnail); });
@@ -227,6 +238,7 @@ Session::Saving Session::withHistory()
 bool Session::writeStored(const Saving& saving, const QString& path, QString& error, std::optional<bool> preview, QString* note)
 {
     if (!saving.history) return writeCopy(saving.doc, path, error, preview);
+    if (!readable(saving.doc, error)) return false;
     const QByteArray png = nativePreview(saving.doc, preview);
     const auto* bytes = reinterpret_cast<const uint8_t*>(png.constData());
     const std::span<const uint8_t> thumbnail(bytes, static_cast<size_t>(png.size()));

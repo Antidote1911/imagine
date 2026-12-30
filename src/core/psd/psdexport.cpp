@@ -785,6 +785,7 @@ void Writing::layers()
         const auto link = links.find(l.link);
         links_.u16(l.link && link != links.end() ? link->second : 0);
     }
+    if (groupDepth(out_.file.layers) > kMaxGroupDepth) throw PsdError(translate("core", "groupes trop imbriqués")); // la lecture les refuserait
     out_.file.hasLayers = !out_.file.layers.empty();
     if (target >= 0 && target <= 65535) {
         Writer w;
@@ -908,8 +909,8 @@ void Writing::merged()
     } else {
         // Composée une seule fois : chaque bande est compressée tout de suite. Là où elle est opaque, le blanc n'y change rien
         planes.resize(static_cast<size_t>(colors) + 1);
-        composeBands(shown, [&](const TileBuffer& band, const Rect& r) { return takePlanes(band, color_, r); }, [&](std::vector<Bytes>& raw, const Rect&) {
         if (out_.options.later.begin) out_.options.later.begin();
+        composeBands(shown, [&](const TileBuffer& band, const Rect& r) { return takePlanes(band, color_, r); }, [&](std::vector<Bytes>& raw, const Rect&) {
             merged_.alpha |= !opaquePlane(raw.back(), color_.format.sample);
             for (int k = 0; k < colors && white; ++k) matteOnWhite(raw[static_cast<size_t>(k)].data(), raw.back(), color_, k);
             for (size_t k = 0; k < raw.size(); ++k) packBand(planes[k].packed, c, raw[k], h.rowBytes(h.width), h.big);

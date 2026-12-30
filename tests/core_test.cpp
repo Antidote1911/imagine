@@ -3724,6 +3724,127 @@ static void testGradientMaskLevels()
     CHECK(exact && v[2] > 0 && v[2] < 1 / 255.f);
 }
 
+static Document nestedGroups(int deep)
+{
+    std::vector<Layer> stack(1);
+    stack[0].name = "Fond";
+    stack[0].pixels.fillRect({0, 0, 8, 8}, {200, 30, 30, 255});
+    stack[0].depth = deep;
+    for (int d = deep - 1; d >= 0; --d) {
+        Layer g;
+        g.name = "Groupe " + std::to_string(d);
+        g.group = true;
+        g.depth = d;
+        stack.push_back(std::move(g));
+    }
+    Document doc(8, 8);
+    doc.restore(std::move(stack), 0);
+    return doc;
+}
+
+// Rien ne s'écrit que la relecture refuserait : groupes d'un PSD, d'un PSB et d'un TIFF à calques
+static void testPsdNestingCanReopen()
+{
+    std::string error;
+    Document back(1, 1);
+    for (const bool big : {false, true}) {
+        PsdWriteOptions o;
+        o.big = big;
+        const auto bytes = writePsd(nestedGroups(psd::kMaxGroupDepth), error, nullptr, o);
+        CHECK(!bytes.empty() && readPsd(bytes, back, error) && back.layerCount() == psd::kMaxGroupDepth + 1);
+        CHECK(writePsd(nestedGroups(psd::kMaxGroupDepth + 1), error, nullptr, o).empty());
+        CHECK(error.find("groupes trop imbriqués") != std::string::npos);
+    }
+    TiffLayers data;
+    std::vector<std::string> notes;
+    CHECK(tiffLayerData(nestedGroups(psd::kMaxGroupDepth), false, false, true, data, error, notes, {}));
+    CHECK(!tiffLayerData(nestedGroups(psd::kMaxGroupDepth + 1), false, false, true, data, error, notes, {}));
+    CHECK(error.find("groupes trop imbriqués") != std::string::npos);
+}
+
+// Un .imagine garde ce que le programme laisse faire : noms très longs, comptages nombreux, étapes d'un objet dynamique
+static void testNativeLimitsCanReopen()
+{
+    const std::string longName(70000, 'n');
+    Document doc(20, 20);
+    doc.addLayer("Fond");
+    doc.layer(0).pixels.fillRect(doc.bounds(), {10, 20, 30, 255});
+    for (int i = 0; i < 10001; ++i) {
+        CountGroup g;
+        g.name = i ? "g" : longName;
+        doc.countGroups.push_back(std::move(g));
+    }
+    CHECK(convertToSmartObject(doc, "Calque 0", true));
+    SmartObject sm = *doc.layer(0).smart;
+    sm.fileName = longName;
+    sm.steps.assign(4097, Homography{});
+    doc.layer(0).smart = std::make_shared<const SmartObject>(std::move(sm));
+    const auto bytes = encodeDocument(doc);
+    Document back(1, 1);
+    std::string error;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(error.empty());
+    CHECK(back.countGroups == doc.countGroups);
+    CHECK(back.layerCount() == 1 && back.layer(0).smart && back.layer(0).smart->fileName == longName && back.layer(0).smart->steps.size() == 4097);
+    // Ce que la lecture refuse encore se dit avant d'écrire
+    CHECK(unreadableLayer(doc).empty() && unreadableLayer(nestedGroups(1000)).empty());
+    for (const int deep : {1000, 1001}) {
+        const Document nested = nestedGroups(deep);
+        const auto file = encodeDocument(nested);
+        CHECK(decodeDocument(file.data(), file.size(), back, error) == unreadableLayer(nested).empty());
+    }
+    CHECK(!unreadableLayer(nestedGroups(1001)).empty());
+    Document away(20, 20);
+    away.addLayer("Loin");
+    away.layer(0).x = (1 << 28) + 1;
+    CHECK(unreadableLayer(away).find("Loin") != std::string::npos);
+}
+
+// Une archive qui dépasserait les positions sur 32 bits d'un ZIP ne sort pas
+static void testZipStopsBeforeItsLimit()
+{
+    const std::vector<uint8_t> piece(600, 7);
+    for (const uint64_t most : {uint64_t{2000}, uint64_t{1000}, uint64_t{1230}}) {
+        ZipWriter w(most);
+        w.add("a", piece, true);
+        w.add("b", piece, true);
+        const auto bytes = w.finish();
+        CHECK(bytes.empty() == (most < 2000));
+        if (!bytes.empty()) CHECK(ZipReader::open(bytes).has_value());
+    }
+}
+
+// L'image composée pour chercher la transparence sert aussi aux rangées : les mêmes octets que composée d'un coup
+static void testFileBandsComposeOnce()
+{
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const bool opaque : {true, false}) {
+            Document doc(130, 200);
+            doc.color.format.sample = sample;
+            const DocumentColor* c = doc.color.format.plainRgb8() ? nullptr : &doc.color;
+            for (int k = 0; k < 3; ++k) {
+                doc.addLayer("Calque");
+                std::vector<float> px(130 * 200 * 4);
+                for (size_t i = 0; i < px.size(); ++i) px[i] = i % 4 == 3 ? (k ? 0.4f : opaque || i < px.size() - 40 ? 1.f : 0.f) : static_cast<float>((i * 7 + static_cast<size_t>(k) * 31) % 101) / 100;
+                writeRgba(doc.layer(k).pixels, c, doc.bounds(), px.data());
+            }
+            doc.layer(1).blend = BlendMode::Multiply;
+            doc.layer(2).x = opaque ? 0 : 5;
+            FileTraits t;
+            t.deep16 = t.deep32 = true;
+            const FlatImage whole = forFile(doc, t);
+            const FlatBands bands = fileBands(doc, t);
+            CHECK(bands.head.alpha == whole.alpha && whole.alpha == !opaque);
+            std::vector<uint8_t> px;
+            for (int y = 0; y < 200; y += 70) {
+                FlatImage band;
+                CHECK(bands.rows(y, std::min(70, 200 - y), band));
+                px.insert(px.end(), band.px.begin(), band.px.end());
+            }
+            CHECK(px == whole.px);
+        }
+}
+
 static void testZip()
 {
     // Archive écrite puis relue : mimetype stocké en premier (OpenRaster, Krita), entrées compressées ou non
@@ -62008,7 +62129,11 @@ static void testEllipseEdge()
     X(testHealAcrossTheEdge) \
     X(testHealLockedAlpha) \
     X(testSpeedSpacing) \
-    X(testFloatGradientStaysFinite)
+    X(testFloatGradientStaysFinite) \
+    X(testPsdNestingCanReopen) \
+    X(testNativeLimitsCanReopen) \
+    X(testZipStopsBeforeItsLimit) \
+    X(testFileBandsComposeOnce)
 
 // Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là
 int main(int argc, char** argv)

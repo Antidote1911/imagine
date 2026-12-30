@@ -66,6 +66,8 @@ constexpr int kMaxDocumentSide = 300000; // comme le format PSB
 std::vector<uint8_t> encodePath(const Path& path);
 std::optional<Path> decodePath(std::span<const uint8_t> bytes);
 
+// Vide si le fichier du document pourra se relire ; sinon pourquoi pas (texte pour l'utilisateur), à demander avant d'écrire
+std::string unreadableLayer(const Document& doc);
 std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng = {});
 // Les mêmes octets, écrits au fur et à mesure ; faux si le puits a refusé
 bool encodeDocument(const Document& doc, const FileSink& sink, std::span<const uint8_t> thumbnailPng = {});

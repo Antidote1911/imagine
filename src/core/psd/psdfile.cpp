@@ -522,6 +522,17 @@ std::string LayerRecord::unicodeName() const
     return fromMacRoman(name);
 }
 
+int groupDepth(const std::vector<LayerRecord>& layers)
+{
+    int open = 0, deepest = 0;
+    for (const LayerRecord& r : layers) {
+        const int s = r.section();
+        if (s == 3) deepest = std::max(deepest, ++open);
+        else if ((s == 1 || s == 2) && open > 0) --open;
+    }
+    return deepest;
+}
+
 int LayerRecord::section() const
 {
     const Block* b = block("lsct");
