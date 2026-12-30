@@ -1167,7 +1167,7 @@ public:
 private:
     bool shiftHeld_ = false;
     bool altHeld_ = false;
-    QPointF exactOffset_; // pendant une peinture : offset_ avant de poser l'image sur un pixel entier (Painted)
+    std::optional<QPointF> exactOffset_; // pendant une peinture : offset_ avant de poser l'image sur un pixel entier (Painted)
     // Gestes du bouton droit avec Alt (canvasgestures.cpp) : taille de la forme, sélecteur de couleurs sur l'image
     enum class ResizeLevel { Hardness, Opacity, Tolerance, None };
     ResizeLevel resizeLevelFor(const img::BrushSettings& b) const;
@@ -2465,4 +2465,5 @@ private:
     CanvasWidget& view_;
     double zoom_;
     QPointF offset_;
+    std::optional<QPointF> exact_;
 };

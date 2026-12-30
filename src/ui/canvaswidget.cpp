@@ -1510,7 +1510,7 @@ void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& 
 {
     {
         // Au point exact du pointeur, celui des événements : la peinture déplace l'image d'une fraction de pixel
-        const QScopedValueRollback exact(offset_, exactOffset_);
+        const QScopedValueRollback exact(offset_, exactOffset_.value_or(offset_));
         syncBrushPointer(lastPos_); // un réglage, le zoom ou l'image sous le pointeur a pu changer
         syncBrushPreview(false);
     }
@@ -3868,10 +3868,10 @@ void CanvasWidget::endGlide()
     if (std::exchange(glide_, {})) update();
 }
 
-CanvasWidget::Painted::Painted(CanvasWidget& view) : view_(view), zoom_(view.zoom_), offset_(view.offset_)
+CanvasWidget::Painted::Painted(CanvasWidget& view) : view_(view), zoom_(view.zoom_), offset_(view.offset_), exact_(view.exactOffset_)
 {
     std::tie(view.zoom_, view.offset_) = view.glideNow();
-    view.exactOffset_ = view.offset_;
+    if (!exact_) view.exactOffset_ = view.offset_;
     if (view.glide_) return;
     // Le coin de l'image se peint sur un pixel entier de l'écran : à mi-chemin, des lignes se répètent et d'autres manquent.
     // Le décalage gardé reste exact ; en vue tournée d'un quart de tour ou en miroir, c'est le coin montré qui compte
@@ -3884,6 +3884,7 @@ CanvasWidget::Painted::~Painted()
 {
     view_.zoom_ = zoom_;
     view_.offset_ = offset_;
+    view_.exactOffset_ = exact_;
 }
 
 void CanvasWidget::zoomBy(double factor)
