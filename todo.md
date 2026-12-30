@@ -40,6 +40,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] PSD, PSB et OpenRaster : enregistrement sur tous les cœurs, mêmes octets, série 450. 100 Mpx et 20 calques : PSD et PSB de
+      10 s à 5,6 s.
+- [x] Images abîmées : environ 185 000 variantes de 74 fichiers lues sans plantage ; une image de plus de 300 000 pixels de côté
+      est refusée avant le décodage, série 450.
+- [x] JPEG XL avec perte : distance divisée par deux, plus fidèle que l'ancien mode pour un fichier 2,6 fois plus léger, série
+      450.
+- [ ] OpenRaster : Imagine peut enregistrer un fichier qu'il refuse de rouvrir, au-delà de 134 Mpx de calques en tout (lot 478).
+- [ ] Version précédente lit encore le fichier dans le fil de la fenêtre (lot 478).
+- [ ] Préréglages et actions abîmés (`.atn`, `.abr`, `.asl`, `.grd`, `.pat`, `.csh`) : à essayer comme les images (lot 478).
 - [x] Frappe dans un long texte en gros corps sur 12 000 × 9 000 : 1,5 s par touche, puis environ 0,1 s, série 450. Un texte
       tourné peut différer de l'ancien dessin de 4 sur 255 au plus, sur quelques pixels de bord.
 - [x] `parallelFor` garde ses fils d'une boucle à l'autre (`parallel.cpp`), série 450.
@@ -82,7 +91,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       449.
 - [ ] Coller un dessin vectoriel : l'objet dynamique contient des pixels, un calque de forme ne prend qu'une forme. Un vrai dessin
       copié d'Inkscape, d'Illustrator ou d'un navigateur reste à essayer.
-- [ ] Même vague, en cours : étapes Réduction du bruit et centre du Flou radial dans les actions `.atn` (#31790, #30156, lot 470).
+- [x] Étapes Réduction du bruit et centre du Flou radial dans les actions `.atn` (#31790, #30156), série 450 (`testDenoiseEvent`,
+      `testRadialBlurEvent`). Non essayé avec un fichier d'un vrai Photoshop.
 - [ ] Un fichier SVG piégé (renvois `<use>` imbriqués) peut bloquer Imagine à l'ouverture ou à l'importation ; seul Coller le
       refuse. En cours (lot 474).
 - [ ] Verrouiller les calques : l'Arrière-plan est toujours laissé tel quel ; PhotoCraft le verrouille encore quand une action est
@@ -3219,7 +3229,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Encore entiers en mémoire : JPEG XL avec perte en 32 bits ou au profil que libjxl ne décrit pas, JPEG 2000 à l'écriture,
       coefficients des JPEG progressifs, PNG à palette ; à l'enregistrement, TIFF à couches séparées et à calques en ordre Intel.
       HEIC en grille : pas essayé sur une vraie photo d'iPhone.
-- [ ] JPEG 2000 à tuile unique : lecture 1,5 fois plus lente depuis la série 448, au profit de la mémoire.
+- [x] JPEG 2000 à tuile unique : décodé d'un coup quand il tient dans le quart de la mémoire libre, par morceaux sinon, série 450.
+      100 Mpx : 6,0 s, puis 2,9 s.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
 - [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
       par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.

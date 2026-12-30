@@ -2738,6 +2738,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - L'aperçu de l'**échelle basée sur le contenu** s'affine dès que la boîte s'arrête.
 - La **langue** du panneau Caractère choisit aussi la forme des lettres, si la police en a.
 - La molette change la taille du texte et l'interligne à partir de la valeur écrite, même au-delà de 100 pt.
+- Les grands **PSD**, **PSB** et **OpenRaster** s'enregistrent environ deux fois plus vite, et les grands **JPEG 2000**
+  s'ouvrent plus vite.
+- Le **JPEG XL** avec perte est plus fidèle à l'image.
+- Les étapes **Réduction du bruit** des actions Photoshop se lisent et s'écrivent.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
