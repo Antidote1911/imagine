@@ -101,6 +101,52 @@ private slots:
         QCOMPARE(pixels(), drawn);
     }
 
+    // Une échelle dont le résultat dépasse la mémoire, ou la portée d'une projection : la boîte reste et le dit ; jouée par une
+    // action, elle ne change rien (PhotoCraft #6493, #7807)
+    void hugeTransformRefused()
+    {
+        MainWindow w;
+        CanvasWidget* c = opened(w, 1000, 800);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 1000, 800}, {200, 30, 30, 255});
+        s->notifyPixels(QRect(0, 0, 1000, 800));
+        const int steps = s->history().count();
+        QStringList told;
+        connect(c, &CanvasWidget::message, &w, [&](const QString& text) { told << text; });
+        connect(s, &Session::refused, &w, [&](const QString& text) { told << text; });
+        QVERIFY(c->beginTransform());
+        w.tools().transform.scaleX = w.tools().transform.scaleY = 1000;
+        QVERIFY(!c->commitTransform());
+        QVERIFY(c->isTransforming());
+        QVERIFY2(told.size() == 1 && told[0].contains(QLocale().toString(1000000)) && told[0].contains(QLocale().toString(800000)), qPrintable(told.join(u'\n')));
+        w.tools().transform.scaleX = 3000; // tient en mémoire, mais trop loin
+        w.tools().transform.scaleY = 0.002;
+        QVERIFY(!c->commitTransform());
+        QVERIFY2(told.size() == 2 && told[1].contains(QLocale().toString(1 << 20)), qPrintable(told.join(u'\n')));
+        w.tools().transform.scaleX = w.tools().transform.scaleY = 0.5;
+        QVERIFY(c->commitTransform());
+        QTRY_VERIFY(!c->isTransforming());
+        QCOMPARE(s->history().count(), steps + 1);
+        QCOMPARE(img::contentBounds(*s->doc().activeLayer()).w, 500);
+        // Par la session, comme une action
+        QVERIFY(s->beginTransform());
+        const img::Affine huge{5000, 0, 0, 5000, 0, 0};
+        s->endTransform(&huge, img::Resample::Bicubic);
+        QCOMPARE(told.size(), 3);
+        QCOMPARE(s->history().count(), steps + 1);
+        QCOMPARE(img::contentBounds(*s->doc().activeLayer()).w, 500);
+        QVERIFY(s->beginTransform());
+        s->endTransformProjective(img::Homography{{5000, 0, 0, 0, 5000, 0, 1e-9, 0, 1}}, img::Resample::Bicubic);
+        QCOMPARE(told.size(), 4);
+        QCOMPARE(s->history().count(), steps + 1);
+        // Très loin mais seulement déplacé : permis
+        QVERIFY(s->beginTransform());
+        const img::Affine away = img::Affine::translation(300, 0);
+        s->endTransform(&away, img::Resample::Bicubic);
+        QCOMPARE(told.size(), 4);
+        QCOMPARE(s->history().count(), steps + 2);
+    }
 
 
 

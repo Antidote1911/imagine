@@ -9300,6 +9300,15 @@ bool CanvasWidget::commitTransform(const QString& again)
         emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
         return false;
     }
+    // Un résultat trop grand : la boîte reste, à la taille demandée, pour la corriger
+    if (!t.puppet && !t.perspective && !t.contentAware && !t.typeWarp && !(t.warp && t.stored)) {
+        const img::Affine m = t.matrix();
+        const auto h = t.quad || t.placed ? t.docProjection() : std::optional(img::Homography{{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}});
+        if (const QString why = t.warp ? session_->transformTooLarge(*t.warp) : h ? session_->transformTooLarge(*h) : QString(); !why.isEmpty()) {
+            emit message(why);
+            return false;
+        }
+    }
     // Des points d'une forme dynamique : la même question qu'après un glisser ; Non laisse tout en place (#16902)
     if (session_->transformingPath() && !session_->transformingKnots().empty() && !t.isIdentity() && !liveShapeEditAllowed(tr("Sélection directe"))) {
         cancelTransform();

@@ -1977,6 +1977,7 @@ public:
     bool linkedBackground_ = false; // transformBlocks() prend aussi un arrière-plan seulement lié
     // Le cadre de la boîte : la sélection qui limite les pixels ou le masque, sinon leur contenu (PhotoCraft #5297)
     QRect floatingBox() const;
+    QString resultTooLarge(double x0, double y0, double x1, double y1) const; // transformTooLarge, d'un seul résultat
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp, bool hardOutline = false) const;
     // Entre deux de ces aperçus, la zone que prennent les calques qui bougent, sans leurs effets ; vide : tout peut changer
@@ -1994,6 +1995,10 @@ public:
     void endTransform(const img::Affine* m, img::Resample method, const QString& label = {});
     // Torsion et Perspective : les pixels (ou la forme, ou le contour) passent par l'homographie
     void endTransformProjective(const img::Homography& h, img::Resample method, const QString& label = {});
+    // Pourquoi le résultat d'une transformation est trop grand pour être calculé : plus que la mémoire de l'ordinateur (la règle de
+    // Taille de l'image), ou au-delà de ce qu'une projection atteint. Vide : rien ne s'y oppose (PhotoCraft #6493, #7807)
+    QString transformTooLarge(const img::Homography& h) const;
+    QString transformTooLarge(const img::Warp& w) const;
     // Où arrive une boîte de pixels seulement déplacée : sur des pixels entiers, les moitiés vers le haut, pour garder les
     // valeurs (PhotoCraft #28955). Rien pour une échelle, une rotation, ou dès qu'un texte, une forme, un objet dynamique ou un
     // cadre suit : tous gardent alors le même décalage.

@@ -31264,6 +31264,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>A %1 × %2 pixel image would take %3, and this computer can only hold %4: choose a smaller size.</translation>
     </message>
     <message>
+        <source>Le document n&apos;a pas changé.</source>
+        <translation>The document was not changed.</translation>
+    </message>
+    <message>
+        <source>Transformé, le calque ferait %1 × %2 pixels et prendrait %3, et cet ordinateur ne peut en tenir que %4 : choisissez une échelle plus petite.</source>
+        <translation>The transformed layer would be %1 × %2 pixels and take %3, and this computer can only hold %4: choose a smaller scale.</translation>
+    </message>
+    <message>
+        <source>Transformé, le calque irait à plus de %1 pixels de l&apos;origine, plus loin qu&apos;une transformation ne peut le poser.</source>
+        <translation>The transformed layer would reach more than %1 pixels from the origin, farther than a transform can place it.</translation>
+    </message>
+    <message>
         <source>Impossible de coller : la copie et la cible doivent avoir le même nombre de couches de couleur.</source>
         <translation>Could not paste: the copy and the target must have the same number of color channels.</translation>
     </message>

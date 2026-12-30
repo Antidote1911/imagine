@@ -9463,9 +9463,66 @@ std::optional<img::Affine> Session::landing(const img::Homography& h) const
     return img::Affine::translation(whole(at(2)), whole(at(5)));
 }
 
+QString Session::resultTooLarge(double x0, double y0, double x1, double y1) const
+{
+    const QString kept = tr("Le document n'a pas changé.");
+    constexpr double kReach = 1 << 20; // ce que projectPixels atteint de chaque côté de l'origine
+    const img::PixelFormat format = doc_.color.format;
+    const double width = std::ceil(x1 - x0), height = std::ceil(y1 - y0), pixel = format.pixelBytes();
+    const double bytes = width * height * pixel, room = static_cast<double>(img::rasterBudget(img::measureMemory()));
+    const QLocale locale;
+    if (bytes > room) {
+        const auto size = [&](double n) { return locale.formattedDataSize(static_cast<qint64>(std::min(n, 9e18))); };
+        return tr("Transformé, le calque ferait %1 × %2 pixels et prendrait %3, et cet ordinateur ne peut en tenir que %4 : choisissez une échelle plus petite.")
+                   .arg(locale.toString(width, 'f', 0), locale.toString(height, 'f', 0), size(bytes), size(room)) + QLatin1Char(' ') + kept;
+    }
+    if (std::min(x0, y0) < -kReach || std::max(x1, y1) > kReach)
+        return tr("Transformé, le calque irait à plus de %1 pixels de l'origine, plus loin qu'une transformation ne peut le poser.").arg(locale.toString(kReach, 'f', 0)) + QLatin1Char(' ') + kept;
+    return {};
+}
+
+QString Session::transformTooLarge(const img::Homography& h) const
+{
+    if (!floating_ || floating_->ofPath() || floating_->outline) return {};
+    const auto& m = h.m;
+    if (m[0] == m[8] && m[4] == m[8] && m[1] == 0 && m[3] == 0 && m[6] == 0 && m[7] == 0) return {}; // un simple déplacement
+    const auto check = [&](const QRect& r) -> QString {
+        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+        for (const double x : {double(r.x()), double(r.x()) + r.width()})
+            for (const double y : {double(r.y()), double(r.y()) + r.height()}) {
+                if (!(m[6] * x + m[7] * y + m[8] > 0)) return {}; // derrière l'horizon : projectPixels borne lui-même
+                const auto [px, py] = h.apply(x, y);
+                x0 = std::min(x0, px), y0 = std::min(y0, py), x1 = std::max(x1, px), y1 = std::max(y1, py);
+            }
+        return r.isEmpty() ? QString() : resultTooLarge(x0, y0, x1, y1);
+    };
+    // Une forme, un remplissage ou un texte se redessine pour le document
+    const auto drawn = [](const img::Layer& l) { return l.shape || l.fill || l.text || l.group; };
+    if (floating_->members.empty()) return floating_->shape || (!floating_->maskOnly && drawn(floating_->original)) ? QString() : check(floatingBox());
+    for (size_t k = 0; k < floating_->members.size(); ++k) {
+        const Floating::Part* part = floating_->part(k);
+        const img::Layer& l = floating_->originals[k];
+        if (!part && (drawn(l) || (!l.hasPixels() && !l.smart))) continue;
+        if (const QString why = check(toQRect(part ? part->frame : l.bounds())); !why.isEmpty()) return why;
+    }
+    return {};
+}
+
+QString Session::transformTooLarge(const img::Warp& w) const
+{
+    if (!floating_ || floating_->ofPath() || floating_->outline || floating_->shape || !floating_->members.empty()) return {};
+    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+    for (const img::P2& p : w.settled().toMesh().points) x0 = std::min(x0, p[0]), y0 = std::min(y0, p[1]), x1 = std::max(x1, p[0]), y1 = std::max(y1, p[1]);
+    return x1 > x0 && y1 > y0 ? resultTooLarge(x0, y0, x1, y1) : QString();
+}
+
 void Session::endTransform(const img::Affine* m, img::Resample method, const QString& label)
 {
     if (!floating_) return;
+    if (const QString why = m ? transformTooLarge(img::homographyOf(*m)) : QString(); !why.isEmpty()) {
+        emit refused(why);
+        m = nullptr; // les calques d'avant reviennent
+    }
     showStoredWarp({});
     const auto landed = m ? landing(img::homographyOf(*m)) : std::nullopt;
     if (landed) m = &*landed;
@@ -9544,6 +9601,10 @@ void Session::endTransformWhole(const Floating& f, const QString& name, Bend ben
 void Session::endTransformProjective(const img::Homography& h, img::Resample method, const QString& label)
 {
     if (!floating_) return;
+    if (const QString why = transformTooLarge(h); !why.isEmpty()) {
+        emit refused(why);
+        return endTransform(nullptr, method, label);
+    }
     if (const auto moved = landing(h)) return endTransform(&*moved, method, label);
     if (indexedPixels()) method = img::Resample::Nearest;
     const img::Resample maskMethod = img::freeTransformMaskMethod(doc_, method);
@@ -9772,6 +9833,10 @@ void Session::endTransformStoredWarp(const img::Warp& w, bool overSource)
 void Session::endTransformWarp(const img::Warp& w, img::Resample method, const QString& label, bool hardOutline)
 {
     if (!floating_) return;
+    if (const QString why = transformTooLarge(w); !why.isEmpty()) {
+        emit refused(why);
+        return endTransform(nullptr, method, label);
+    }
     if (indexedPixels()) method = img::Resample::Nearest, hardOutline = true;
     Floating f = std::move(*floating_);
     const QScopedValueRollback transforming(transformed_, true);
