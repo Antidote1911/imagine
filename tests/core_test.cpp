@@ -40961,7 +40961,7 @@ static void testCurvesLightAndSumsCostTheirArea()
     for (const int ground : {0, 1, 2})
         for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Cmyk}, {SampleType::U16, ColorMode::Lab}, {SampleType::U8, ColorMode::Grayscale}})
             for (int only = -1; only < Count; ++only) {
-                if (only >= 0 && (mode != ColorMode::Rgb || depth == SampleType::U8) && only != CurvedPixels) continue;
+                if (only >= 0 && (mode != ColorMode::Rgb || depth == SampleType::U8) && only != CurvedPixels && (mode != ColorMode::Lab || (only != CurvedAdjustment && only != ComparedAdjustment))) continue;
                 const int count = only < 0 ? 2 * Count : 3;
                 Document quick = scene(420, 300, mode, ground, count, only, false), whole = scene(420, 300, mode, ground, count, only, true);
                 for (Document* d : {&quick, &whole}) {
@@ -41011,10 +41011,13 @@ static void testCurvesLightAndSumsCostTheirArea()
             CHECK(cut(full, all, part) == cut(small, wide, part));
         }
     }
-    // Le temps de calcul (processeur) suit la surface
-    for (const int only : {CurvedPixels, CurvedAdjustment, ComparedAdjustment, Exposure, Sums}) {
+    // Le temps de calcul (processeur) suit la surface. Moins pour un réglage sur un fond à demi transparent : sa couleur compte partout
+    for (const auto& [only, mode, ground] : {std::tuple{CurvedPixels, ColorMode::Rgb, 0}, {CurvedAdjustment, ColorMode::Rgb, 0}, {ComparedAdjustment, ColorMode::Rgb, 0}, {Exposure, ColorMode::Rgb, 0},
+                                             {Sums, ColorMode::Rgb, 0}, {CurvedPixels, ColorMode::Rgb, 1}, {CurvedGroup, ColorMode::Rgb, 1}, {CurvedPixels, ColorMode::Lab, 0},
+                                             {CurvedPixels, ColorMode::Lab, 1}}) {
         const auto best = [&](bool everywhere) {
-            const Document d = scene(1500, 1000, ColorMode::Rgb, 0, 4, only, everywhere);
+            Document d = scene(1500, 1000, ColorMode::Rgb, ground, 4, only, everywhere);
+            if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
             std::vector<float> out(static_cast<size_t>(1500) * 1000 * 4);
             double least = 1e30;
             for (int k = 0; k < 2; ++k) {
@@ -41030,7 +41033,7 @@ static void testCurvesLightAndSumsCostTheirArea()
             whole = std::min(whole, best(true));
         }
         CHECK(quick * 1.5 < whole);
-        if (!(quick * 1.5 < whole)) std::fprintf(stderr, "  calque %d : %.0f contre %.0f\n", only, quick, whole);
+        if (!(quick * 1.5 < whole)) std::fprintf(stderr, "  calque %d, fond %d, mode %d : %.0f contre %.0f\n", only, ground, static_cast<int>(mode), quick, whole);
     }
 }
 
