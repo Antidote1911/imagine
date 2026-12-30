@@ -1,9 +1,14 @@
 #include "common.h"
 
+#include "colorpicker.h"
 #include "contentawarefilldialog.h"
 #include "mainwindow_p.h"
 
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QProgressDialog>
+#include <QSpinBox>
+#include <QStyle>
 
 // Règles reprises de PhotoCraft : l'outil Supprimer et l'espace Remplissage d'après le contenu finissent dans un autre fil
 class UiTest462Peinture : public UiTests {
@@ -166,6 +171,116 @@ private slots:
         QCOMPARE(s->history().index(), first + 1);
         QVERIFY(same(s->doc(), wanted));
         s->markSaved(QStringLiteral("/tmp/essai.png"));
+    }
+
+    // Les champs du sélecteur : code court, 7 chiffres, nombre hors plage, 360°, minuscules (PhotoCraft #16739 à #16743)
+    void pickerFields462()
+    {
+        ColorPickerDialog dlg(QColor(0xff, 0x80, 0), nullptr, QStringLiteral("Couleur d'essai"));
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* hex = dlg.findChild<QLineEdit*>(QStringLiteral("pickerHex"));
+        const auto box = [&] { return dlg.findChild<QMessageBox*>(QStringLiteral("rangeAlert")); };
+        const auto type = [&](QWidget* field, const char* text, Qt::Key end) {
+            field->setFocus();
+            QTest::keyClick(field, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClicks(field, QLatin1String(text));
+            QTest::keyClick(field, end);
+        };
+        const auto closeBox = [&] {
+            const auto* b = box();
+            const QString text = b ? b->windowTitle() + u'|' + b->text() : QString();
+            if (b) box()->accept();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            dlg.activateWindow(); // le champ quitté ne le sait que dans la fenêtre active
+            [&] { QVERIFY(QTest::qWaitForWindowActive(&dlg)); }();
+            return text;
+        };
+        QCOMPARE(hex->text(), QStringLiteral("ff8000"));
+        for (const auto& [typed, wanted] : {std::pair{"abc", "aabbcc"}, {"12", "000012"}, {"1234", "001234"}, {"336699", "336699"}}) {
+            type(hex, typed, Qt::Key_Tab);
+            QTest::qWait(20);
+            QCOMPARE(dlg.color().name(), QLatin1Char('#') + QLatin1String(wanted));
+            QCOMPARE(hex->text(), QLatin1String(wanted));
+            QVERIFY(!box());
+        }
+        type(hex, "1234567", Qt::Key_Return);
+        QTRY_VERIFY(box());
+        QVERIFY(dlg.isVisible());
+        QCOMPARE(dlg.color().name(), QStringLiteral("#ffffff"));
+        const QString words = closeBox();
+        QVERIFY2(words.startsWith(QStringLiteral("Couleur d'essai|")) && words.contains(QLatin1String("000000")) && words.contains(QLatin1String("ffffff")), qPrintable(words));
+        // Un nombre hors plage : le plus proche, l'alerte, et Entrée ne valide pas
+        dlg.setColor(QColor(0x33, 0x66, 0x99));
+        type(dlg.findChild<QSpinBox*>(QStringLiteral("pickerR")), "300", Qt::Key_Return);
+        QTRY_VERIFY(box());
+        QVERIFY(dlg.isVisible());
+        QCOMPARE(dlg.color().name(), QStringLiteral("#ff6699"));
+        QVERIFY(closeBox().contains(QLatin1String("255")));
+        type(dlg.findChild<QSpinBox*>(QStringLiteral("pickerLabB")), "-200", Qt::Key_Tab);
+        QTRY_VERIFY(box());
+        QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("pickerLabB"))->value(), -128);
+        closeBox();
+        auto* hue = dlg.findChild<QSpinBox*>(QStringLiteral("pickerH"));
+        dlg.setColor(QColor(0x33, 0x66, 0x99));
+        type(hue, "360", Qt::Key_Tab);
+        QTest::qWait(20);
+        QVERIFY(!box());
+        QCOMPARE(hue->value(), 0);
+        // Dans la plage, Entrée valide
+        type(hex, "336699", Qt::Key_Return);
+        QVERIFY(!dlg.isVisible());
+        QCOMPARE(dlg.result(), int(QDialog::Accepted));
+    }
+
+    // Le carré : son rond s'efface sous le bouton tenu, Échap laisse le glisser, la couleur Web marque le point cliqué
+    // (PhotoCraft #19724, #19726, #19727)
+    void pickerFieldDrag462()
+    {
+        ColorPickerDialog dlg(QColor(0x33, 0x66, 0x99), nullptr, QStringLiteral("Essai"));
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.findChild<QAbstractButton*>(QStringLiteral("pickerWeb"))->setChecked(false);
+        QWidget* field = nullptr;
+        for (QWidget* w : dlg.findChildren<QWidget*>())
+            if (w->size() == QSize(256, 256)) field = w;
+        QVERIFY(field);
+        const auto shown = [&] { return field->grab().toImage().convertToFormat(QImage::Format_RGB32); };
+        const auto ring = [&](QPoint at) { // les pixels du rond, à 5 points du centre
+            const QImage img = shown();
+            const double k = img.devicePixelRatio();
+            int marks = 0;
+            for (int i = 0; i < 16; ++i) {
+                const QPointF p = QPointF(at) + 5 * QPointF(std::cos(i * M_PI / 8), std::sin(i * M_PI / 8));
+                const QColor c = img.pixelColor((p * k).toPoint()), wanted = dlg.colorAtField(p.x() / 256, p.y() / 256);
+                marks += std::abs(c.red() - wanted.red()) + std::abs(c.green() - wanted.green()) + std::abs(c.blue() - wanted.blue()) > 60;
+            }
+            return marks;
+        };
+        const QPoint a(80, 90), b(150, 120);
+        QTest::mousePress(field, Qt::LeftButton, {}, a);
+        QVERIFY(ring(a) <= 2);
+        QTest::keyClick(&dlg, Qt::Key_Escape);
+        QVERIFY(dlg.isVisible());
+        QTest::mouseMove(field, b);
+        QMouseEvent move(QEvent::MouseMove, b, field->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(field, &move);
+        QTest::mouseRelease(field, Qt::LeftButton, {}, b);
+        QVERIFY(std::abs(dlg.fieldPosition().x() - b.x() / 256.0) < 0.01);
+        QVERIFY(ring(b) >= 10);
+        // Couleurs Web : la couleur est ramenée, le rond reste au point cliqué
+        dlg.findChild<QAbstractButton*>(QStringLiteral("pickerWeb"))->setChecked(true);
+        const QPoint c(96, 111);
+        QTest::mouseClick(field, Qt::LeftButton, {}, c);
+        const QColor web = dlg.color();
+        QVERIFY(web.red() % 51 == 0 && web.green() % 51 == 0 && web.blue() % 51 == 0);
+        QCOMPARE(dlg.fieldPosition(), QPointF(96 / 256.0, 111 / 256.0));
+        dlg.setColor(QColor(0xcc, 0x33, 0x33));
+        QVERIFY(dlg.fieldPosition() != QPointF(96 / 256.0, 111 / 256.0));
+        QTest::keyClick(&dlg, Qt::Key_Escape);
+        QVERIFY(!dlg.isVisible());
+        // La liste d'une case d'outils s'ouvre après 0,15 s (PhotoCraft #4788)
+        QCOMPARE(qApp->style()->styleHint(QStyle::SH_ToolButton_PopupDelay), 150);
     }
 
 private:

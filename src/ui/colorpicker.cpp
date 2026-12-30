@@ -1,6 +1,7 @@
 #include "colorpicker.h"
 #include "imagepick.h"
 
+#include "adjustdialogs.h"
 #include "core/adjust.h"
 #include "icons.h"
 #include "swatchespanel.h"
@@ -17,6 +18,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -27,6 +29,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QValidator>
@@ -41,8 +44,8 @@
 #include <vector>
 
 namespace {
-// Le code hexadécimal : six chiffres au plus à la frappe ; un code collé, avec ou sans #, remplace celui du champ
-// (PhotoCraft #5398)
+// Le code hexadécimal : un septième chiffre se tape, et l'alerte ramène alors à ffffff (PhotoCraft #16739) ; un code collé,
+// avec ou sans #, remplace celui du champ (PhotoCraft #5398)
 class HexValidator : public QValidator {
 public:
     using QValidator::QValidator;
@@ -57,7 +60,7 @@ public:
             if (entered >= 6) code = text.mid(pos - entered, entered);
             code = code.trimmed();
         }
-        if (code.size() > 6 || !std::ranges::all_of(code, [](QChar c) { return c.unicode() < 128 && std::isxdigit(c.unicode()); })) return Invalid;
+        if (code.size() > 7 || !std::ranges::all_of(code, [](QChar c) { return c.unicode() < 128 && std::isxdigit(c.unicode()); })) return Invalid;
         if (code != text) {
             text = code;
             pos = static_cast<int>(code.size());
@@ -163,15 +166,27 @@ protected:
         p.drawImage(0, 0, img);
         const QPointF at = d_->fieldPosition();
         const QPointF c(at.x() * kField, at.y() * kField);
+        if (d_->held_) return; // le rond ne cache pas la couleur visée (PhotoCraft #19726)
         const QColor now = d_->color();
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QPen(now.lightnessF() > 0.6 ? Qt::black : Qt::white, 1.2));
         p.drawEllipse(c, 5, 5);
     }
-    void mousePressEvent(QMouseEvent* e) override { pick(e->position()); }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        d_->held_ = true;
+        pick(e->position());
+    }
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        if (e->buttons() & Qt::LeftButton) pick(e->position());
+        if (d_->held_ && (e->buttons() & Qt::LeftButton)) pick(e->position());
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        d_->held_ = false;
+        d_->field_->update();
     }
 private:
     void pick(QPointF p) { d_->pickField(std::clamp(p.x() / kField, 0.0, 1.0), std::clamp(p.y() / kField, 0.0, 1.0)); }
@@ -197,10 +212,21 @@ protected:
         p.drawPolygon(QPolygonF{{0, y - 5}, {6, y}, {0, y + 5}});
         p.drawPolygon(QPolygonF{{width() - 0.0, y - 5}, {width() - 6.0, y}, {width() - 0.0, y + 5}});
     }
-    void mousePressEvent(QMouseEvent* e) override { pick(e->position()); }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        d_->held_ = true;
+        pick(e->position());
+    }
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        if (e->buttons() & Qt::LeftButton) pick(e->position());
+        if (d_->held_ && (e->buttons() & Qt::LeftButton)) pick(e->position());
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        d_->held_ = false;
+        d_->field_->update();
     }
 private:
     void pick(QPointF p) { d_->pickStrip(std::clamp((p.y() - 4) / kField, 0.0, 1.0)); }
@@ -508,8 +534,10 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
                     {"pickerK", "N :", 0, 100, "%", 6, 4, -1}};
     for (int i = 0; i < 13; ++i) {
         const auto& f = fields[i];
-        auto* spin = spins_[static_cast<size_t>(i)] = new QSpinBox;
+        auto* spin = spins_[static_cast<size_t>(i)] = new WholeFilterField;
         spin->setObjectName(QLatin1String(f.name));
+        spin->setProperty("rangeAlert", title); // un nombre hors plage donne le plus proche, et l'alerte le dit (PhotoCraft #16741)
+        spin->installEventFilter(this);
         spin->setRange(f.min, f.max);
         spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
         spin->setFixedWidth(52);
@@ -548,6 +576,9 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
             lightFromRgb();
             refresh();
         });
+        connect(spin, &QSpinBox::editingFinished, this, [this, i] {
+            if (i == 0) refresh(); // 360° se lit 0 (PhotoCraft #16742)
+        });
     }
     grid->setColumnMinimumWidth(3, 18);
     auto* hexLabel = new QLabel(QStringLiteral("#"));
@@ -558,13 +589,31 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
     hex_->setValidator(new HexValidator(hex_));
     grid->addWidget(hex_, 6, 1, 1, 2);
     connect(hex_, &QLineEdit::editingFinished, this, [this] {
-        if (hex_->text().size() != 6) return refresh();
+        const QString typed = hex_->text();
+        if (typed.isEmpty()) return refresh();
         // Champ quitté sans saisie : la couleur garde sa précision et ce qui dépasse le blanc
         if (!hex_->isModified() && hex_->text().compare(shown().name().mid(1), Qt::CaseInsensitive) == 0) return;
         hex_->setModified(false);
-        const QColor c(QLatin1Char('#') + hex_->text());
+        // Trois chiffres : l'écriture courte ; moins de six : des zéros devant ; plus : ffffff, et l'alerte (PhotoCraft #16739)
+        QString code = typed.rightJustified(6, QLatin1Char('0'));
+        if (typed.size() == 3) code = QString() + typed[0] + typed[0] + typed[1] + typed[1] + typed[2] + typed[2];
+        if (typed.size() > 6) {
+            code = QStringLiteral("ffffff");
+            QTimer::singleShot(0, this, [this] {
+                if (!isVisible()) return;
+                auto* box = new QMessageBox(QMessageBox::Warning, windowTitle(),
+                                            QCoreApplication::translate("OptionsBar", "Un nombre compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+                                                .arg(QStringLiteral("000000"), QStringLiteral("ffffff")),
+                                            QMessageBox::Ok, this);
+                box->setObjectName(QStringLiteral("rangeAlert"));
+                box->setAttribute(Qt::WA_DeleteOnClose);
+                box->open();
+            });
+        }
+        const QColor c(QLatin1Char('#') + code);
         if (c.isValid()) setColor(c);
     });
+    hex_->installEventFilter(this);
     web_ = new QCheckBox(tr("Couleurs Web uniquement"));
     web_->setObjectName(QStringLiteral("pickerWeb"));
     right->addWidget(web_);
@@ -604,6 +653,32 @@ void ColorPickerDialog::showEvent(QShowEvent* e)
         hex_->setFocus();
         hex_->selectAll();
     }
+}
+
+// Entrée sur un nombre hors plage pose le plus proche et laisse la boîte ouverte sous l'alerte (PhotoCraft #16739, #16741)
+bool ColorPickerDialog::eventFilter(QObject* object, QEvent* e)
+{
+    if (e->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent*>(e)->key();
+        holdsEnter_ = false;
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            if (object == hex_) holdsEnter_ = hex_->text().size() > 6;
+            else if (const auto* spin = qobject_cast<QSpinBox*>(object)) {
+                bool ok = false;
+                const int typed = spin->locale().toInt(spin->text().trimmed(), &ok);
+                holdsEnter_ = ok && (typed < spin->minimum() || typed > spin->maximum());
+            }
+        }
+    }
+    return QDialog::eventFilter(object, e);
+}
+
+void ColorPickerDialog::keyPressEvent(QKeyEvent* e)
+{
+    const bool enter = e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
+    if (enter && std::exchange(holdsEnter_, false)) return;
+    if (e->key() == Qt::Key_Escape && held_) return; // le glisser dans le carré continue (PhotoCraft #19724)
+    QDialog::keyPressEvent(e);
 }
 
 void ColorPickerDialog::shareToolPlace()
@@ -843,7 +918,14 @@ QColor ColorPickerDialog::colorAtStrip(double y) const
     return withValue(channel_, 1 - y);
 }
 
+// « Couleurs Web uniquement » : le point cliqué, tant que le carré montre la couleur Web qu'il a donnée (PhotoCraft #19727)
 QPointF ColorPickerDialog::fieldPosition() const
+{
+    const QPointF own = shownPosition();
+    return webMark_ && web_->isChecked() && webMark_->channel == channel_ && webMark_->shown == own ? webMark_->at : own;
+}
+
+QPointF ColorPickerDialog::shownPosition() const
 {
     const auto& lab = lab_;
     const auto a = [](double v) { return (v + 128.0) / 255.0; };
@@ -886,6 +968,7 @@ void ColorPickerDialog::pickField(double x, double y)
         const size_t kept = static_cast<size_t>(channel_) - static_cast<size_t>(Channel::Red);
         light_[kept] = before[kept];
     }
+    if (web_->isChecked()) webMark_ = WebMark{channel_, shownPosition(), {x, y}};
     refresh();
 }
 
@@ -937,7 +1020,7 @@ void ColorPickerDialog::refresh()
     if (floating_)
         for (size_t i = 0; i < 3; ++i)
             if (floats_[i] != typing_) floats_[i]->setValue(light_[i]);
-    if (const QString code = c.name().mid(1).toUpper(); hex_->text() != code) hex_->setText(code);
+    if (const QString code = c.name().mid(1); hex_->text() != code) hex_->setText(code); // en minuscules (PhotoCraft #16740)
     syncing_ = false;
     field_->update();
     strip_->update();
