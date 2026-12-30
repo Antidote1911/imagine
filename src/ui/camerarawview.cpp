@@ -443,6 +443,7 @@ void CameraRawPreview::develop(const img::CameraRaw& settings, bool before)
     img::CrInputs in;
     in.encodingGamma = gamma_;
     in.pixelScale = float(proxySize_.width()) / float(size_.width());
+    in.rawCurve = curve_;
     in.raw = raw_;
     // Un curseur de couleur, de détail ou d'effet repart de l'image d'après les tons (PhotoCraft #32312)
     const auto [tone, rest] = img::cameraRawSplit(settings_);
@@ -478,7 +479,7 @@ void CameraRawPreview::refine()
     running_ = generation_;
     auto job = std::make_shared<QPromise<Frame>>();
     watcher_.setFuture(job->future());
-    QThreadPool::globalInstance()->start(img::withColorSettings([job, size, plane = plane_, b = bounds_, settings = settings_, floating = floating_, gamma = gamma_, raw = raw_, transform = toScreen_] {
+    QThreadPool::globalInstance()->start(img::withColorSettings([job, size, plane = plane_, b = bounds_, settings = settings_, floating = floating_, gamma = gamma_, curve = curve_, raw = raw_, transform = toScreen_] {
         job->start();
         try {
             const auto from = b.translated(-plane.x, -plane.y);
@@ -488,7 +489,7 @@ void CameraRawPreview::refine()
                 pixels.resize(size_t(b.w) * b.h * 4);
                 img::readRgba(plane.pixels, plane.pixels.color().get(), from, pixels.data());
             }
-            img::cameraRawDevelop(pixels, size.width(), size.height(), settings, {.pixelScale = float(size.width()) / float(b.w), .encodingGamma = gamma, .raw = raw}, floating);
+            img::cameraRawDevelop(pixels, size.width(), size.height(), settings, {.pixelScale = float(size.width()) / float(b.w), .encodingGamma = gamma, .rawCurve = curve, .raw = raw}, floating);
             job->addResult(frame(pixels, size, transform));
         } catch (const std::bad_alloc&) {
             job->addResult(Frame{});

@@ -69,6 +69,9 @@ struct CameraRaw {
     std::string validate() const; // vide si les courbes sont valides, sinon la raison
 };
 
+// La courbe des tons posée au décodage d'une photo RAW (cameralook.h) ; rien sans courbe
+using RawCurve = std::shared_ptr<const std::vector<std::pair<double, double>>>;
+
 // Ce qu'un développement lit en plus des réglages (PhotoCraft DevelopInputs)
 struct CrInputs {
     uint32_t seed = 0;        // graine du grain
@@ -76,6 +79,7 @@ struct CrInputs {
     float encodingGamma = 0;  // courbe du document : 0 pour celle du sRVB, sinon le gamma d'une loi de puissance
     int originX = 0, originY = 0; // coordonnées du grain dans un rendu par tuiles
     Rect shown{};             // la partie de l'image qui servira ; ailleurs, le résultat est quelconque. Vide : toute l'image
+    RawCurve rawCurve; // avec raw : la courbe que son décodage a posée
     bool raw = false; // une photo RAW qu'on ouvre : Ombres, Hautes lumières, Clarté, Texture et Voile par rawtone.h
 };
 

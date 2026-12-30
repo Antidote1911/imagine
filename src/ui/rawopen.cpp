@@ -423,12 +423,13 @@ bool isRawFile(const QString& path)
     return raw;
 }
 
-bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error, bool cameraLook, QStringList* notes)
+bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi, img::Document& doc, QString& error, img::RawCurve& curve, bool cameraLook,
+            QStringList* notes)
 {
     img::FlatImage flat;
     std::string why;
     bool look = cameraLook;
-    if (!img::decodeRaw(bytes, flat, method, why, nullptr, &look)) {
+    if (!img::decodeRaw(bytes, flat, method, why, nullptr, &look, nullptr, &curve)) {
         error = QString::fromStdString(why);
         return false;
     }
@@ -438,9 +439,9 @@ bool decode(std::span<const uint8_t> bytes, img::RawDemosaic method, double dpi,
     return true;
 }
 
-bool decode(std::span<const uint8_t> bytes, const Defaults& defaults, double dpi, img::Document& doc, QString& error, QStringList* notes)
+bool decode(std::span<const uint8_t> bytes, const Defaults& defaults, double dpi, img::Document& doc, QString& error, img::RawCurve& curve, QStringList* notes)
 {
-    return decode(bytes, defaults.method, dpi, doc, error, defaults.openingFor(bytes) == kCamera, notes);
+    return decode(bytes, defaults.method, dpi, doc, error, curve, defaults.openingFor(bytes) == kCamera, notes);
 }
 
 bool openPreview(std::span<const uint8_t> bytes, double dpi, img::Document& doc, QStringList* notes)
@@ -524,7 +525,7 @@ Recipe startingRecipe(const QString& path, std::span<const uint8_t> bytes, const
     return out;
 }
 
-void developInto(img::Document& doc, const Recipe& recipe, float scale)
+void developInto(img::Document& doc, const Recipe& recipe, const img::RawCurve& curve, float scale)
 {
     img::cropRaw(doc, recipe.crop);
     if (recipe.settings.isIdentity()) return;
@@ -533,7 +534,7 @@ void developInto(img::Document& doc, const Recipe& recipe, float scale)
     std::vector<float> pixels(size_t(w) * h * 4);
     const auto area = doc.bounds().translated(-layer.x, -layer.y);
     img::readRgba(layer.pixels, &doc.color, area, pixels.data());
-    img::cameraRawDevelop(pixels, w, h, recipe.settings, {.pixelScale = scale, .encodingGamma = 1.8f, .raw = true});
+    img::cameraRawDevelop(pixels, w, h, recipe.settings, {.pixelScale = scale, .encodingGamma = 1.8f, .rawCurve = curve, .raw = true});
     img::writeRgba(layer.pixels, &doc.color, area, pixels.data());
 }
 
@@ -547,7 +548,8 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
     };
     img::Document result;
     const double dpi = previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.);
-    if (!decode(bytes, source.method, dpi, result, error, source.cameraLook, notes)) {
+    img::RawCurve curve;
+    if (!decode(bytes, source.method, dpi, result, error, curve, source.cameraLook, notes)) {
         if (!preview || !openPreview(bytes, dpi, doc, notes)) return false;
         error.clear();
         return *preview = true;
@@ -565,7 +567,7 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
         Session temp(result, Session::tr("Ouvrir"));
         CameraRawDialog dlg(parent, &temp);
         keepWindowPlace(dlg, QStringLiteral("cameraRaw/geometry"));
-        dlg.opening(path, settings, source.crop, previous != nullptr);
+        dlg.opening(path, settings, source.crop, curve, previous != nullptr);
         if (dlg.exec() != QDialog::Accepted) {
             error.clear();
             return false;
@@ -574,7 +576,7 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
         source.crop = dlg.crop();
     }
     if (parent && !previous) rememberSettings(settings);
-    developInto(result, {settings, source.crop});
+    developInto(result, {settings, source.crop}, curve);
     img::IccProfilePtr profile;
     if (previous) profile = previous->color.profile;
     else if (builtinSpace(defaults.profile)) profile = img::IccProfile::builtin(defaults.profile.toStdString());

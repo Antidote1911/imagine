@@ -2,7 +2,10 @@
 
 #include "actionspanel.h"
 #include "core/xmp.h"
+#include "camerarawdialog.h"
+#include "camerarawview.h"
 #include "core/exif.h"
+#include "core/rawtone.h"
 #include "fileinfodialog.h"
 #include "imageio.h"
 #include "rawopen.h"
@@ -315,6 +318,74 @@ private slots:
         QCOMPARE(report.files.size(), 1);
         const QColor c = QImage(report.files[0]).pixelColor(64, 48);
         QVERIFY(c.red() > c.blue() + 10);
+    }
+
+    // Le rendu de l'appareil photo pose une courbe : à l'ouverture, dans l'aperçu et dans une série, les réglages de ton la défont
+    // d'abord et la refont ensuite (PhotoCraft #3815, retone)
+    void rawToneUnderTheCameraLook468()
+    {
+        const rawio::Defaults before = rawio::Defaults::load();
+        const auto restore = qScopeGuard([&] { before.save(); });
+        QTemporaryDir dir;
+        const QString path = dir.filePath("photo.dng");
+        const QByteArray data = photoWithJpeg();
+        QVERIFY(put(path, data));
+        rawio::Defaults d;
+        d.opening = rawio::kCamera;
+        d.save();
+        const rawio::Recipe recipe{{.highlights = -50, .shadows = 100, .dehaze = 30}, {}};
+        img::Document base, doc;
+        img::RawCurve curve;
+        QString error;
+        QVERIFY(rawio::decode(std::span(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size())), d.method, 300, base, error, curve, true));
+        QVERIFY(curve && curve->size() > 2);
+        const auto toned = [&](const img::RawCurve& with, const char* profile) {
+            img::Document out = base;
+            auto& layer = *out.activeLayer();
+            const auto area = out.bounds().translated(-layer.x, -layer.y);
+            std::vector<float> px(size_t(out.width()) * size_t(out.height()) * 4);
+            img::readRgba(layer.pixels, &out.color, area, px.data());
+            img::rawTone(px, out.width(), out.height(), recipe.settings, with.get());
+            img::writeRgba(layer.pixels, &out.color, area, px.data());
+            if (profile) img::convertToProfile(out, img::IccProfile::builtin(profile), {});
+            return out;
+        };
+        const auto apart = [](const img::Document& a, const img::Document& b) {
+            int most = 0;
+            for (int y = 2; y < a.height(); y += 20)
+                for (int x = 2; x < a.width(); x += 20) {
+                    const auto p = a.layer(0).pixels.pixel(x, y), q = b.layer(0).pixels.pixel(x, y);
+                    most = std::max({most, std::abs(p.r - q.r), std::abs(p.g - q.g), std::abs(p.b - q.b)});
+                }
+            return most;
+        };
+        QVERIFY(apart(toned(curve, nullptr), toned({}, nullptr)) > 3);
+        // L'ouverture
+        std::optional<rawio::Recipe> series = recipe;
+        QVERIFY2(rawio::open(path, data, doc, error, nullptr, nullptr, false, &series), qPrintable(error));
+        QVERIFY(apart(doc, toned(curve, nullptr)) <= 1); // en ProPhoto, sans conversion
+        // L'aperçu : celui d'une image déjà développée, sans réglage
+        const auto preview = [&](const img::Document& shown, const img::CameraRaw& settings, const img::RawCurve& with) {
+            Session session(shown, "photo");
+            CameraRawDialog dlg(nullptr, &session);
+            dlg.opening(path, settings, {}, with);
+            return dlg.findChild<CameraRawPreview*>()->image();
+        };
+        const QImage real = preview(base, recipe.settings, curve), wanted = preview(toned(curve, nullptr), {}, {});
+        QCOMPARE(real.size(), wanted.size());
+        for (int y = 2; y < real.height(); y += 20)
+            for (int x = 2; x < real.width(); x += 20) QVERIFY(std::abs(real.pixelColor(x, y).green() - wanted.pixelColor(x, y).green()) <= 1);
+        QVERIFY(preview(base, recipe.settings, {}) != real);
+        // Enregistrer les images d'une série
+        rawio::SaveImages s;
+        s.format = "png";
+        const auto report = rawio::saveImages({{path, recipe}}, s);
+        QCOMPARE(report.files.size(), 1);
+        const QImage saved(report.files[0]);
+        const img::Document srgb = toned(curve, s.space.toUtf8().constData());
+        QCOMPARE(saved.size(), QSize(srgb.width(), srgb.height()));
+        for (int y = 2; y < saved.height(); y += 20)
+            for (int x = 2; x < saved.width(); x += 20) QVERIFY(std::abs(saved.pixelColor(x, y).green() - srgb.layer(0).pixels.pixel(x, y).g) <= 1);
     }
 
     // Raccourcis montrés dans l'ordre Alt, Maj, Ctrl (PhotoCraft #14549)

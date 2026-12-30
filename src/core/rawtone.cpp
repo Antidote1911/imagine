@@ -360,6 +360,26 @@ C3 toP3(const C3& v)
 }
 float luminance(const C3& v) { return kLum[0] * v[0] + kLum[1] * v[1] + kLum[2] * v[2]; }
 
+// Les valeurs de gamma 1,8 d'une photo, sa courbe des tons comprise, et la lumière de la scène ; par tables : 45 millions de pixels
+// y passent trois fois
+struct Codes {
+    static constexpr size_t kCodes = 65535, kRoots = 16384; // chaque valeur sur 16 bits ; la racine carrée de la lumière
+    Plane toLinear = Plane(kCodes + 1), toCode = Plane(kRoots + 1);
+    explicit Codes(const ToneKnots& knots)
+    {
+        for (size_t i = 0; i <= kCodes; ++i) toLinear[i] = float(toneCurveInverse(knots, std::pow(double(i) / kCodes, 1.8)));
+        for (size_t i = 0; i <= kRoots; ++i) toCode[i] = float(std::pow(toneCurve(knots, std::pow(double(i) / kRoots, 2)), 1 / 1.8));
+    }
+    static float within(float v) { return v > 0 ? std::min(v, 1.0f) : 0.0f; } // NaN : 0
+    static float read(const Plane& t, float at)
+    {
+        const size_t i = std::min(size_t(at), t.size() - 2);
+        return t[i] + (t[i + 1] - t[i]) * (at - float(i));
+    }
+    float linear(float code) const { return read(toLinear, within(code) * float(kCodes)); }
+    float encoded(float light) const { return read(toCode, std::sqrt(within(light)) * float(kRoots)); }
+};
+
 template <class F> Haze hazeOf(int w, int h, F linear, float dehaze)
 {
     const Small s = reduce(w, h, kWorkSide, linear);
@@ -403,13 +423,14 @@ CameraRaw withoutRawTone(CameraRaw p)
     return p;
 }
 
-void rawTone(std::vector<float>& px, int w, int h, const CameraRaw& p)
+void rawTone(std::vector<float>& px, int w, int h, const CameraRaw& p, const ToneKnots* knots)
 {
     if (w <= 0 || h <= 0 || px.size() / 4 / size_t(w) < size_t(h) || !hasRawTone(p)) return;
     const size_t n = size_t(w) * size_t(h);
+    const Codes codes(knots ? *knots : ToneKnots());
     const auto linear = [&](size_t i) {
         C3 v;
-        for (size_t c = 0; c < 3; ++c) v[c] = std::pow(std::clamp(px[i * 4 + c], 0.0f, 1.0f), 1.8f);
+        for (size_t c = 0; c < 3; ++c) v[c] = codes.linear(px[i * 4 + c]);
         return v;
     };
     std::optional<Haze> haze;
@@ -434,7 +455,7 @@ void rawTone(std::vector<float>& px, int w, int h, const CameraRaw& p)
             const float log = lum[i] > 0 ? std::log2(lum[i]) : -std::numeric_limits<float>::infinity();
             const float change = (tone ? tone->at(x, int(y), log) : 0) + (texture ? texture->at(x, int(y), log) : 0);
             const float gain = std::exp2(std::clamp(change, -6.0f, 6.0f));
-            for (size_t c = 0; c < 3; ++c) px[i * 4 + c] = std::pow(std::clamp(v[c] * gain, 0.0f, 1.0f), 1 / 1.8f);
+            for (size_t c = 0; c < 3; ++c) px[i * 4 + c] = codes.encoded(v[c] * gain);
         }
     });
 }

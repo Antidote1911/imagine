@@ -1760,7 +1760,7 @@ void cameraRawDevelop(std::vector<float>& px, int width, int height, const Camer
     const auto w = static_cast<size_t>(width), h = static_cast<size_t>(height);
     if (px.size() < w * h * 4 || p.isIdentity()) return;
     if (in.raw && hasRawTone(p)) {
-        rawTone(px, width, height, p);
+        rawTone(px, width, height, p, in.rawCurve.get());
         CrInputs rest = in;
         rest.raw = false;
         return cameraRawDevelop(px, width, height, withoutRawTone(p), rest, floatDoc);
