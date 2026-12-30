@@ -2320,7 +2320,7 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
         }
         return p.worldTransform().map(point);
     };
-    QPainterPath waves;
+    std::vector<std::pair<QRectF, QPainterPath>> waves; // chacune et la place de son trait
     int firstLine = 0;
     for (const auto& error : text_->errors) {
         if ((error.start < hi && lo < error.end) || (error.start <= caret && caret <= error.end)) continue;
@@ -2341,19 +2341,27 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
             const auto point = [&](double x) { return screen(layout.vertical ? QPointF(base, x) : QPointF(x, base), line.base); };
             const int parts = warp || layout.onPath ? static_cast<int>(std::clamp(std::ceil(std::abs(end - start) / 8), 1.0, 2048.0)) : 1;
             QPointF previous = point(start);
+            QPainterPath wave;
             for (int i = 1; i <= parts; ++i) {
                 const QPointF next = point(start + (end - start) * i / parts);
-                spellWave(waves, QLineF(previous, next), rect());
+                spellWave(wave, QLineF(previous, next), rect());
                 previous = next;
             }
+            // Une vague à part, sauf si elle touche une autre : Qt trace un tracé en un temps qui grandit avec le carré de ce qu'une
+            // rangée traverse, un quart de seconde pour un long texte
+            if (wave.isEmpty()) continue;
+            const QRectF reach = wave.controlPointRect().adjusted(-2.5, -2.5, 2.5, 2.5);
+            const auto near = std::ranges::find_if(waves, [&](const auto& w) { return w.first.intersects(reach); });
+            if (near == waves.end()) waves.emplace_back(reach, std::move(wave));
+            else near->first |= reach, near->second.addPath(wave);
         }
     }
-    if (waves.isEmpty()) return;
+    if (waves.empty()) return;
     p.save();
     p.resetTransform();
     p.setRenderHint(QPainter::Antialiasing);
-    p.strokePath(waves, QPen(QColor(255, 255, 255, 210), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p.strokePath(waves, QPen(QColor(215, 30, 45), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    for (const QPen& pen : {QPen(QColor(255, 255, 255, 210), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin), QPen(QColor(215, 30, 45), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)})
+        for (const auto& [reach, wave] : waves) p.strokePath(wave, pen);
     p.restore();
 }
 

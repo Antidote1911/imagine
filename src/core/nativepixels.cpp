@@ -1,6 +1,7 @@
 #include "nativepixels.h"
 
 #include "document.h"
+#include "eachtile.h"
 #include "parallel.h"
 #include "quantize.h"
 #include "smartobject.h"
@@ -367,26 +368,27 @@ std::shared_ptr<Tile> PlainTiles::shared(std::shared_ptr<Tile> t)
 void readNative(const TileBuffer& b, const DocumentColor& c, Rect r, float* out)
 {
     if (r.empty()) return;
-    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) readNativeTile(b, c, r, tx, ty, out);
+    eachTile(r, [&](int tx, int ty, size_t) { readNativeTile(b, c, r, tx, ty, out); });
 }
 
 void writeNative(TileBuffer& b, const DocumentColor& c, Rect r, const float* in)
 {
     if (r.empty()) return;
     const int n = c.format.channels();
-    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
-        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
-            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
-            const std::shared_ptr<const NativePixels> old = nativeOf(b, tx, ty, c);
-            auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c.format);
-            for (int y = part.y; y < part.bottom(); ++y) {
-                uint8_t* o = t->at(part.x - tx * kTile, y - ty * kTile);
-                const float* s = in + (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(part.x - r.x)) * static_cast<size_t>(n);
-                for (int i = 0; i < part.w * n; ++i) writeSample(o, c.format.sample, i, s[i]);
-            }
-            b.setTile(tx, ty, tileFromNative(std::move(t), c));
+    const int tx0 = floorDiv(r.x, kTile), ty0 = floorDiv(r.y, kTile), nx = floorDiv(r.right() - 1, kTile) - tx0 + 1;
+    std::vector<std::shared_ptr<Tile>> made(static_cast<size_t>(nx) * static_cast<size_t>(floorDiv(r.bottom() - 1, kTile) - ty0 + 1));
+    eachTile(r, [&](int tx, int ty, size_t at) {
+        const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+        const std::shared_ptr<const NativePixels> old = nativeOf(b, tx, ty, c);
+        auto t = old ? std::make_shared<NativePixels>(*old) : std::make_shared<NativePixels>(c.format);
+        for (int y = part.y; y < part.bottom(); ++y) {
+            uint8_t* o = t->at(part.x - tx * kTile, y - ty * kTile);
+            const float* s = in + (static_cast<size_t>(y - r.y) * static_cast<size_t>(r.w) + static_cast<size_t>(part.x - r.x)) * static_cast<size_t>(n);
+            for (int i = 0; i < part.w * n; ++i) writeSample(o, c.format.sample, i, s[i]);
         }
+        made[at] = tileFromNative(std::move(t), c);
+    });
+    for (size_t i = 0; i < made.size(); ++i) b.setTile(tx0 + static_cast<int>(i % static_cast<size_t>(nx)), ty0 + static_cast<int>(i / static_cast<size_t>(nx)), std::move(made[i]));
 }
 
 void readRgba(const TileBuffer& b, const DocumentColor* c, Rect r, float* out)

@@ -38,7 +38,9 @@
 #include <QScopedValueRollback>
 #include <QContextMenuEvent>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QKeyEvent>
+#include <QPromise>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QStyle>
@@ -61,6 +63,7 @@
 #include <QPointingDevice>
 #include <QStyleHints>
 #include <QTabletEvent>
+#include <QThreadPool>
 #include <QTimer>
 #include <QWheelEvent>
 
@@ -246,6 +249,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         updateCursorShape();
         update();
     });
+    casRest_.setSingleShot(true);
+    casRest_.setInterval(150);
+    connect(&casRest_, &QTimer::timeout, this, &CanvasWidget::refineContentAware);
     grabGesture(Qt::PinchGesture);
     setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
@@ -820,6 +826,7 @@ CanvasWidget::~CanvasWidget()
 {
     disconnect(qApp, nullptr, this, nullptr); // ~QWidget rend la saisie : focusChanged lirait une vue déjà détruite
     brushPreview_.reset(); // attend son fil
+    if (casStop_) *casStop_ = true;
     if (apart_) stopping_.push_back(std::move(apart_));
     for (const auto& job : stopping_) job->cancel = true;
     for (const auto& job : stopping_) job->thread.join();
@@ -1112,10 +1119,52 @@ const QImage& CanvasWidget::contentAwareImage(QSize size)
     const TransformState& t = tools_->transform;
     const QString key = QStringLiteral("%1 %2 %3 %4 %5").arg(size.width()).arg(size.height()).arg(t.casAmount).arg(t.casProtect).arg(t.casSkin);
     if (key != casPreviewKey_) {
+        clearContentAware();
         casPreviewKey_ = key;
-        casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin, 256);
+        casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin)(false);
+        casSize_ = size;
+        casRest_.start();
     }
     return casPreview_;
+}
+
+void CanvasWidget::clearContentAware()
+{
+    casRest_.stop();
+    if (casStop_) *casStop_ = true;
+    casStop_.reset();
+    casPreview_ = QImage();
+    casPreviewKey_.clear();
+}
+
+// Sur 256 pixels, les coutures ne passent pas où la validation les fera passer : une ligne droite se tord, un sujet change de
+// place. PhotoCraft en reste là
+void CanvasWidget::refineContentAware()
+{
+    const TransformState& t = tools_->transform;
+    if (!isTransforming() || !t.contentAware || casPreviewKey_.isEmpty()) return;
+    const auto image = std::make_shared<QImage>();
+    const auto stop = casStop_ = std::make_shared<std::atomic<bool>>(false);
+    auto* watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, image, stop] {
+        watcher->deleteLater();
+        if (casStop_ != stop || image->isNull()) return; // la boîte a changé
+        casPreview_ = *image;
+        maskedPreview_.contentAware.clear();
+        update();
+    });
+    const auto job = std::make_shared<QPromise<void>>();
+    watcher->setFuture(job->future());
+    QThreadPool::globalInstance()->start(img::withColorSettings([image, stop, job, draw = session_->contentAwarePreview(casSize_, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin)] {
+        job->start();
+        try {
+            const img::ShareScope half(2); // l'autre moitié des cœurs reste au dessin
+            const img::CancelScope until(stop.get());
+            *image = draw(true);
+        } catch (...) { // arrêté, ou pas assez de mémoire : l'aperçu réduit reste
+        }
+        job->finish();
+    }));
 }
 
 const img::Document& CanvasWidget::displayDocument()
@@ -9441,8 +9490,7 @@ bool CanvasWidget::commitTransform(const QString& again)
         const img::Rgba8 bg = session_->docColor(toRgba8(tools_->background));
         session_->endContentAwareScale(dst, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin,
                                        bg);
-        casPreview_ = QImage();
-        casPreviewKey_.clear();
+        clearContentAware();
     } else if (t.typeWarp) {
         const img::Warp w = std::move(*t.warp);
         const QPointF by = t.typeShift();
@@ -9558,6 +9606,7 @@ void CanvasWidget::cancelTransform()
     perspectivePreview_ = QImage();
     puppetSolver_.reset();
     puppetPreview_ = QImage();
+    clearContentAware();
     session_->endTransform(nullptr, tools_->transform.method);
     session_->finishPlacement(false);
     if (!transformedPoints_.empty()) {
@@ -9586,8 +9635,7 @@ bool CanvasWidget::beginContentAwareScale()
             tools_->transform.casProtect = static_cast<int>(k);
             break;
         }
-    casPreview_ = QImage();
-    casPreviewKey_.clear();
+    clearContentAware();
     openWarpSteps();
     emit transformChanged();
     return true;
@@ -10723,7 +10771,7 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
     } else if (overlay && t.contentAware) {
         // Echelle basée sur le contenu : l'aperçu calculé sur une copie réduite, à la place de l'image étirée
         const QRectF dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized();
-        const QSize size = dst.toAlignedRect().size();
+        const QSize size = contentAwareTarget().size(); // celle de la validation
         p.save();
         p.setTransform(view, true);
         p.setOpacity(layer.opacity / 255.0);

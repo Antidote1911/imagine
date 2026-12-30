@@ -3382,7 +3382,8 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     // calque (ses masques) ; un masque qui masque les effets s'applique au calque et à ses effets finis
     const Layer& l = layers_[static_cast<size_t>(i)];
     const int hidden = hiddenMasks(l);
-    const bool overrideShape = !l.advanced.transparencyShapes;
+    const EffectShape from = hidden & 2 && l.advanced.transparencyShapes ? EffectShape::Content : effectShape(l, bounds());
+    const bool overrideShape = from == EffectShape::Layer;
     const auto shapeOf = [&](Rect area, float* shape) {
         const size_t w = static_cast<size_t>(area.w);
         if (overrideShape) {
@@ -3390,6 +3391,20 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
             for (int y = 0; y < area.h; ++y, shape += w) {
                 const uint8_t* m = masks.row(area.y + y);
                 for (size_t x = 0; x < w; ++x) shape[x] = m ? m[x] / 255.f : 1.f;
+            }
+            return;
+        }
+        if (from == EffectShape::Path) {
+            const Rect wide{area.x - 1, area.y - 1, area.w + 2, area.h + 2};
+            std::vector<uint8_t> pixels(static_cast<size_t>(wide.w) * static_cast<size_t>(wide.h) * 4, 0);
+            drawLayer(i, wide, pixels.data(), static_cast<std::ptrdiff_t>(wide.w) * 4, 255, BlendMode::Normal, false, 2);
+            std::vector<float> alpha(pixels.size() / 4);
+            for (size_t p = 0; p < alpha.size(); ++p) alpha[p] = pixels[p * 4 + 3] / 255.f;
+            const std::vector<float> all = pathEffectShape(l, area, bounds(), alpha);
+            MaskRows masks(l, area, bounds(), 1 & ~hidden);
+            for (int y = 0; y < area.h; ++y) {
+                const uint8_t* m = masks.row(area.y + y);
+                for (size_t x = 0, p = static_cast<size_t>(y) * w; x < w; ++x, ++p) shape[p] = all[p] * (m ? m[x] / 255.f : 1.f);
             }
             return;
         }
@@ -3410,7 +3425,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         return computeEffectMaps(*l.style, light, std::move(shape), area, on, {}, true, l.fill && overrideShape ? std::optional<Rect>(bounds()) : std::nullopt);
     };
     if (const auto maps = styleMaps(i, clipRun, frame, r, 0, false, shapeOf, make)) {
-        const auto tile = cropEffectMaps(*maps, r);
+        const auto tile = cropEffectMaps(*maps, r, from, softEdge(l));
         std::vector<uint8_t> local(static_cast<size_t>(r.w) * r.h * 4, 0);
         render(r, local.data());
         // Le contour d'un calque de forme, repeint par-dessus les effets intérieurs (dosé par le seul masque de fusion). Celui d'une
@@ -3434,7 +3449,8 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
                 }
             }
         }
-        paintEffects(*tile, *l.style, mode, opacity, l.unfilled() ? uint8_t(255) : l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i),
+        paintEffects(*tile, *l.style, mode, opacity, l.unfilled() ? uint8_t(255) : l.fillOpacity, local.data(), frame, bounds(), out, stride, r,
+                     from, l.advanced.blendInterior, styleGradientBox(i),
                      vstroke.empty() ? nullptr : vstroke.data(), strokeOnCanvas(i), textGamma(l));
     }
     if (!hidden) return;

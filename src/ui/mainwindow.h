@@ -176,7 +176,7 @@ public:
     bool refusesPlacing(const Session* s); // sans calques où importer : le dit
     void placeFile(bool linked, const QString& path = {}); // path : sans boîte de choix (tests)
     void placeFiles(const QStringList& paths); // Importer et incorporer, dans l'ordre de la boîte
-    void openAsSmartObject(const QString& path = {});
+    void openAsSmartObject(const QString& path = {}); // vide : ceux que choisit la boîte
     void updateLinkedContent(bool all);
     bool relinkSmartObject(const QString& path = {});
     void embedLinked(bool all);

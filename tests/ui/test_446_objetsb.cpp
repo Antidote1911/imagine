@@ -253,13 +253,13 @@ private slots:
         Answers answers({}, QMessageBox::Cancel);
         for (int i = 0; i < 3; ++i) {
             edit(s, {uint8_t(20 + 60 * i), 10, 20, 255});
+            const QByteArray old = readBytes(path); // avant l'enregistrement, qui peut finir pendant la retouche
             save(w);
             QVERIFY(w.savingLate(s));
             edit(s, {10, uint8_t(240 - i), 30, 255}, 300);
             const QImage mine = image(s->doc());
             const int state = s->history().index();
             // Un bouton tenu : le fichier est remplacé, mais le document ne le sait pas encore
-            const QByteArray old = readBytes(path);
             QTest::mousePress(c, Qt::RightButton, {}, c->rect().center());
             QTRY_VERIFY(readBytes(path) != old);
             QTest::qWait(150);
@@ -274,9 +274,9 @@ private slots:
             QVERIFY(s->isModified() && !s->changedOnDisk());
         }
         // Une autre application écrit entre notre fichier et la fin de l'enregistrement : sa version est vue
+        const QByteArray old = readBytes(path);
         save(w);
         QVERIFY(w.savingLate(s));
-        const QByteArray old = readBytes(path);
         QTest::mousePress(c, Qt::RightButton, {}, c->rect().center());
         QTRY_VERIFY(readBytes(path) != old);
         QTest::qWait(150);

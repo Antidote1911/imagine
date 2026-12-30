@@ -55,8 +55,48 @@ QString Units::format(double points) const
     return s + suffix();
 }
 
+namespace {
+// Un cran de molette part de la mesure écrite, pas de la dernière ligne choisie de la liste : depuis 100 pt, Qt sautait à 6 pt, ou ne
+// faisait rien
+class MeasureWheel final : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        auto* box = static_cast<QComboBox*>(o);
+        const double factor = box->property("typeScale").toDouble();
+        if (e->type() != QEvent::Wheel || !box->isEnabled() || factor <= 0) return false;
+        QString text = box->currentText().trimmed();
+        while (!text.isEmpty() && !text.back().isDigit()) text.chop(1); // l'unité
+        bool ok = false;
+        const double value = QLocale().toDouble(text, &ok) / factor;
+        const int turned = static_cast<QWheelEvent*>(e)->angleDelta().y();
+        if (!ok || turned == 0) return false;
+        int next = -1;
+        for (int i = 0; i < box->count(); ++i) {
+            if (!box->itemData(i).isValid()) continue; // (Auto), Autre
+            const double v = box->itemData(i).toDouble();
+            if (turned > 0 && v < value * 0.9999) next = i;
+            if (turned < 0 && v > value * 1.0001) {
+                next = i;
+                break;
+            }
+        }
+        e->accept();
+        if (next < 0) return true;
+        box->setCurrentIndex(next);
+        emit box->activated(next);
+        emit box->textActivated(box->currentText());
+        return true;
+    }
+};
+} // namespace
+
 void Units::choices(QComboBox* box, int first, double maximum) const
 {
+    if (!box->property("typeScale").isValid()) box->installEventFilter(new MeasureWheel(box));
     const double factor = scale();
     if (box->property("typeScale").toDouble() == factor && box->property("typeUnit").toInt() == kind) return;
     const QSignalBlocker block(box);

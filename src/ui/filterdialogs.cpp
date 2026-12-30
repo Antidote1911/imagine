@@ -1636,6 +1636,7 @@ static std::optional<LastFilter> configureReduceNoise(QWidget* parent, Session* 
     preserve->setObjectName("denoisePreserve");
     color->setObjectName("denoiseColor");
     sharpen->setObjectName("denoiseSharpen");
+    for (auto* field : {color, sharpen}) field->setProperty(ActionsPanel::kRecordedDecimals, 2); // PhotoCraft #31790
     auto* jpeg = new QCheckBox(QObject::tr("Supprimer l'artefact JPEG"));
     jpeg->setChecked(remembered("denoiseJpeg", 0) != 0);
     dlg.addRow(jpeg);
