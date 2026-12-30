@@ -249,6 +249,39 @@ QWidget* AdjustDialog::pointPickers(Pickers pickers, std::function<void(img::Poi
     return row;
 }
 
+QToolButton* AdjustDialog::imageTool(const QString& tip, std::function<bool(QPoint)> pressed, std::function<void(QPoint, Qt::KeyboardModifiers)> dragged)
+{
+    auto* b = new QToolButton;
+    b->setObjectName(QStringLiteral("adjustOnImage"));
+    b->setIcon(icons::get(QStringLiteral("pointer")));
+    b->setToolTip(tip);
+    b->setCheckable(true);
+    b->setAutoRaise(true);
+    QPointer<QToolButton> self(b);
+    connect(b, &QToolButton::toggled, this, [this, self, pressed, dragged](bool on) {
+        if (!on) {
+            if (imagepick::active()) imagepick::stop();
+            return;
+        }
+        const auto taken = std::make_shared<bool>(false);
+        imagepick::start(
+            this,
+            [this, pressed, taken](QPoint p, Qt::KeyboardModifiers) {
+                startStep(); // chaque glisser est un état de l'historique
+                *taken = pressed(p);
+            },
+            [self] {
+                if (!self) return;
+                const QSignalBlocker block(self.data());
+                self->setChecked(false);
+            },
+            [dragged, taken](QPoint by, Qt::KeyboardModifiers mods) {
+                if (*taken) dragged(by, mods);
+            });
+    });
+    return b;
+}
+
 QToolButton* AdjustDialog::whiteBalancePicker(std::function<void(const std::array<float, 3>&)> picked)
 {
     auto* b = new QToolButton;
@@ -2143,6 +2176,26 @@ bool runHueSaturation(QWidget* parent, Session* session)
             });
         });
     }
+    // La famille de la couleur cliquée ; le glisser à l'horizontale règle sa saturation, avec Ctrl sa teinte
+    const auto from = std::make_shared<std::pair<double, double>>();
+    auto* onImage = dlg.imageTool(QObject::tr("Cliquer et faire glisser dans l'image pour modifier la saturation, ou la teinte avec Ctrl"), [=, &dlg](QPoint p) {
+        const auto c = dlg.sampleImage(p);
+        if (!c) return false;
+        if (!state->colorize) {
+            const int angle = QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]).hslHue();
+            if (angle < 0) return false; // gris sans teinte
+            int best = (angle + 30) / 60 % 6;
+            for (int i = 0; i < 6; ++i)
+                if (state->ranges[size_t(i)].weight(float(angle)) > state->ranges[size_t(best)].weight(float(angle))) best = i;
+            range->setCurrentIndex(best + 1);
+        }
+        *from = {hue->value(), saturation->value()};
+        return true;
+    }, [=](QPoint by, Qt::KeyboardModifiers mods) {
+        if (mods & Qt::ControlModifier) hue->setValue(from->first + by.x());
+        else saturation->setValue(from->second + by.x());
+    });
+    rangeLayout->insertWidget(0, onImage);
     dlg.setReset([=] {
         presets->findChild<QComboBox*>()->setCurrentIndex(0);
         applyPreset(Adjustment{.kind = Adjustment::Kind::HueSaturation});
@@ -2759,17 +2812,15 @@ bool runCurves(QWidget* parent, Session* session)
         record();
         dlg.changed();
     };
-    // Ctrl + clic sur l'image : un point au ton de ce pixel sur la courbe montrée ; avec Maj, un sur chacune des trois couches
-    // (PhotoCraft #7473, #7325)
-    if (rgb && !dlg.embedded() && !session->grayTarget()) {
-        const auto pick = [=, &dlg](QPointF at, Qt::KeyboardModifiers mods) {
-            if (!(mods & Qt::ControlModifier)) return;
-            const auto c = dlg.sampleImage({static_cast<int>(std::floor(at.x())), static_cast<int>(std::floor(at.y()))});
-            if (!c) return;
+    // Un point au ton de ce pixel sur la courbe montrée ; each : un sur chacune des trois couches
+    if (rgb && (dlg.embedded() || !session->grayTarget())) { // un calque de réglage neuf a son masque pour cible
+        const auto pointAt = [=, &dlg](QPoint at, bool each) {
+            const auto c = dlg.sampleImage(at);
+            if (!c) return false;
             const auto level = [](double v) { return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 255)); };
             const int k = channel->currentData().toInt();
             int point = -1;
-            if ((mods & Qt::ShiftModifier) && channel->count() > 3) {
+            if (each && channel->count() > 3) {
                 for (int i = 0; i < 3; ++i) {
                     const int added = CurveEditor::addPoint(state->curveChannels[static_cast<size_t>(i)], level((*c)[static_cast<size_t>(i)]));
                     if (k == i + 1) point = added;
@@ -2782,8 +2833,22 @@ bool runCurves(QWidget* parent, Session* session)
             editor->select(point);
             edited();
             dlg.changed();
+            return point >= 0;
         };
-        imagepick::attachDrag(&dlg, {[editor] { return !editor->pencil(); }, pick, [](QPointF) {}, {}, {}, [](QPointF) {
+        // Cliquer et faire glisser : le point suit le pointeur vers le haut ou le bas, un niveau par pixel
+        const auto from = std::make_shared<int>(0);
+        modes->insertWidget(0, dlg.imageTool(QObject::tr("Cliquer et faire glisser dans l'image pour modifier la courbe"), [=](QPoint p) {
+            showPoints();
+            setMode(false);
+            if (!pointAt(p, false)) return false;
+            *from = outField->value();
+            return true;
+        }, [=](QPoint by, Qt::KeyboardModifiers) { outField->setValue(*from - by.y()); }));
+        // Ctrl + clic sur l'image, avec Maj pour les trois couches (PhotoCraft #7473, #7325)
+        const auto pick = [=](QPointF at, Qt::KeyboardModifiers mods) {
+            if (mods & Qt::ControlModifier) pointAt({static_cast<int>(std::floor(at.x())), static_cast<int>(std::floor(at.y()))}, mods & Qt::ShiftModifier);
+        };
+        if (!dlg.embedded()) imagepick::attachDrag(&dlg, {[editor] { return !editor->pencil(); }, pick, [](QPointF) {}, {}, {}, [](QPointF) {
                                          return QApplication::keyboardModifiers() & Qt::ControlModifier ? QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20)
                                                                                                         : QCursor(Qt::ArrowCursor);
                                      }});
@@ -3075,6 +3140,17 @@ bool runBlackWhite(QWidget* parent, Session* session)
         setHomeValue(weights[i], Adjustment{}.bwWeights[size_t(i)]);
         weights[i]->setSuffix(QStringLiteral(" %"));
     }
+    // Le curseur de la couleur cliquée suit le glisser à l'horizontale, un point par pixel
+    const auto from = std::make_shared<std::pair<int, double>>();
+    dlg.buttons()->insertWidget(2, dlg.imageTool(QObject::tr("Cliquer et faire glisser dans l'image pour modifier un curseur"), [=, &dlg](QPoint p) {
+        const auto c = dlg.sampleImage(p);
+        const int angle = c ? QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]).hslHue() : -1;
+        if (angle < 0) return false; // gris sans teinte
+        const int i = (angle + 30) / 60 % 6;
+        *from = {i, weights[i]->value()};
+        weights[i]->setFocus();
+        return true;
+    }, [=](QPoint by, Qt::KeyboardModifiers) { weights[from->first]->setValue(from->second + by.x()); }));
     auto* tint = new QCheckBox(QObject::tr("Teinte"));
     tint->setObjectName(QStringLiteral("tint"));
     // Teinte et saturation de la couleur de teinte (TSV), défaut de Photoshop : 42°, 20 %

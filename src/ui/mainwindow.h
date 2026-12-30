@@ -803,6 +803,8 @@ private:
     bool copy(bool merged);
     bool emptyAreaRefused(const QString& why);
     void cut();
+    bool pasteVector(int form, QString* error); // le dessin SVG du presse-papiers ; form : img::atn::Op::PasteForm
+    bool askVectorPaste(); // la boîte Coller d'un dessin venu d'ailleurs ; faux : collé comme avant
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
     bool pasteAsDocument();
     enum class FillStart { Remembered, Open, AtOnce, Key }; // réglages gardés ; ouverte sur contents, réglages de départ ; sans boîte ; comme Open, sans rien retenir

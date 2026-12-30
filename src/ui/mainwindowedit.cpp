@@ -7,6 +7,7 @@
 #include "adjustdialogs.h"
 #include "blendcombo.h"
 #include "canvaswidget.h"
+#include "clipsvg.h"
 #include "colorpicker.h"
 #include "colordialogs.h"
 #include "core/artboard.h"
@@ -74,7 +75,6 @@
 #include <QStatusBar>
 #include <QString>
 #include <QStringList>
-#include <QSvgRenderer>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -396,17 +396,6 @@ static ExactClip& exactClip()
     static ExactClip clip;
     return clip;
 }
-// Dessin SVG du presse-papiers, quand il n'y a pas d'image : le format natif, sinon un texte qui commence par « < »
-// (PhotoCraft #21018), dans la limite de 16 Mio ; un pixel par unité
-constexpr qsizetype kMaxClipboardSvg = 16 * 1024 * 1024;
-static QByteArray clipboardSvgText(const QMimeData* data)
-{
-    if (!data || !data->hasText()) return {};
-    QByteArray text = data->text().toUtf8();
-    if (text.startsWith("\xEF\xBB\xBF")) text.remove(0, 3);
-    text = text.trimmed();
-    return text.size() <= kMaxClipboardSvg && text.startsWith('<') && text.contains("<svg") ? text : QByteArray();
-}
 // Fichiers copiés dans le gestionnaire de fichiers, ceux au nom d'image ou de document lisible (PhotoCraft #338, #21741)
 static QStringList copiedImageFiles(const QMimeData* data)
 {
@@ -455,7 +444,7 @@ QImage mainwindow::copiedImage()
 }
 bool mainwindow::clipboardHasImage(const QMimeData* data)
 {
-    return data && (unsharedClip(data) || !copiedImageFiles(data).isEmpty() || data->hasImage() || data->hasFormat(QStringLiteral("image/svg+xml")) || !clipboardSvgText(data).isEmpty());
+    return data && (unsharedClip(data) || !copiedImageFiles(data).isEmpty() || data->hasImage() || clipsvg::offered(data));
 }
 static QImage clipboardImage(const QMimeData* data, QString* why = nullptr)
 {
@@ -464,20 +453,7 @@ static QImage clipboardImage(const QMimeData* data, QString* why = nullptr)
     if (const QImage file = copiedFileImage(data, why); !file.isNull()) return file; // avant l'icône que le gestionnaire y joint
     if (data->hasImage())
         if (const QImage image = QApplication::clipboard()->image(); !image.isNull()) return image;
-    const auto drawn = [](const QByteArray& svg) -> QImage {
-        QSvgRenderer renderer;
-        if (svg.isEmpty() || svg.size() > kMaxClipboardSvg || imageio::svgRefused(svg) || !renderer.load(svg)) return {};
-        const QSize size = renderer.defaultSize();
-        if (size.width() < 1 || size.height() < 1 || size.width() > 30000 || size.height() > 30000 || qint64(size.width()) * size.height() > 300'000'000) return {};
-        QImage image(size, QImage::Format_RGBA8888_Premultiplied);
-        if (image.isNull()) return {};
-        image.fill(Qt::transparent);
-        QPainter p(&image);
-        renderer.render(&p);
-        return image;
-    };
-    const QImage native = drawn(data->data(QStringLiteral("image/svg+xml")));
-    return native.isNull() ? drawn(clipboardSvgText(data)) : native; // un SVG natif illisible laisse la place au texte
+    return clipsvg::pixels(clipsvg::copied(data).svg);
 }
 bool mainwindow::clipboardIsLayer()
 {
@@ -620,6 +596,124 @@ static bool recolorClip(QImage& image, img::PixelClip& exact, const img::Documen
     return true;
 }
 
+// Le dessin SVG du presse-papiers, posé au centre de la sélection, sinon de ce que montre la vue, en un seul état. L'objet dynamique
+// contient ses pixels, à la taille du dessin, comme Importer et incorporer (PhotoCraft #11158)
+bool MainWindow::pasteVector(int form, QString* error)
+{
+    using Op = img::atn::Op;
+    CanvasWidget* c = currentCanvas();
+    Session* s = currentSession();
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    if (!c || !s) return false;
+    if (!s->canPasteLayers()) {
+        *error = tr("La couche, le masque ou le mode du document ne reçoit que des pixels.");
+        return false;
+    }
+    const clipsvg::Drawing drawing = ownClip(data) ? clipsvg::Drawing() : clipsvg::copied(data);
+    if (drawing.svg.isEmpty()) {
+        *error = tr("Le presse-papiers ne contient plus de dessin vectoriel.");
+        return false;
+    }
+    const QRectF view = QRectF(c->toDoc({}), c->toDoc(QPointF(c->width(), c->height()))).normalized().intersected(QRectF(s->docRect()));
+    const QPointF centre = s->doc().hasSelection() ? QRectF(toQRect(s->doc().selection().bounds())).center() : view.isEmpty() ? QRectF(s->docRect()).center() : view.center();
+    const auto corner = [&](QSize size) { return QPoint(qRound(centre.x() - size.width() / 2.0), qRound(centre.y() - size.height() / 2.0)); };
+    const auto land = [&](const img::Document& from) {
+        return s->receiveLayers(from, {}, std::nullopt, error, Session::LayerLanding{.kind = Session::LayerLanding::Kind::Offset, .at = corner({from.width(), from.height()}), .step = tr("Coller")});
+    };
+
+    if (form == Op::PastePath) {
+        QSize size;
+        std::optional<img::Path> path = clipsvg::path(drawing.svg, error, &size);
+        if (!path) return false;
+        const QPoint at = corner(size);
+        img::translatePath(*path, at.x(), at.y());
+        s->addSavedPath(std::move(*path), s->nextPastedPathName(), tr("Coller le tracé"));
+    } else if (form == Op::PasteShape) {
+        std::optional<img::Document> shape = clipsvg::shape(drawing.svg, error);
+        if (!shape) return false;
+        shape->layer(0).name = tr("Forme collée").toStdString();
+        if (!land(*shape)) return false;
+    } else {
+        // L'image de l'autre application, quand Qt peut mal rendre le dessin
+        QImage image = clipsvg::masked(drawing.svg) && data->hasImage() ? QApplication::clipboard()->image() : QImage();
+        if (image.isNull()) image = clipsvg::pixels(drawing.svg);
+        if (image.isNull()) {
+            *error = tr("Ce dessin ne peut pas être lu, ou il est trop grand.");
+            return false;
+        }
+        img::Document contents = Session::documentFromImage(image);
+        contents.resolution = s->doc().resolution;
+        contents.layer(0).background = false;
+        contents.layer(0).name = tr("Calque 1").toStdString();
+        if (form == Op::PastePixels) {
+            contents.layer(0).name = s->nextLayerName().toStdString();
+            if (!land(contents)) return false;
+        } else {
+            const QString name = tr("Objet dynamique vectoriel");
+            img::Document from(contents.width(), contents.height());
+            from.color = s->doc().color;
+            if (!from.insertLayers({img::smartLayerFromDocument(std::move(contents), name.toStdString(), (name + QStringLiteral(".imagine")).toStdString(), {}, {}, {}, &s->doc().color)}) || !land(from)) return false;
+        }
+    }
+    if (drawing.lost) statusBar()->showMessage(tr("Des images que ce dessin désigne hors de lui n'ont pas été chargées."), 8000);
+    return true;
+}
+
+bool MainWindow::askVectorPaste()
+{
+    using Op = img::atn::Op;
+    Session* s = currentSession();
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    if (!data || ownClip(data) || !copiedImageFiles(data).isEmpty() || (actionsPanel_ && actionsPanel_->playing()) || !s->canPasteLayers()) return false;
+    if (const img::Layer* l = s->doc().activeLayer(); l && (l->groupLocks & img::LockAll)) return false;
+    const QByteArray svg = clipsvg::copied(data).svg;
+    if (svg.isEmpty()) return false;
+
+    const QString key = QStringLiteral("pasteVector/form");
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("pasteVectorDialog"));
+    dlg.setWindowTitle(tr("Coller"));
+    auto* column = new QVBoxLayout(&dlg);
+    column->addWidget(new QLabel(tr("Coller comme :")));
+    static constexpr std::pair<const char*, const char*> choices[] = {
+        {"pasteAsSmart", QT_TR_NOOP("Objet dynamique")}, {"pasteAsPixels", QT_TR_NOOP("Pixels")}, {"pasteAsPath", QT_TR_NOOP("Tracé")}, {"pasteAsShape", QT_TR_NOOP("Calque de forme")}};
+    const int last = std::clamp(QSettings().value(key, int(Op::PasteSmart)).toInt(), 0, 3);
+    QRadioButton* radios[4] = {};
+    for (int i = 0; i < 4; ++i) {
+        radios[i] = new QRadioButton(tr(choices[i].second));
+        radios[i]->setObjectName(QLatin1String(choices[i].first));
+        radios[i]->setChecked(i == last);
+        column->addWidget(radios[i]);
+    }
+    auto* refusal = new QLabel;
+    refusal->setObjectName(QStringLiteral("pasteVectorRefusal"));
+    refusal->setWordWrap(true);
+    refusal->hide();
+    column->addWidget(refusal);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    column->addWidget(box);
+    int form = last;
+    for (QRadioButton* r : radios) connect(r, &QRadioButton::toggled, refusal, &QWidget::hide);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(box, &QDialogButtonBox::accepted, &dlg, [&] {
+        form = static_cast<int>(std::ranges::find_if(radios, &QRadioButton::isChecked) - std::begin(radios));
+        const QMimeData* now = QApplication::clipboard()->mimeData();
+        QString error;
+        if (ownClip(now) || clipsvg::copied(now).svg != svg) error = tr("Le presse-papiers a changé : annulez, puis collez à nouveau.");
+        else if (pasteVector(form, &error)) return dlg.accept();
+        refusal->setText(error);
+        refusal->show();
+    });
+    if (dlg.exec() != QDialog::Accepted) {
+        actionsPanel_->dropCommand();
+        return true;
+    }
+    QSettings().setValue(key, form);
+    // En pixels, l'étape reste un simple Coller, qui en fait autant pendant une action
+    if (form != Op::PastePixels && actionsPanel_->recordingStep()) recorder::instead({{.kind = recorder::Kind::PasteAs, .v = {double(form)}}});
+    return true;
+}
+
 void MainWindow::paste(bool inPlace, int into)
 {
     CanvasWidget* c = currentCanvas();
@@ -632,6 +726,7 @@ void MainWindow::paste(bool inPlace, int into)
         else if (!subs.empty()) statusBar()->showMessage(tr("Le tracé du calque actif est verrouillé ou masqué."), 4000);
         return;
     }
+    if (into == 0 && !inPlace && askVectorPaste()) return;
     const QMimeData* data = QApplication::clipboard()->mimeData();
     QString why;
     QImage image = clipboardImage(data, &why);

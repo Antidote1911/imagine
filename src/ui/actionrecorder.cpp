@@ -353,6 +353,7 @@ QString label(const Op& op)
     case Kind::CollapseGroups: return ActionsPanel::tr("Réduire tous les groupes");
     case Kind::Conditional: return ActionsPanel::tr("Si");
     case Kind::WebFile: return ActionsPanel::tr("Enregistrer pour le web");
+    case Kind::PasteAs: return ActionsPanel::tr("Coller");
     case Kind::MergeSpot: return ActionsPanel::tr("Fusionner la couche de ton direct");
     case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");
     case Kind::NewPath: return ActionsPanel::tr("Nouveau tracé");
@@ -585,6 +586,12 @@ QStringList details(const Op& op)
     case Kind::PerspectiveCrop: if (op.v[0] > 0 && op.v[1] > 0) out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
     case Kind::Open: out << ActionsPanel::tr("Fichier : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
+    case Kind::PasteAs: {
+        static constexpr const char* forms[] = {QT_TRANSLATE_NOOP("ActionsPanel", "Comme : objet dynamique"), QT_TRANSLATE_NOOP("ActionsPanel", "Comme : pixels"),
+                                                QT_TRANSLATE_NOOP("ActionsPanel", "Comme : tracé"), QT_TRANSLATE_NOOP("ActionsPanel", "Comme : calque de forme")};
+        out << ActionsPanel::tr(forms[std::clamp(static_cast<int>(op.v[0]), 0, 3)]);
+        break;
+    }
     case Kind::WebFile: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::Play: out << ActionsPanel::tr("Action : %1").arg(actionName(op.text)); break;
     case Kind::Conditional:

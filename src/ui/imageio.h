@@ -41,6 +41,10 @@ public:
 };
 bool svgRefused(const QByteArray& bytes); // vrai seulement pendant ce temps, pour un SVG qui sort de lui-même
 
+// Le même dessin sans ce qu'il désigne hors de lui : feuille de style, image montrée par son chemin, ou SVG mis dans une image. lost : une
+// image est partie. Vide : illisible ou compressé
+QByteArray ownSvg(const QByteArray& bytes, bool* lost = nullptr);
+
 // Options JPEG : Options de format (PhotoCraft JpegFormat)
 enum class JpegFormat { Baseline, Optimized, Progressive }; // Standard de la ligne de base, Ligne de base optimisée, Progressif
 struct WriteOptions {

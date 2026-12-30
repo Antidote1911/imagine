@@ -44,12 +44,13 @@ using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
 
 // Arme la prise : chaque clic sur la vue appelle picked (pixel du document) ; Échap, un clic hors de la vue ou
 // stop() l'arrêtent, puis ended est appelé
-void start(QWidget* owner, Pick picked, std::function<void()> ended);
+// dragged : le glisser qui suit un clic, en pixels de l'écran depuis lui
+void start(QWidget* owner, Pick picked, std::function<void()> ended, std::function<void(QPoint, Qt::KeyboardModifiers)> dragged = {});
 void stop();
 bool active();
 void setEmbedded(bool on); // pour les tests : la fenêtre de prise fille de celle de l'image, comme sous Wayland
 // Pour les tests : un clic à ce point de l'écran
-void clickAt(QPoint global, Qt::KeyboardModifiers mods = {});
+void clickAt(QPoint global, Qt::KeyboardModifiers mods = {}, QPoint dragged = {});
 
 // Glisser sur la vue pendant une boîte modale (motif d'un Remplissage de motif, PhotoCraft #12834) : une fenêtre
 // transparente rattachée à la boîte, posée sur la vue, reçoit le bouton gauche ; la molette passe à la vue. Elle

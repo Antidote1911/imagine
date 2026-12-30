@@ -239,6 +239,22 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Comme : objet dynamique</source>
+        <translation>As: smart object</translation>
+    </message>
+    <message>
+        <source>Comme : pixels</source>
+        <translation>As: pixels</translation>
+    </message>
+    <message>
+        <source>Comme : tracé</source>
+        <translation>As: path</translation>
+    </message>
+    <message>
+        <source>Comme : calque de forme</source>
+        <translation>As: shape layer</translation>
+    </message>
+    <message>
         <source>Toujours</source>
         <translation>Always</translation>
     </message>
@@ -12589,6 +12605,82 @@ Fill: %3%</translation>
     <message>
         <source>Aperçu du motif</source>
         <translation>Pattern Preview</translation>
+    </message>
+    <message>
+        <source>Coller comme :</source>
+        <translation>Paste as:</translation>
+    </message>
+    <message>
+        <source>Objet dynamique</source>
+        <translation>Smart Object</translation>
+    </message>
+    <message>
+        <source>Pixels</source>
+        <translation>Pixels</translation>
+    </message>
+    <message>
+        <source>Tracé</source>
+        <translation>Path</translation>
+    </message>
+    <message>
+        <source>Calque de forme</source>
+        <translation>Shape Layer</translation>
+    </message>
+    <message>
+        <source>Coller le tracé</source>
+        <translation>Paste Path</translation>
+    </message>
+    <message>
+        <source>Forme collée</source>
+        <translation>Pasted Shape</translation>
+    </message>
+    <message>
+        <source>Objet dynamique vectoriel</source>
+        <translation>Vector Smart Object</translation>
+    </message>
+    <message>
+        <source>La couche, le masque ou le mode du document ne reçoit que des pixels.</source>
+        <translation>The channel, mask or document mode only accepts pixels.</translation>
+    </message>
+    <message>
+        <source>Le presse-papiers ne contient plus de dessin vectoriel.</source>
+        <translation>The clipboard no longer contains a vector drawing.</translation>
+    </message>
+    <message>
+        <source>Le presse-papiers a changé : annulez, puis collez à nouveau.</source>
+        <translation>The clipboard has changed: cancel, then paste again.</translation>
+    </message>
+    <message>
+        <source>Des images que ce dessin désigne hors de lui n&apos;ont pas été chargées.</source>
+        <translation>Images that this drawing references outside itself were not loaded.</translation>
+    </message>
+    <message>
+        <source>Ce dessin ne peut pas être lu, ou il est trop grand.</source>
+        <translation>This drawing cannot be read, or it is too large.</translation>
+    </message>
+    <message>
+        <source>Ce dessin a trop de tracés : collez-le en pixels ou en objet dynamique.</source>
+        <translation>This drawing has too many paths: paste it as pixels or as a smart object.</translation>
+    </message>
+    <message>
+        <source>Ce dessin contient des images, des masques ou des effets, qui n&apos;ont pas de tracé modifiable.</source>
+        <translation>This drawing contains images, masks or effects, which have no editable path.</translation>
+    </message>
+    <message>
+        <source>Ce dessin ne contient aucun tracé.</source>
+        <translation>This drawing contains no path.</translation>
+    </message>
+    <message>
+        <source>Les tracés de ce dessin ne se remplissent pas tous selon la même règle.</source>
+        <translation>The paths of this drawing do not all use the same fill rule.</translation>
+    </message>
+    <message>
+        <source>Un calque de forme ne prend qu&apos;une seule forme : ce dessin en a plusieurs.</source>
+        <translation>A shape layer takes a single shape: this drawing has several.</translation>
+    </message>
+    <message>
+        <source>Le motif de cette forme ne peut pas être gardé : collez-la en pixels ou en objet dynamique.</source>
+        <translation>The pattern of this shape cannot be kept: paste it as pixels or as a smart object.</translation>
     </message>
     <message>
         <source>Le fichier est enregistré, mais le système n&apos;a pas pu mettre son dossier sur disque (%1) : une coupure de courant maintenant pourrait rendre l&apos;ancien.</source>
@@ -25593,6 +25685,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier la courbe</source>
+        <translation>Click and drag in the image to modify the curve</translation>
+    </message>
+    <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier la saturation, ou la teinte avec Ctrl</source>
+        <translation>Click and drag in the image to modify saturation, or hue with Ctrl</translation>
+    </message>
+    <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier un curseur</source>
+        <translation>Click and drag in the image to modify a slider</translation>
+    </message>
+    <message>
         <source>Commande</source>
         <translation>Command</translation>
     </message>
@@ -31267,6 +31371,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Tracé collé %1</source>
+        <translation>Pasted Path %1</translation>
+    </message>
     <message>
         <source>Créer un tracé</source>
         <translation>Make Path</translation>
