@@ -1159,6 +1159,35 @@ static void testDngCorrections451()
     CHECK(got.gains.size() == 1 && std::isfinite(dngLevel(got, 0.f, 64, 48, 0, 128, 96)) && std::isfinite(dngLevel(got, 1.f, 0, 0, 0, 128, 96)));
     CHECK(DngPolynomial({}, {0, 0, 1}).at(.5) == .25 && DngPolynomial({}, {0, 0, 1}).at(2) == 1 && DngPolynomial({}, {-1, 0}).at(.5) == 0);
 
+    // Dans le fichier : les listes du capteur, rangé derrière un aperçu ; une place hors du fichier est laissée
+    std::vector<uint8_t> tiff{'M', 'M', 0, 42};
+    const auto entry = [&](uint32_t tag, uint32_t type, uint32_t n, uint32_t value) {
+        u32(tiff, tag << 16 | type);
+        u32(tiff, n);
+        u32(tiff, value);
+    };
+    const auto count = [&](uint8_t n) { tiff.insert(tiff.end(), {0, n}); };
+    u32(tiff, 8);
+    count(5);
+    entry(256, 4, 1, 9000);
+    entry(257, 4, 1, 9000);
+    entry(262, 4, 1, 2);
+    entry(330, 4, 1, 74);
+    entry(51009, 7, 8, 8);
+    u32(tiff, 0);
+    CHECK(tiff.size() == 74);
+    count(6);
+    entry(256, 4, 1, 128);
+    entry(257, 4, 1, 96);
+    entry(262, 4, 1, 32803);
+    entry(51008, 7, 8, 100000);
+    entry(51009, 7, 12, 152);
+    entry(51022, 7, 8, 164);
+    u32(tiff, 0);
+    for (uint8_t i = 0; i < 20; ++i) tiff.push_back(i);
+    const auto lists = dngOpcodeLists(tiff);
+    CHECK(lists[0].empty() && lists[1].size() == 12 && lists[1][0] == 0 && lists[2].size() == 8 && lists[2][0] == 12);
+
     // Distorsion : une couche par jeu de coefficients, entre deux pixels la moyenne, hors de l'image son bord
     std::vector<std::array<uint16_t, 4>> frame(81);
     for (uint16_t i = 0; i < 81; ++i) frame[i] = {static_cast<uint16_t>(i % 9 * 100), static_cast<uint16_t>(i / 9 * 100), 700, 0};

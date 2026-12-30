@@ -8,6 +8,7 @@
 
 #include <libraw/libraw.h>
 
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -49,6 +50,9 @@ struct Directories {
     bool be = false, dng = false, adobe = false;
     Candidate jpeg, jxl;
     std::set<size_t> seen;
+    // Les listes de corrections du plus grand répertoire de capteur (CFA ou LinearRaw)
+    std::array<Bytes, 3> opcodes{};
+    uint64_t sensor = 0;
 
     uint32_t u16(size_t at) const { return at + 2 > b.size() ? 0 : uint32_t(b[at + !be]) << 8 | b[at + be]; }
     uint32_t u32(size_t at) const { return be ? u16(at) << 16 | u16(at + 2) : u16(at + 2) << 16 | u16(at); }
@@ -74,7 +78,8 @@ struct Directories {
     {
         for (; at >= 8 && at + 2 <= b.size() && seen.size() < 64 && seen.insert(at).second;) {
             const size_t count = std::min<size_t>(u16(at), (b.size() - at - 2) / 12);
-            uint32_t w = 0, h = 0, compression = 0, strip = 0, stripSize = 0, strips = 0, jpegAt = 0, jpegSize = 0, exif = 0, space = 0;
+            uint32_t w = 0, h = 0, compression = 0, strip = 0, stripSize = 0, strips = 0, jpegAt = 0, jpegSize = 0, exif = 0, space = 0, photometric = 0;
+            std::array<Bytes, 3> lists{};
             std::vector<size_t> inner;
             for (size_t i = 0; i < count; ++i) {
                 const size_t e = at + 2 + i * 12;
@@ -83,6 +88,7 @@ struct Directories {
                 case 256: w = value; break;
                 case 257: h = value; break;
                 case 259: compression = value; break;
+                case 262: photometric = value; break;
                 case 273: case 324: strip = value, strips = n; break;
                 case 279: case 325: stripSize = value; break;
                 case 330:
@@ -95,9 +101,13 @@ struct Directories {
                 case 34665: exif = value; break;
                 case 50706: dng = dng || depth == 0; break;
                 case 50970: space = value; break;
+                case 51008: case 51009: case 51022: // OpcodeList1 à 3
+                    if (n > 4 && value < b.size() && n <= b.size() - value) lists[u16(e) == 51022 ? 2 : u16(e) - 51008] = b.subspan(value, n);
+                    break;
                 default: break;
                 }
             }
+            if (const uint64_t area = uint64_t(w) * h; (photometric == 32803 || photometric == 34892) && area > sensor) sensor = area, opcodes = lists;
             if (jpegAt) offer(jpeg, jpegAt, jpegSize, int(space));
             if (strips == 1 && (compression == 6 || compression == 7)) offer(jpeg, strip, stripSize, int(space));
             if (strips == 1 && compression == 52546 && strip < b.size() && stripSize <= b.size() - strip)
@@ -131,6 +141,8 @@ const char* builtinOf(int space, bool adobe)
 } // namespace
 
 bool rawIsDng(Bytes bytes) { return Directories(bytes).dng; }
+
+std::array<Bytes, 3> dngOpcodeLists(Bytes bytes) { return Directories(bytes).opcodes; }
 
 bool rawPreview(Bytes bytes, FlatImage& out, bool* jpegXl)
 {

@@ -3,6 +3,7 @@
 #include "imagefile.h"
 #include "cameraraw.h"
 #include "exif.h"
+#include <array>
 #include <string_view>
 
 namespace img
@@ -37,4 +38,6 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
 // Le plus grand JPEG (ou JPEG XL d'un DNG) que l'appareil a mis dans le fichier, à l'endroit et avec son profil (rawpreview.cpp)
 bool rawPreview(std::span<const uint8_t> bytes, FlatImage& out, bool* jpegXl = nullptr);
 bool rawIsDng(std::span<const uint8_t> bytes);
+// OpcodeList1 à 3 du capteur d'un DNG, vides sans elles
+std::array<std::span<const uint8_t>, 3> dngOpcodeLists(std::span<const uint8_t> bytes);
 } // namespace img
