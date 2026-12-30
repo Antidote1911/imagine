@@ -2688,6 +2688,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Ouvrir et enregistrer un grand **WebP**, **JPEG XL** ou **HEIC** prend moins de mémoire.
 - La **Sélection de tracé** déplace le tracé d'un texte, et le texte avec lui.
 - Après un arrêt brutal, une copie de secours plus ancienne que le fichier demande toujours avant de le remplacer.
+- Dans **Paramètres de forme**, décochez **Pas** : les touches s'espacent selon la vitesse du geste.
+- Une transformation ou un panorama trop grand pour la mémoire de l'ordinateur est refusé avec sa taille, et rien ne
+  change.
+- Sans sélection, **Remplir** couvre aussi les pixels du calque hors de la zone de travail. S'ils sont trop éloignés
+  pour la mémoire libre, seule la zone de travail est remplie et la barre d'état le dit.
+- Une souris à défilement fin règle les champs de la barre d'options cran par cran.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

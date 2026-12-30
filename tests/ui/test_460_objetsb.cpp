@@ -303,6 +303,44 @@ private slots:
         QVERIFY(readBytes(path) != before);
     }
 
+    // La bibliothèque de l'AVIF ne s'arrête pas en route : abandonné pendant son calcul, le fichier d'avant reste
+    void abandonedAvifKeepsTheFile()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("image.avif");
+        img::Document doc(1600, 1200);
+        doc.addLayer("Fond");
+        for (int y = 0; y < 1200; y += 8)
+            for (int x = 0; x < 1600; x += 8) {
+                const auto v = [&](int k) { return static_cast<uint8_t>((x * 31 + y * 17 + x * y / 64 * k) % 251); };
+                doc.activeLayer()->pixels.fillRect({x, y, 8, 8}, {v(3), v(5), v(7), 255});
+            }
+        const QByteArray before = "le fichier d'avant";
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(before) == before.size());
+        }
+        std::atomic<int> done = 0;
+        std::atomic<bool> stop = false, over = false;
+        bool cancelled = false, ok = false;
+        std::thread writer([&] {
+            const img::ProgressScope told(&done);
+            const img::CancelScope scope(&stop);
+            QString failure;
+            try {
+                ok = documentio::saveImage(path, doc, "avif", {}, doc, failure);
+            } catch (const img::Cancelled&) {
+                cancelled = true;
+            }
+            over = true;
+        });
+        while (!over)
+            if (done >= 500) stop = true; // toutes les rangées sont lues
+        writer.join();
+        QVERIFY(cancelled && !ok);
+        QCOMPARE(readBytes(path), before);
+    }
+
     // imagine-cli et le pilotage : un fichier changé depuis sa lecture, ou pendant l'écriture, garde la version de l'autre application
     void commandLineKeepsAChangedFile_data()
     {

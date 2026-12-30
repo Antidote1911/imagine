@@ -326,8 +326,12 @@ void BlendIfSlider::wheelEvent(QWheelEvent* e)
     const int delta = e->angleDelta().y();
     for (int k = 0; k < 4; ++k)
         if (delta && handles_[k]->hasFocus()) {
-            const int step = e->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1;
-            dragHalf(k, value(k) + (delta > 0 ? step : -step), e->modifiers().testFlag(Qt::AltModifier));
+            if (k != turning_ || (delta > 0) != (turned_ > 0)) turned_ = 0;
+            turning_ = k;
+            turned_ += delta;
+            const int notches = turned_ / 120; // les morceaux de cran s'additionnent
+            turned_ -= notches * 120;
+            if (notches) dragHalf(k, value(k) + notches * (e->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1), e->modifiers().testFlag(Qt::AltModifier));
             e->accept();
             return;
         }

@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Quitter demandé par le système pendant Tout enregistrer, une action ou un lot : la fenêtre reste ouverte jusqu'à la fin de
+      l'écriture, série 447 (`savesHoldTheWindow`). Un AVIF ou un JPEG XL annulé pendant l'encodage garde l'ancien fichier
+      (`abandonedAvifKeepsTheFile`).
+- [x] Paramètres de forme, Pas décoché : une touche toutes les 8 ms du geste, selon sa vitesse (#23527, #9916), pour le Pinceau,
+      le Crayon, la Gomme et le Doigt, série 447 (`spacingFollowsTime`). Pas essayé au stylet.
+- [x] Transformation dont le résultat dépasserait la mémoire de l'ordinateur : refusée avec sa taille, le document ne change pas
+      (#6493, #7807), série 447 (`hugeTransformRefused`).
+- [ ] Déformation de plusieurs calques à la fois : la taille du résultat n'est pas vérifiée.
 - [x] Traitement par lots : la première photo RAW demande ses réglages, les suivantes les prennent ; « Supprimer les boîtes de
       dialogue d'options d'ouverture » les ouvre sans rien demander, série 447 (`batchAsksRawSettingsOnce`). Écart voulu :
       PhotoCraft n'ouvre jamais la boîte.
@@ -470,8 +478,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       geste qui sort d'un champ de la barre d'options (#19749, #5473) ; ajustement d'ouverture refait si la fenêtre change encore
       (#24491) ; clic du milieu sur un onglet (#2570) ; dernier onglet d'Enregistrer pour le Web (#9174) ; message de Sélection
       d'objet sur un endroit vide (#6549).
-- [ ] Barre d'options : les morceaux de cran d'une souris à défilement fin ne changent pas un champ et ne s'additionnent pas,
-      comme dans PhotoCraft (#19749). À essayer avec une vraie souris de ce type.
+- [x] Barre d'options et Fusionner si : les morceaux de cran d'une souris à défilement fin s'additionnent jusqu'au cran entier,
+      série 447 (`test_465_objetsb.cpp`). PhotoCraft les perd (#19749). Pas essayé avec une vraie souris.
 - [x] Nouveautés de PhotoCraft, série 425 (`test_422_nouveautes.cpp`) : Renforcement, Plus net et Contours plus nets arrêtés sur
       un calque vide (#30252) ; un saut dans l'historique laisse la cible
       et les yeux à leurs couches (#28048) ; trois polices et des tailles fixes au marqueur d'échelle (#25869). Fragment en diagonale, Pixelliser › Tous les
@@ -2438,10 +2446,9 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Personnaliser la barre d'outils : fichiers .tbr lus et écrits, non essayés avec Photoshop
 - [x] Tables de correspondance des couleurs. Grille flottante, pile visible en RVB ou réglages
       sélectionnés. Voir les séries 48 et 49 pour les limites de lecture et les essais.
-- [ ] Alignement et Fusion automatiques des calques, Photomerge : correspondances vérifiées contre PhotoCraft. « Carte de
-      profondeur » et « Contrôle des halos » ne sont pas dans la boîte (comme PhotoCraft) ; les photos d'un document à
-      calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
-      600 millions de pixels (PhotoCraft compte aussi la mémoire)
+- [ ] Alignement et Fusion automatiques des calques, Photomerge : « Carte de profondeur » et « Contrôle des halos » ne sont pas
+      dans la boîte (comme PhotoCraft) ; les photos d'un document à calques n'ont plus leurs données EXIF (lues dans son fichier).
+      Un panorama plus grand que la mémoire libre est refusé, série 447 (`panoramaNeedsMemory`).
 - [ ] Planche contact II : le Profil suit le mode et reste grisé (profils de travail) ; mise en page et taille des légendes reprises de PhotoCraft
 - [x] Colonnes d'icônes sans limite de nombre ; un panneau fermé en flottant se rouvre à sa place. Essais
       `moreThanFourIconColumns`, `closedPanelReopensWhereItFloated`. Dépôt par glisser (série 188) à essayer sous Wayland.
@@ -2591,7 +2598,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Pinceau mélangeur en 8 bits : calcul en flottants, sélection appliquée une fois au trait, série 291.
 - [ ] Jeux PhotoCraft. Un outil inconnu d'Imagine est laissé de côté et nommé (série 291).
       Seuls les réglages pris en charge dans la barre d'options sont appliqués.
-- [ ] Menus des panneaux. Dans Calques, distinguer le calque d'index transparent.
+- [x] Menus des panneaux. Dans Calques, le calque d'index transparent est en italique, sans style ni nouveau nom au double-clic.
 
 #### Affichage, déplacement et remplissage
 
@@ -2890,7 +2897,8 @@ est terminée. Les écarts qui restent sont en section 7.
       page (#8057), Maj et la molette (#3695, #16778), barre d'espace pendant un tracé (#5748)
 - [x] Alignement des outils vectoriels et des transformations sur la grille de pixels (#5751)
 - [x] Série 410, calques : Remplir hors de la zone de travail (#17466), essai `fillPastCanvas` ; motif par script limité au plan de travail (#17467), essai `scriptedFillStaysOnArtboard` ; Remplir avec l'historique efface où la source est vide ; Pipette montrée pendant Remplir (#14654), essai `fillShowsEyedropper` ; vignettes (#7165, #7824), essai `thumbnailLoads` ; Propriétés après un calque de remplissage (#4028) ; nom d'une composition changé sur place (#6496), essai `compRenamedInPlace` ; Ctrl + clic sur Nouveau calque relu par une action (#4475), essai `newLayerBelowInActions`.
-- [ ] Remplir : au-delà de 2^27 pixels, la zone de travail seule est remplie (#17466).
+- [x] Remplir sans sélection, pixels du calque hors de la zone de travail (#17466) : remplis jusqu'à 2^29 pixels si la mémoire
+      libre le permet ; au-delà, la zone de travail seule, et la barre d'état le dit, série 447 (`fillFarPixels`).
 - [x] Clic droit : Pièce et Déplacement basé sur le contenu dans la sélection, Œil rouge, Masque de texte vertical, Baguette magique (PhotoCraft #12122, #12194, #12577, #12091, #11783)
 - [x] Champs hors limites : alerte du comptage, des côtés, des branches et de l'incrustation de Sélection d'objet ; valeur la plus proche pour l'adoucissement, la tolérance et le Lasso magnétique (PhotoCraft #11768, #13304, #16867, #12860, #19768)
 - [x] Ctrl + Entrée combine un tracé avec la sélection, nom au pluriel des ancrages glissés, Plume libre en couleurs indexées (PhotoCraft #8015, #7726, #13205, #12840)
@@ -3880,9 +3888,9 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Pixelliser le calque de texte
 - [x] Convertir le texte de point et de paragraphe (libellé selon le calque actif)
 - [x] Convertir en texte dynamique › Bloc
-- [ ] Convertir en texte dynamique › Cercle
-- [ ] Convertir en texte dynamique › Arche
-- [ ] Convertir en texte dynamique › Arc
+- [x] Convertir en texte dynamique › Cercle
+- [x] Convertir en texte dynamique › Arche
+- [x] Convertir en texte dynamique › Arc
 - [x] Déformer le texte…
 - [x] Correspondance de police…
 - [x] Mettre à jour tous les calques de texte

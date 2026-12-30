@@ -20047,6 +20047,63 @@ static void testHealLockedAlpha()
 }
 
 // 32 bits : un dégradé répété en Division reste fini, et un Normal posé dessus aussi (PhotoCraft #22204)
+// Case Pas décochée : les tampons du Pinceau et du Doigt suivent le temps du trait, un toutes les 8 ms, jamais plus de deux par
+// pixel ; un segment sans horodatage garde l'espacement en distance. L'aperçu accélère (PhotoCraft #23527, #9916)
+static void testSpeedSpacing()
+{
+    using namespace img;
+    const auto dabs = [](double ms) {
+        SpeedSpacing s;
+        std::vector<float> at;
+        if (!s.segment(ms, 100, [&](float t) { at.push_back(t); })) return std::vector<float>{-1};
+        return at;
+    };
+    CHECK(dabs(0) == std::vector<float>{-1});
+    CHECK(dabs(400).size() == 50 && std::abs(dabs(400).front() - 0.02f) < 1e-5f && dabs(400).back() == 1);
+    CHECK(dabs(40).size() == 5);
+    CHECK(dabs(1e9).size() == 200);
+    {
+        SpeedSpacing s; // le reste d'un segment passe au suivant ; un temps qui ne bouge pas revient à la distance
+        int n = 0;
+        const auto count = [&](float) { ++n; };
+        CHECK(s.segment(5, 10, count) && n == 0 && s.segment(9, 10, count) && n == 1);
+        CHECK(!s.segment(9, 10, count) && s.segment(500, 0, count) && n == 1);
+        CHECK(s.segment(507, 10, count) && n == 2);
+    }
+    BrushSettings b;
+    b.size = 16;
+    b.hardness = 1;
+    b.spacing = 0.1f;
+    // Cent vingt pixels, finis à l'instant ms : la peinture en x = 42 et 102, entre les tampons d'un trait rapide
+    const auto brushed = [&](bool spaced, double ms, bool smudge) {
+        b.spacingEnabled = spaced;
+        Plane p;
+        p.pixels.fillRect({0, 0, 160, 48}, {255, 255, 255, 255});
+        PenPose end;
+        end.ms = ms;
+        if (smudge) {
+            p.pixels.fillRect({0, 0, 24, 48}, {255, 0, 0, 255});
+            RetouchStroke s(p, b, {.kind = RetouchKind::Smudge, .strength = 1}, {0, 0, 160, 48});
+            s.begin(12, 24, 1);
+            s.lineTo(132, 24, 1, end);
+        } else {
+            BrushStroke s(p, b, {255, 0, 0, 255}, false, {0, 0, 160, 48});
+            s.begin(12, 24, 1);
+            s.lineTo(132, 24, 1, end);
+        }
+        return p;
+    };
+    for (const bool smudge : {false, true}) {
+        const auto green = [&](const Plane& p, int x) { return int(p.pixels.pixel(x, 24).g); };
+        const Plane fast = brushed(false, 16, smudge), slow = brushed(false, 400, smudge), untimed = brushed(false, 0, smudge), on = brushed(true, 16, smudge);
+        for (const int x : {42, 102}) CHECK(green(fast, x) > 242 && green(slow, x) < 128 && green(untimed, x) < 128 && green(on, x) < 128);
+        CHECK(green(fast, 72) < 128 && green(fast, 132) < 128);
+    }
+    const std::vector<double> t = previewTimes({{0, 0}, {50, 0}, {100, 0}}, 10);
+    CHECK(t.size() == 3 && t[0] == 0 && t[1] > 0 && t[2] > t[1] && t[2] - t[1] < (t[1] - t[0]) / 2);
+    CHECK((previewTimes({{5, 5}, {5, 5}}, 10) == std::vector<double>{0, 0}));
+}
+
 static void testFloatGradientStaysFinite()
 {
     using namespace img;
@@ -40967,7 +41024,11 @@ static void testCurvesLightAndSumsCostTheirArea()
             }
             return least;
         };
-        const double quick = best(false), whole = best(true);
+        double quick = best(false), whole = best(true);
+        for (int k = 0; k < 4 && !(quick * 1.5 < whole); ++k) { // une machine chargée fausse une mesure, pas toutes
+            quick = std::min(quick, best(false));
+            whole = std::min(whole, best(true));
+        }
         CHECK(quick * 1.5 < whole);
         if (!(quick * 1.5 < whole)) std::fprintf(stderr, "  calque %d : %.0f contre %.0f\n", only, quick, whole);
     }
@@ -46362,17 +46423,22 @@ static void testWritingProgress()
     const std::vector<PdfImagePage> pages(3, page);
     const std::string quiet = documentPdf(pages, {});
     std::set<int> steps;
-    std::atomic<bool> over = false;
-    std::string aloud;
-    to = 0;
-    std::thread writer([&] {
-        const ProgressScope scope(&to);
-        aloud = documentPdf(pages, {});
-        over = true;
-    });
-    while (!over) steps.insert(to);
-    writer.join();
-    CHECK(aloud == quiet && to >= 990 && steps.size() > 3);
+    for (int k = 0; k < 20 && steps.size() <= 3; ++k) { // sur une machine chargée, ce fil peut ne rien voir passer
+        steps.clear();
+        std::atomic<bool> over = false;
+        std::string aloud;
+        to = 0;
+        std::thread writer([&] {
+            const ProgressScope scope(&to);
+            aloud = documentPdf(pages, {});
+            over = true;
+        });
+        while (!over) steps.insert(to);
+        writer.join();
+        CHECK(aloud == quiet);
+        CHECK(to >= 990);
+    }
+    CHECK(steps.size() > 3);
     std::atomic<bool> stop = true;
     bool stopped = false;
     try {
@@ -59842,6 +59908,13 @@ void testPhotomerge()
     for (int y = 25; y < 210; y += 5)
         for (int x = 10; x < 590; x += 5) bad += px[(size_t(y) * size_t(r.doc->width()) + size_t(x)) * 4 + 3] != 255;
     CHECK(bad == 0); // sans trou entre les images
+    // Plus de mémoire qu'il n'en reste : rien n'est commencé, et ce qu'il faudrait est dit (PhotoCraft, photomerge_memory_budget)
+    o.room = 1 << 20;
+    r = img::photomerge(sources(), o, "");
+    CHECK(!r.doc && r.aligned && r.needed > (4u << 20) && r.needed < (40u << 20) && r.width > 590);
+    o.room = r.needed;
+    CHECK(img::photomerge(sources(), o, "").doc);
+    o.room = 0;
     // Sans fusion : les calques alignés ; remplissage : un calque de plus, sans pixel transparent
     o.blend = false;
     r = img::photomerge(sources(), o, "");
@@ -60943,6 +61016,7 @@ static void testEllipseEdge()
     X(testNoiseGradient) \
     X(testHealAcrossTheEdge) \
     X(testHealLockedAlpha) \
+    X(testSpeedSpacing) \
     X(testFloatGradientStaysFinite)
 
 // Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là

@@ -2638,7 +2638,8 @@ void MainWindow::showEvent(QShowEvent* e)
 
 void MainWindow::closeEvent(QCloseEvent* e)
 {
-    if (!closeViews(nullptr, false, true)) {
+    // Quitter vient aussi du système, qui passe par-dessus une boîte ouverte : ce qui attend un fichier doit d'abord finir
+    if (watching_ || !closeViews(nullptr, false, true)) {
         e->ignore();
         return;
     }

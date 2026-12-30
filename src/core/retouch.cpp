@@ -677,6 +677,10 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure, PenPose pen)
     if (dist > 0 && dynamics_) dynamics_->setDirection(dx, dy);
     if (dist > 0 && s_.kind == RetouchKind::BackgroundErase && s_.limits == ReplaceLimits::Contiguous) {
         dirty = dirty.united(eraserLine(dx, dy, dist, pressure));
+    } else if (dist > 0 && s_.kind == RetouchKind::Smudge && !b_.spacingEnabled && speed_.segment(pen.ms, dist, [&](float t) {
+                   if (dynamics_) dynamics_->setPen(penFrom_.toward(penTo_, t));
+                   dirty = dirty.united(dab(x_ + dx * t, y_ + dy * t, p_ + (pressure - p_) * t));
+               })) { // le Doigt suit le temps comme le Pinceau (PhotoCraft #23527)
     } else if (dist > 0) {
         constexpr float kEndSlack = 1.0f / 256; // l'espacement cumulé et l'aller-retour par l'écran décalent le bout d'autant
         const bool openEnd = s_.kind == RetouchKind::ColorReplace;
@@ -696,7 +700,7 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure, PenPose pen)
             pos += stepFor(p);
         }
         next_ = pos - dist;
-    }
+    } else speed_.segment(pen.ms, 0, [](float) {});
     x_ = x;
     y_ = y;
     p_ = pressure;

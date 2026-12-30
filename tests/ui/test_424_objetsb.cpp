@@ -190,10 +190,10 @@ private slots:
         QVERIFY(near(0.6));
         wheel(120, Qt::ShiftModifier);
         QVERIFY(near(1.6));
-        for (int i = 0; i < 3; ++i) wheel(40, {});
-        QVERIFY(near(1.6));
+        for (int i = 0; i < 3; ++i) wheel(40, {}); // un cran entier en trois morceaux
+        QVERIFY(near(1.7));
         wheel(240, {});
-        QVERIFY(near(1.8));
+        QVERIFY(near(1.9));
         // Le geste commence sur le champ, puis en sort
         c->zoomTo(8, QRectF(c->viewRect()).center());
         const QPointF at = c->fromDoc({0, 0});

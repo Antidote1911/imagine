@@ -1970,6 +1970,8 @@ private:
     void showSymmetryAlert();
     img::SmoothingSettings strokeSmoothing() const;
     bool strokeTimed() const;
+    bool pacedStroke() const;
+    img::PenPose pacedPose(const img::SmoothPoint& q) const; // la pose d'un point lissé, avec son temps si le trait le suit
     // Maj avec un outil de peinture (règles de PhotoCraft) : Maj + clic trace une ligne droite, sans lissage, depuis la
     // fin du trait d'avant ; Maj pendant le trait le garde sur un axe, choisi après quelques pixels d'écran
     struct StrokePoint {

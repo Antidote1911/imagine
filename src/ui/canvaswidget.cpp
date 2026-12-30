@@ -525,7 +525,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (!strokeTimed()) {
             std::vector<img::SmoothPoint> out;
             smoother_->settle(out);
-            for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+            for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q));
             if (mirrorSmoother_) {
                 out.clear();
                 mirrorSmoother_->settle(out);
@@ -6372,8 +6372,22 @@ img::SmoothingSettings CanvasWidget::strokeSmoothing() const
 bool CanvasWidget::strokeTimed() const
 {
     const Tool t = tools_->tool;
-    return t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::AdjustmentBrush ||
+    return pacedStroke() || t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::AdjustmentBrush ||
            ((t == Tool::Dodge || t == Tool::Burn || t == Tool::HistoryBrush) && tools_->activeBrush().buildUp);
+}
+
+// Case Pas décochée : les tampons suivent le temps (img::SpeedSpacing)
+bool CanvasWidget::pacedStroke() const
+{
+    const Tool t = tools_->tool;
+    return (t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::Smudge) && !tools_->activeBrush().spacingEnabled;
+}
+
+img::PenPose CanvasWidget::pacedPose(const img::SmoothPoint& q) const
+{
+    img::PenPose pose = q.pose;
+    pose.ms = pacedStroke() ? q.time : 0;
+    return pose;
 }
 
 // Crayon : un point à portée d'un repère s'y pose, sur le pixel d'après, ou le dernier du canevas quand le repère est à son
@@ -6480,7 +6494,7 @@ void CanvasWidget::finishPaint(bool commit)
         // Rattrapage à la fin du trait, et dernier arc
         std::vector<img::SmoothPoint> out;
         smoother_->finish(out);
-        for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+        for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q));
         if (mirrorSmoother_) {
             out.clear();
             mirrorSmoother_->finish(out);
@@ -6660,12 +6674,12 @@ void CanvasWidget::showTail()
         // lui, revient à ce qu'elle était. Rien de la fin n'entre dans le pas suivant (PhotoCraft, LiveMixer::push).
         const img::MixerState load = tools_->mixerState;
         img::MixerStroke copy = *mixer_;
-        for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+        for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
         tools_->mixerState = load;
     } else {
         const auto follow = [&](img::BrushStroke copy) {
-            for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
-            for (const img::SmoothPoint& q : mirrored) tail_ = tail_.united(copy.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+            for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
+            for (const img::SmoothPoint& q : mirrored) tail_ = tail_.united(copy.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
             tail_ = tail_.united(copy.finish());
         };
         follow(*stroke_);
@@ -6716,9 +6730,12 @@ void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& p
         return;
     }
     dropTail();
-    const double ms = strokeMs();
-    if (tape_) tape_->push_back({QPointF(x, y), p, pose, ms, ms});
-    showPaintChange(paintStep(x, y, p, pose));
+    // Case Pas décochée : le trait garde le temps de chaque point, et zéro au bout d'une ligne ; rejoué, il pose les mêmes tampons
+    const double ms = !pacedStroke() || playedMs_ ? strokeMs() : pose.ms;
+    img::PenPose at = pose;
+    at.ms = pacedStroke() ? ms : 0;
+    if (tape_) tape_->push_back({QPointF(x, y), p, at, ms, ms});
+    showPaintChange(paintStep(x, y, p, at));
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
         showPaintChange(eachStroke([ms](img::BrushStroke& s) { return s.advanceTime(ms); }));
         if (!airTimer_.isActive() && !playedMs_) airTimer_.start();
@@ -6735,14 +6752,14 @@ void CanvasWidget::paintMirror(const std::vector<img::SmoothPoint>& points)
 {
     if (!stroke_ || points.empty()) return;
     dropTail();
-    for (const img::SmoothPoint& q : points) showPaintChange(eachStroke([&](img::BrushStroke& s) { return s.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose); }));
+    for (const img::SmoothPoint& q : points) showPaintChange(eachStroke([&](img::BrushStroke& s) { return s.mirrorTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)); }));
 }
 
 void CanvasWidget::paintThrough(const img::SmoothPoint& point)
 {
     const img::SmoothingSettings cfg = strokeSmoothing();
     if (!cfg.enabled) {
-        paintSegment(static_cast<float>(point.x), static_cast<float>(point.y), point.pressure, point.pose);
+        paintSegment(static_cast<float>(point.x), static_cast<float>(point.y), point.pressure, pacedPose(point));
         return;
     }
     std::vector<img::SmoothPoint> out;
@@ -6772,7 +6789,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
     if (!strokeTimed()) p.time = 0;
     const bool settled = !smoother_->waiting(); // après une pause, le point ne trace rien mais ouvre un arc en attente
     smoother_->push(p, out);
-    for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+    for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q));
     if (mirrorSmoother_) {
         std::vector<img::SmoothPoint> other;
         mirrorSmoother_->push(reflected(p), other);
@@ -9285,6 +9302,15 @@ bool CanvasWidget::commitTransform(const QString& again)
     if (t.held && !t.makeWarp()) {
         emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
         return false;
+    }
+    // Un résultat trop grand : la boîte reste, à la taille demandée, pour la corriger
+    if (!t.puppet && !t.perspective && !t.contentAware && !t.typeWarp && !(t.warp && t.stored)) {
+        const img::Affine m = t.matrix();
+        const auto h = t.quad || t.placed ? t.docProjection() : std::optional(img::Homography{{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}});
+        if (const QString why = t.warp ? session_->transformTooLarge(*t.warp) : h ? session_->transformTooLarge(*h) : QString(); !why.isEmpty()) {
+            emit message(why);
+            return false;
+        }
     }
     // Des points d'une forme dynamique : la même question qu'après un glisser ; Non laisse tout en place (#16902)
     if (session_->transformingPath() && !session_->transformingKnots().empty() && !t.isIdentity() && !liveShapeEditAllowed(tr("Sélection directe"))) {
