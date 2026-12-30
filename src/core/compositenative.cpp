@@ -11,6 +11,8 @@
 #include "cameraraw.h"
 #include "blendnative.h"
 #include "clarity.h"
+#include "colormanage.h"
+#include "developlayer.h"
 #include "layermask.h"
 #include "lutexport.h"
 #include "parallel.h"
@@ -1016,6 +1018,19 @@ private:
                 const GrainNoise grain(a, doc_.bounds());
                 for (int y = 0; y < b.rect.h; ++y)
                     grain.rgba(b.row(y)->data(), b.rect.w, b.rect.x, b.rect.y + y, c_.format.sample == SampleType::F32);
+                return;
+            }
+            if (a.kind == Adjustment::Kind::CameraRaw) {
+                if (!a.develop) return;
+                CameraRaw settings = *a.develop;
+                if (lutBackground_) {
+                    if (a.needsFullFrame()) return;
+                    settings.grainAmount = 0; // une table de couleurs ne garde pas un bruit lié à la position
+                }
+                const Rect part = halves_ == 1 && !shown.empty() ? shown.translated(-b.rect.x, -b.rect.y) : Rect{};
+                const bool gray = c_.format.mode == ColorMode::Grayscale || c_.format.mode == ColorMode::Duotone;
+                developLayer(b.px.data(), settings,
+                             {b.rect.x, b.rect.y, b.rect.w, b.rect.h, part, static_cast<uint32_t>(a.grainSeed), cameraRawGamma(c_.profile ? c_.profile : workingProfile(c_.format.mode)), a.reduced, c_.format.sample == SampleType::F32, gray});
                 return;
             }
             CameraRaw settings;

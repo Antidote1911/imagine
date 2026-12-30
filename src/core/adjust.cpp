@@ -3,6 +3,8 @@
 
 #include "adjustnative.h"
 
+#include "camerasettings.h"
+#include "developlayer.h"
 #include "layer.h"
 #include "parallel.h"
 #include "translate.h"
@@ -1593,8 +1595,15 @@ int nextGrainSeed()
 
 void assignGrainSeed(Adjustment& a)
 {
-    if (a.kind == Adjustment::Kind::Grain && a.grainAmount > 0 && a.grainSeed == 0) a.grainSeed = nextGrainSeed();
+    if (a.needsGrainSeed() && a.grainSeed == 0) a.grainSeed = nextGrainSeed();
 }
+
+bool Adjustment::needsGrainSeed() const
+{
+    return kind == Kind::Grain ? grainAmount > 0 : kind == Kind::CameraRaw && develop && develop->grainAmount > 0;
+}
+
+bool Adjustment::developNeedsFrame() const { return develop && img::developNeedsFrame(*develop); }
 
 Adjustment adjustmentBrushStart(Adjustment::Kind kind)
 {

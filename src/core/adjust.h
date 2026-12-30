@@ -23,6 +23,7 @@
 namespace img {
 
 struct Plane;
+struct CameraRaw;
 
 // Une plage de teintes de Teinte/Saturation (Rouges… Magentas) : réglages propres et ses quatre bornes en
 // degrés (début du fondu, début et fin de la pleine prise, fin du fondu)
@@ -58,7 +59,7 @@ std::array<std::vector<float>, 3> hueRangeTables(const std::array<HueRange, 6>& 
 
 struct Adjustment {
     enum class Kind { Invert, Desaturate, Posterize, Threshold, BrightnessContrast, Exposure, HueSaturation, Levels, Curves, Vibrance, ColorBalance, BlackWhite, PhotoFilter, ChannelMixer,
-                      GradientMap, SelectiveColor, ColorLookup, ReplaceColor, ClarityDehaze, Grain, Light };
+                      GradientMap, SelectiveColor, ColorLookup, ReplaceColor, ClarityDehaze, Grain, Light, CameraRaw };
     Kind kind = Kind::Invert;
     int levels = 4;      // Isohélie : 2..255
     int threshold = 128; // Seuil : 1..255
@@ -132,6 +133,8 @@ struct Adjustment {
     int grainSeed = 0;
     float highlights = 0, shadows = 0, whites = 0, blacks = 0;
     float temperature = 0, tint = 0;
+    // Développement RAW : les réglages du filtre ; vide : tous neutres. Son grain a grainSeed pour graine (core/developlayer.h)
+    std::shared_ptr<const struct CameraRaw> develop{};
     // Aperçu sur une image réduite de moitié autant de fois : les longueurs de la Clarté et du Grain suivent. Jamais enregistré
     int reduced = 0;
     // Niveaux, Courbes et Mélangeur. Les trois premières composantes sont RVB, CMJ ou Lab.
@@ -142,11 +145,19 @@ struct Adjustment {
     std::array<std::array<float, 5>, 4> inkMixer = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, 1, 0}}};
     bool spatial() const
     {
-        return kind == Kind::ClarityDehaze || kind == Kind::Grain || kind == Kind::Light;
+        return kind == Kind::ClarityDehaze || kind == Kind::Grain || kind == Kind::Light || kind == Kind::CameraRaw;
     }
-    // Lumière lit toute l'image. Clarté et correction du voile se contente d'une marge autour de chaque tuile
+    // Lumière lit toute l'image, comme une partie des réglages du Développement RAW. Clarté et correction du voile se contente d'une marge autour de chaque tuile
     // (clarityReach) et d'une couleur du voile cherchée une fois (Document::hazeColors).
-    bool needsFullFrame() const { return kind == Kind::Light && (highlights != 0 || shadows != 0 || whites != 0 || blacks != 0); }
+    bool needsFullFrame() const
+    {
+        return kind == Kind::Light ? highlights != 0 || shadows != 0 || whites != 0 || blacks != 0 : kind == Kind::CameraRaw && developNeedsFrame();
+    }
+    // Du grain à une place donnée : il lui faut une graine
+    bool needsGrainSeed() const;
+
+private:
+    bool developNeedsFrame() const;
 };
 
 // « Redéfinir » cochée ou décochée : le global et « Redéfinir » gardent chacun leurs valeurs (PhotoCraft). La
@@ -276,7 +287,7 @@ Adjustment adjustmentBrushStart(Adjustment::Kind kind);
 // Graines du Grain : chacune suit la précédente, depuis un départ tiré au lancement ; 0 reste aux calques qui n'en ont pas
 // encore reçu (PhotoCraft #25442)
 int nextGrainSeed();
-// Donne la graine suivante à un Grain visible qui n'en a pas
+// Donne la graine suivante à un grain visible qui n'en a pas
 void assignGrainSeed(Adjustment& a);
 
 // Egaliser : histogramme des trois couches (pondéré par la sélection si fromSelection), courbe cumulée
