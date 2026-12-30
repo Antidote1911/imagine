@@ -1614,6 +1614,7 @@ void writeDocument(Writer& w, const Document& source, std::span<const uint8_t> t
             w.endChunk(c);
             if (l.psd) { // césure et espacements de départ voulus : la relecture ne reprend pas ceux du PSD (psd::restoreHyphenation)
                 c = w.beginChunk("LTXK");
+                w.u8(1); // le Tsume et le Cylindre aussi ; vide dans un fichier d'avant eux
                 w.endChunk(c);
             }
         }
@@ -2413,7 +2414,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
     std::vector<Reader> outer;                               // un état de l'historique : d'où l'on est entré dans un de ses calques
     std::vector<std::pair<uint32_t, size_t>> freshLayers;    // ses calques lus ici pour la première fois : rang dans la table, et ici
     std::unordered_set<uint64_t> uids;
-    std::set<size_t> settledTexts; // les textes enregistrés avec leur césure et leurs espacements
+    std::map<size_t, int> settledTexts; // les textes enregistrés avec leur césure et leurs espacements ; 1 : avec leur Tsume et leur Cylindre
     std::vector<uint64_t> layerUids; // de ses calques, dans l'ordre
     std::vector<std::pair<uint32_t, Layer>> keptLayers;
     // Une tuile de l'historique garde ses valeurs exactes si elles sont du format attendu, et le tampon prend sa couleur
@@ -2692,7 +2693,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             if (!text) return fail(img::translate("core", "Le fichier est endommagé (calque de texte illisible)."));
             layers.back().text = std::make_shared<const TextContent>(*text);
         } else if (is("LTXK")) {
-            if (!layers.empty()) settledTexts.insert(layers.size() - 1);
+            if (!layers.empty()) settledTexts[layers.size() - 1] = c.left() > 0 ? c.u8() : 0;
         } else if (is("LFIL")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (remplissage sans calque)."));
             const auto fill = decodeFill(c.take(c.left()), static_cast<size_t>(len));

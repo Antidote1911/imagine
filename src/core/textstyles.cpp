@@ -454,7 +454,7 @@ std::optional<TextStyles> decodeTextStyles(const uint8_t* p, size_t size)
         return true;
     };
     const auto style = [&](TextStyle& s) {
-        s.chars.fields = u32() & (2 * CharPatch::Digits - 1) & ~CharPatch::Sheet;
+        s.chars.fields = u32() & ((2 * CharPatch::Digits - 1) | CharPatch::Tsume) & ~CharPatch::Sheet;
         s.chars.styles = static_cast<uint8_t>(u32());
         s.chars.openType = u32();
         s.chars.stylisticSets = u32();
