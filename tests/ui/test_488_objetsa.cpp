@@ -89,6 +89,24 @@ private slots:
         QVERIFY(box.view()->viewport()->rect().contains(box.view()->visualRect(now).center()));
         box.hidePopup();
     }
+
+    // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
+    void statusArrowUnderMessage488()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        auto* arrow = w.findChild<QToolButton*>(QStringLiteral("statusInfoMenu"));
+        QVERIFY(arrow && arrow->isVisible());
+        w.statusBar()->showMessage(QStringLiteral("Un message"));
+        QVERIFY(!arrow->isVisible());
+        w.command(QStringLiteral("view.zoomIn"))->trigger(); // la barre se remet à jour
+        QApplication::processEvents();
+        QVERIFY(!arrow->isVisible());
+        w.statusBar()->clearMessage();
+        QVERIFY(arrow->isVisible());
+        c->session()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest488ObjetsA> registered;

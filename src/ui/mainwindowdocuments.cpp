@@ -2352,13 +2352,19 @@ void MainWindow::updateStatus()
     zoomField_->setEnabled(c != nullptr);
     infoLabel_->setText(statusInfoText());
     const bool exposes = c && statusInfoOf(c) == StatusInfo::Exposure32 && c->session()->doc().color.format.sample == img::SampleType::F32;
-    exposureSlider_->setVisible(exposes);
+    // Pendant un message, la barre a caché ses champs : elle les remontrera elle-même après lui
+    const auto place = [this](QWidget* w, bool on) {
+        const bool later = on && !statusBar()->currentMessage().isEmpty();
+        w->setVisible(on && !later);
+        if (later) w->setAttribute(Qt::WA_WState_ExplicitShowHide, false);
+    };
+    place(exposureSlider_, exposes);
     if (exposes) {
         const QSignalBlocker block(exposureSlider_);
         exposureSlider_->setEnabled(!c->viewColor().hdr.highlights); // l'autre méthode n'a pas d'exposition
         exposureSlider_->setValue(static_cast<int>(std::lround(c->viewColor().hdr.exposure * 100)));
     }
-    infoButton_->setVisible(c != nullptr);
+    place(infoButton_, c != nullptr);
 }
 
 void MainWindow::setRulerUnit(int unit)
