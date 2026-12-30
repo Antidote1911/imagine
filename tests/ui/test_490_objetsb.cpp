@@ -169,6 +169,27 @@ private slots:
     }
 
     // Sans calque actif, l'onglet ne nomme rien : « (RVB/8) », jamais « (, RVB/8) »
+    // Le carré entre les deux barres de défilement ne montre pas l'image, et un clic n'y peint rien
+    void scrollBarsCornerIsPlain()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w);
+        QVERIFY(canvas);
+        canvas->zoomTo(20., QRectF(canvas->rect()).center());
+        auto* corner = canvas->findChild<QWidget*>(QStringLiteral("canvasScrollCorner"));
+        QVERIFY(corner && corner->isVisible());
+        QCOMPARE(corner->geometry().topLeft(), QPoint(canvas->verticalScrollBar()->x(), canvas->horizontalScrollBar()->y()));
+        QCOMPARE(corner->geometry().bottomRight(), canvas->rect().bottomRight());
+        const QPoint at = corner->geometry().center();
+        QCOMPARE(QColor(canvas->grab().toImage().pixelColor(at)).rgb(), corner->palette().color(QPalette::Window).rgb());
+        w.setTool(Tool::Brush);
+        const int state = canvas->session()->history().index();
+        QTest::mouseClick(corner, Qt::LeftButton);
+        QCOMPARE(canvas->session()->history().index(), state);
+        canvas->setScreenMode(2);
+        QVERIFY(!corner->isVisible());
+    }
+
     void tabNamesNoLayer()
     {
         MainWindow w;

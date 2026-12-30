@@ -287,6 +287,12 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             emit viewChanged();
         });
     }
+    // L'image se voyait entre les deux barres
+    barCorner_ = new QWidget(this);
+    barCorner_->setObjectName(QStringLiteral("canvasScrollCorner"));
+    barCorner_->setAutoFillBackground(true);
+    barCorner_->setAttribute(Qt::WA_NoMousePropagation);
+    barCorner_->setCursor(Qt::ArrowCursor);
     connect(this, &CanvasWidget::viewChanged, this, &CanvasWidget::updateScrollBars);
     connect(session_, &Session::sizeChanged, this, &CanvasWidget::updateScrollBars, Qt::QueuedConnection);
     setFocusPolicy(Qt::StrongFocus);
@@ -585,6 +591,7 @@ void CanvasWidget::setScreenMode(int mode)
     if (std::exchange(screenMode_, mode) == mode) return;
     hbar_->setVisible(mode == 0);
     vbar_->setVisible(mode == 0);
+    barCorner_->setVisible(mode == 0);
     updateScrollBars();
     update();
 }
@@ -2158,8 +2165,10 @@ void CanvasWidget::updateScrollBars()
     const int t = style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this);
     hbar_->setGeometry(0, height() - t, width() - t, t);
     vbar_->setGeometry(width() - t, 0, t, height() - t);
+    barCorner_->setGeometry(width() - t, height() - t, t, t);
     hbar_->raise();
     vbar_->raise();
+    barCorner_->raise();
     const img::Document& doc = session_->doc();
     // Les barres et les marges se mesurent en pixels d’écran. L’étirement se
     // fait autour du centre de la vue, il déplace aussi le bord gauche.

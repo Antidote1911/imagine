@@ -1778,6 +1778,7 @@ private:
     // dans la vue. Leur valeur est le bord gauche (haut) de la vue, en pixels d'écran depuis le bord de l'image.
     class QScrollBar* hbar_ = nullptr;
     class QScrollBar* vbar_ = nullptr;
+    QWidget* barCorner_ = nullptr; // le carré entre les deux
     bool syncingBars_ = false;
     bool scrollAxesAligned() const {
         return viewAngle_ == 0 && !viewFlipped_ &&
