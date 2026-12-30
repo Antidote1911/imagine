@@ -139,7 +139,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#21906), place des boîtes de réglage (#1822), clic droit sur fx et Nouveau calque de réglage (#1680).
 - [ ] Prélèvement par tout sélecteur (#21906) : la découpe de la fenêtre de prise sous les boîtes est à voir sur un écran.
 - [x] Boîtes de réglage plus hautes que l'écran : elles défilent (#1822), série 444.
-- [ ] Développement RAW en calque de réglage (#1755).
+- [x] Développement RAW en calque de réglage (#1755), série 449. RVB et niveaux de gris ; tous les réglages agissent, alors que
+      PhotoCraft en ignore neuf. Un document qui a ce calque passe en version 13 du format.
+- [ ] Calque Développement RAW : aspect du PSD dans Photoshop et rendu après conversion en Lab non vérifiés ; le temps de calcul
+      sur une grande image reste à mesurer (lot 475).
+- [ ] Tout nouveau réglage écrit par `crEncode` devra monter la version du format quand il n'est pas neutre : `crDecode` refuse
+      une clé inconnue.
 - [x] Recherche, profils et presse-papiers, série 442 (`test_447_objetsa.cpp`) : l'occurrence est choisie dans la saisie de son
       calque (#14667), « Mémoriser ce choix » du profil incorporé (#5208), Exporter le presse-papiers (#1986), une unité par champ
       dans Créer une forme (#7922), fenêtre qui suit 100 % et 200 % (#18194), guillemet dans un XPM2.
