@@ -3504,6 +3504,9 @@ bool CanvasWidget::cancelHandleGesture()
         showAlignmentGuides({}, false);
         letTypePathGo();
         emit pathSelectionChanged();
+    } else if (drag_ == Drag::ObjectSelect || drag_ == Drag::RedEye || (drag_ == Drag::Zoom && zoomGesture_ == ZoomGesture::Marquee)
+               || (drag_ == Drag::Shape && ToolState::shapeTool(tools_->tool))) {
+        showAlignmentGuides({}, false); // le rectangle, le contour ou la forme s'en va sans rien faire
     } else {
         return false;
     }
@@ -11105,7 +11108,7 @@ bool CanvasWidget::event(QEvent* e)
             return true;
         }
     }
-    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Sampler || drag_ == Drag::Ruler || drag_ == Drag::Bucket || drag_ == Drag::Slice || drag_ == Drag::Guide || drag_ == Drag::PathEdit || drag_ == Drag::PathMarquee || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+    if (e->type() == QEvent::ShortcutOverride && (drag_ == Drag::ShapeBox || drag_ == Drag::TextPath || drag_ == Drag::Quick || drag_ == Drag::Count || drag_ == Drag::Sampler || drag_ == Drag::Ruler || drag_ == Drag::Bucket || drag_ == Drag::Slice || drag_ == Drag::Guide || drag_ == Drag::PathEdit || drag_ == Drag::PathMarquee || drag_ == Drag::Shape || drag_ == Drag::ObjectSelect || drag_ == Drag::RedEye || drag_ == Drag::Zoom || pathLent_) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         e->accept();
         return true;
     }

@@ -157,6 +157,14 @@ private slots:
         QCOMPARE(*s->pathAt(0), path);
         QVERIFY(abandoned(at(90, 90), at(110, 120), Qt::AltModifier)); // la copie s'en va aussi
         QCOMPARE(*s->pathAt(0), path);
+        s->setActivePath(-1);
+        // Forme, Sélection d'objet, rectangle de zoom
+        for (const Tool tool : {Tool::Rectangle, Tool::Line, Tool::CustomShape, Tool::ObjectSelection}) {
+            w.setTool(tool);
+            QVERIFY(abandoned(at(20, 20), at(120, 90)));
+            QCOMPARE(s->doc().layerCount(), 1);
+            QVERIFY(!s->doc().hasSelection());
+        }
         s->setUnsaved(false);
     }
 
