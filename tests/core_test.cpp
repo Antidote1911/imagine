@@ -45979,6 +45979,35 @@ static void testWritingProgress()
         return writePsd(doc, s, error);
     }) > 0);
     CHECK(to >= 900);
+    // Un PDF avance d'une image à l'autre et dans chacune, donne les mêmes octets qu'en silence, et s'abandonne en route
+    PdfImagePage page;
+    page.width = 900;
+    page.height = 700;
+    page.px.resize(size_t{900} * 700 * 3);
+    for (size_t i = 0; i < page.px.size(); ++i) page.px[i] = static_cast<uint8_t>((i * 7919 + i / 300 * 104729) % 253);
+    const std::vector<PdfImagePage> pages(3, page);
+    const std::string quiet = documentPdf(pages, {});
+    std::set<int> steps;
+    std::atomic<bool> over = false;
+    std::string aloud;
+    to = 0;
+    std::thread writer([&] {
+        const ProgressScope scope(&to);
+        aloud = documentPdf(pages, {});
+        over = true;
+    });
+    while (!over) steps.insert(to);
+    writer.join();
+    CHECK(aloud == quiet && to >= 990 && steps.size() > 3);
+    std::atomic<bool> stop = true;
+    bool stopped = false;
+    try {
+        const CancelScope scope(&stop);
+        documentPdf(pages, {});
+    } catch (const Cancelled&) {
+        stopped = true;
+    }
+    CHECK(stopped);
 }
 
 // Un .imagine et son historique écrits à part (PhotoCraft #2017) : le document se retouche, annule, rétablit, et ses états quittent le
