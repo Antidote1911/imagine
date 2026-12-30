@@ -787,7 +787,10 @@ std::vector<Cell> cellsOf(const QTextLine& line, const QString& text, bool rtl)
     for (size_t i = 0; i < out.size(); ++i) {
         const int at = from + static_cast<int>(i);
         if (kind[i] || !text[at].isSpace()) continue;
-        const double a = line.cursorToX(at), b = line.cursorToX(at, QTextLine::Trailing);
+        const double a = line.cursorToX(at);
+        double b = line.cursorToX(at, QTextLine::Trailing);
+        if (text[at] == u'\t' && b == a) // Qt ne dit pas la largeur d'une tabulation : elle va jusqu'à ce qui la suit
+            if (const double next = line.cursorToX(at + 1); rtl ? next < a : next > a) b = next;
         out[i] = {std::min(a, b), std::max(a, b)}; // une tabulation n'a pas de dessin
         if (text[at] == u'\t') edges.insert(edges.end(), {a, b});
     }
@@ -1604,10 +1607,10 @@ bool insideKoreanWord(const QString& s, int at)
 }
 
 // Les arrêts de tabulation d'une ligne qui commence à from du bord du cadre, ou de l'origine d'un texte de point : Qt les compte
-// depuis le début de la ligne, et les met à l'échelle de la police, à 72 ppp ici
-void setTabStops(QTextOption& opt, double every, double from)
+// depuis le début de la ligne, et les met à l'échelle de la police : à 72 ppp, sauf d'une mise en page sans surface (spaced)
+void setTabStops(QTextOption& opt, double every, double from, bool spaced)
 {
-    const double scale = qt_defaultDpiY() / 72.0;
+    const double scale = spaced ? 1 : qt_defaultDpiY() / 72.0;
     opt.setTabStopDistance(every * scale);
     QList<QTextOption::Tab> stops;
     if (from != 0)
@@ -2022,7 +2025,7 @@ static std::unique_ptr<TextLayoutInfo> layoutLines(const img::TextContent& t, co
                 const double lead = qtLine == 0 ? marker.advance : 0;
                 const double inset = ps.indentLeft + first + ps.indentRight + lead;
                 if (tabbed) {
-                    setTabStops(opt, t.tabs.every, (rtl ? ps.indentRight : ps.indentLeft) + first + lead);
+                    setTabStops(opt, t.tabs.every, (rtl ? ps.indentRight : ps.indentLeft) + first + lead, spaced);
                     layout->setTextOption(opt);
                 }
                 AreaFlow::Place slot{0, 0, t.box ? t.boxW : pathRoom};

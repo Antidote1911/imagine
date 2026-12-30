@@ -13,6 +13,7 @@
 #include <QFontDatabase>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QTextBoundaryFinder>
 
 class UiTest491ObjetsA : public UiTests {
     Q_OBJECT
@@ -134,6 +135,26 @@ private slots:
         kept = img::findTextStyle(s->doc().textStyles, false, "Fort");
         QVERIFY(kept && kept->chars.fields == P::Size && !kept->chars.styles && kept->chars.value.hasFeature(img::CharStyle::RotateRoman));
         s->setUnsaved(false);
+    }
+
+    // Avec une approche, les arrêts de tabulation tombaient un tiers trop loin ; avec un Tsume, la tabulation n'avait pas de largeur
+    void tabStopsWithSpacing491()
+    {
+        for (int kind = 0; kind < 4; ++kind)
+            for (const float every : {36.f, 90.f}) {
+                img::TextContent t = content("Un\tdeux\ttrois", 40);
+                t.tabs.every = every;
+                if (kind == 1) t.tracking = 50;
+                if (kind == 2) t.tsume = 0.4f;
+                if (kind == 3) t.tsume = 0.4f, t.tracking = -40, t.box = true, t.boxW = 900, t.boxH = 200, t.indentLeft = 7;
+                const auto info = layoutText(t);
+                const auto& carets = info->lines[0].carets;
+                for (const size_t tab : {size_t(2), size_t(7)}) {
+                    const double to = carets[tab + 1], from = carets[tab];
+                    const double stop = (std::floor(from / every + 1e-6) + 1) * every;
+                    QVERIFY2(std::abs(to - stop) < 0.6, qPrintable(QStringLiteral("cas %1, tous les %2 : %3 -> %4").arg(kind).arg(every).arg(from).arg(to)));
+                }
+            }
     }
 
     // Vu à l'écran, à 1,5 : trop large pour la fenêtre, la barre d'options disparaissait en entier. Celle de chaque outil défile
