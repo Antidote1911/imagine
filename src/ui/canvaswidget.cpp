@@ -3029,14 +3029,21 @@ QString CanvasWidget::infoHint() const
 }
 
 // La Transformation manuelle dit comment elle se valide et ce que fait le glisser en cours (PhotoCraft #25382). La
-// Déformation, l'échelle basée sur le contenu et les autres glissers (un côté mis à l'échelle, un déplacement, le point
-// de référence, Ctrl sur une poignée en mode libre) laissent l'aide de l'outil
+// Déformation, l'échelle basée sur le contenu pendant un glisser et les autres glissers (un côté mis à l'échelle, un
+// déplacement, le point de référence, Ctrl sur une poignée en mode libre) laissent l'aide de l'outil
 std::optional<QString> CanvasWidget::transformHint() const
 {
     if (!isTransforming()) return std::nullopt;
     const TransformState& t = tools_->transform;
-    if (t.warp || t.puppet || t.perspective || t.contentAware) return std::nullopt;
+    if (t.warp || t.puppet || t.perspective) return std::nullopt;
     const QString bar = QLatin1Char('\n') + tr("La barre d’espace donne accès aux outils de navigation.");
+    if (t.contentAware) { // le déplacement ne s'annonce que là où un glisser déplace la boîte (PhotoCraft #30956)
+        const bool held = drag_ == Drag::Transform;
+        if (held && transformDragged_) return std::nullopt;
+        const int part = held ? transformPart_ : hover_ && drag_ == Drag::None ? transformPartAt(lastPos_, hintMods_) : int(TransformRotate);
+        if (part == TransformMove) return tr("Faites glisser pour déplacer la boîte. Entrée valide la transformation ; Échap l’annule.") + bar;
+        if (part != TransformRotate) return std::nullopt;
+    }
     if (drag_ != Drag::Transform || !transformDragged_) return tr("Entrée valide la transformation ; Échap l’annule.") + bar;
     using M = TransformMode;
     const bool handle = transformPart_ >= 0 && transformPart_ < 8, corner = handle && transformPart_ % 2 == 0;
@@ -3517,6 +3524,17 @@ bool CanvasWidget::cancelHandleGesture()
     } else if (drag_ == Drag::ObjectSelect || drag_ == Drag::RedEye || (drag_ == Drag::Zoom && zoomGesture_ == ZoomGesture::Marquee)
                || (drag_ == Drag::Shape && ToolState::shapeTool(tools_->tool))) {
         showAlignmentGuides({}, false); // le rectangle, le contour ou la forme s'en va sans rien faire
+    } else if (drag_ == Drag::Transform && isTransforming() && !frameTransform_) { // la boîte reste ouverte, comme à l'appui (PhotoCraft)
+        tools_->transform = transformStart_;
+        warpToggle_ = transformDragged_ = false;
+        warpMarquee_.reset();
+        heldNotice_ = 0;
+        showAlignmentGuides({}, false);
+        drag_ = Drag::None;
+        updateCursorShape();
+        update();
+        emit transformChanged();
+        return true;
     } else {
         return false;
     }
