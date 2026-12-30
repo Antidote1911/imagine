@@ -1695,6 +1695,22 @@
         <source>Estampiller les calques</source>
         <translation>Stamp Layers</translation>
     </message>
+    <message>
+        <source>Action : %1</source>
+        <translation>Action: %1</translation>
+    </message>
+    <message>
+        <source>n° %1</source>
+        <translation>no. %1</translation>
+    </message>
+    <message>
+        <source>%1 de l'ensemble n° %2</source>
+        <translation>%1 of set no. %2</translation>
+    </message>
+    <message>
+        <source>%1 de l'ensemble « %2 »</source>
+        <translation>%1 of set “%2”</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>

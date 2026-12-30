@@ -263,6 +263,10 @@ std::optional<Op> op(const std::vector<std::string>& values);
 std::vector<Op> ops(const std::vector<std::string>& values); // une étape peut en compter plusieurs ; vide : illisibles
 // Deux textes dans un seul, et leur séparation
 std::string joined(const std::string& a, const std::string& b);
+// Dans le texte d'un Op::Play, une action ou un ensemble peut être dit par son rang dans le panneau, à partir de 1, au lieu de son
+// nom : cette marque, puis le rang. Rien : c'est un nom
+inline constexpr char kRankMark = '\x01';
+std::optional<size_t> rankOf(const std::string& part);
 std::pair<std::string, std::string> parted(const std::string& text);
 // Traitement par lots d'un dossier, arrêté à la première erreur (PhotoCraft #17198)
 struct BatchStep {

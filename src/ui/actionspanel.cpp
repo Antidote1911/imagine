@@ -1257,7 +1257,9 @@ std::optional<int> ActionsPanel::playOther(const std::string& target)
 {
     // Les actions d'un droplet passent avant celles du panneau
     const std::vector<img::ActionSet>* sets = &library;
-    auto found = img::atn::called(library, target, callingSet_);
+    const auto [name, where] = img::atn::parted(target);
+    const bool ranked = img::atn::rankOf(name) || img::atn::rankOf(where); // un rang est celui du panneau
+    auto found = ranked ? std::nullopt : img::atn::called(library, target, callingSet_);
     if (!found) found = img::atn::called(*(sets = &sets_), target, callingSet_);
     if (!found || calls_ >= 32) return std::nullopt; // 32 : une action qui se rappelle elle-même
     const img::ActionSet& from = (*sets)[found->set];

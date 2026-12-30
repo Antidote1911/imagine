@@ -2195,12 +2195,18 @@ Mapped placeStep(const Descriptor& d)
     return std::isfinite(o.v[5]) && std::abs(o.v[5]) <= 360 ? playable(o) : Mapped{};
 }
 
-// Une action par son nom, seule ou dans son ensemble : le texte d'un Op::Play ; vide : autre chose
+// Une action par son nom, seule ou dans son ensemble, ou par son rang dans un ensemble : le texte d'un Op::Play ; vide : autre
+// chose, dont un identifiant, que Photoshop redonne à chaque séance
 std::string actionTarget(const Refs& r)
 {
-    const auto named = [](const Ref& f, std::string_view cls) { return f.kind == "name" && f.classId == cls && !f.value.empty(); };
-    if (r.empty() || r.size() > 2 || !named(r[0], "Actn") || (r.size() == 2 && !named(r[1], "ASet"))) return {};
-    return joined(r[0].value, r.size() == 2 ? r[1].value : std::string());
+    const auto part = [](const Ref& f, std::string_view cls) {
+        if (f.classId != cls || (f.kind == "name" && f.value.starts_with(kRankMark))) return std::string();
+        return f.kind == "name" ? f.value : f.kind == "indx" && f.number > 0 ? kRankMark + std::to_string(f.number) : std::string();
+    };
+    if (r.empty() || r.size() > 2) return {};
+    const std::string action = part(r[0], "Actn"), set = r.size() == 2 ? part(r[1], "ASet") : std::string();
+    if (action.empty() || (r.size() == 2 && set.empty()) || (set.empty() && rankOf(action))) return {};
+    return joined(action, set);
 }
 
 // Insérer une condition. Photoshop n'a qu'un code à quatre lettres (PhotoCraft CONDITION_CODES)
@@ -3591,8 +3597,12 @@ std::optional<Descriptor> boardTo(const Op& o)
 Value actionReference(const std::string& target)
 {
     const auto [name, set] = parted(target);
-    Refs to{{"name", "Actn", "", name}};
-    if (!set.empty()) to.push_back({"name", "ASet", "", set});
+    const auto part = [](const char* cls, const std::string& s) {
+        const auto rank = rankOf(s);
+        return rank ? Ref{"indx", cls, "", "", static_cast<uint32_t>(*rank)} : Ref{"name", cls, "", s};
+    };
+    Refs to{part("Actn", name)};
+    if (!set.empty()) to.push_back(part("ASet", set));
     return reference(to);
 }
 
@@ -4624,6 +4634,15 @@ std::vector<Op> ops(const std::vector<std::string>& values)
     return out;
 }
 
+std::optional<size_t> rankOf(const std::string& part)
+{
+    size_t n = 0;
+    if (!part.starts_with(kRankMark)) return std::nullopt;
+    const char* const end = part.data() + part.size();
+    const auto [at, failed] = std::from_chars(part.data() + 1, end, n);
+    return failed == std::errc() && at == end && n > 0 ? std::optional(n) : std::nullopt;
+}
+
 std::string joined(const std::string& a, const std::string& b) { return a + '\x1f' + b; }
 std::pair<std::string, std::string> parted(const std::string& text)
 {
@@ -5431,11 +5450,13 @@ Rect resolve(const CanvasSize& s, int width, int height, double resolution)
 std::optional<ActionPlace> called(const std::vector<ActionSet>& sets, const std::string& target, const std::string& from)
 {
     const auto [name, where] = parted(target);
+    const auto rank = rankOf(name), setRank = rankOf(where);
     std::optional<ActionPlace> found, own;
     int matches = 0;
     for (size_t s = 0; s < sets.size(); ++s) {
-        if (!where.empty() && sets[s].name != where) continue;
+        if (setRank ? s + 1 != *setRank : !where.empty() && sets[s].name != where) continue;
         const auto& actions = sets[s].actions;
+        if (rank) return *rank <= actions.size() ? std::optional(ActionPlace{s, *rank - 1}) : std::nullopt; // l'ensemble est toujours dit
         const auto a = std::ranges::find(actions, name, &Action::name); // la première de l'ensemble
         if (a == actions.end()) continue;
         const ActionPlace at{s, static_cast<size_t>(a - actions.begin())};
@@ -5603,7 +5624,9 @@ void renameAction(std::vector<ActionSet>& sets, ActionPlace at, const std::strin
     std::string& now = sets[at.set].actions[at.action].name;
     if (now == name) return;
     renamed(sets, [&](ActionPlace to) { return to == at; }, [&] { now = name; },
-            [&](ActionStep& step, const Call& call, const std::string&, const std::string& set) { retarget(step, call, name, set); });
+            [&](ActionStep& step, const Call& call, const std::string& action, const std::string& set) {
+                if (!rankOf(action)) retarget(step, call, name, set);
+            });
 }
 
 void renameSet(std::vector<ActionSet>& sets, size_t set, const std::string& name)
@@ -5612,7 +5635,7 @@ void renameSet(std::vector<ActionSet>& sets, size_t set, const std::string& name
     if (now == name) return;
     renamed(sets, [&](ActionPlace to) { return to.set == set; }, [&] { now = name; },
             [&](ActionStep& step, const Call& call, const std::string& action, const std::string& where) {
-                if (!where.empty()) retarget(step, call, action, name);
+                if (!where.empty() && !rankOf(where)) retarget(step, call, action, name);
             });
 }
 
@@ -5626,7 +5649,10 @@ CarriedAction carried(const std::vector<ActionSet>& sets, ActionPlace at)
                 const Call call = callsOf(step)[k]; // relu : le premier appel peut venir de changer
                 if (const auto to = called(sets, call.target, sets[from.set].name)) {
                     if (std::ranges::find(reached, *to) == reached.end()) reached.push_back(*to);
-                    if (const std::string& set = sets[to->set].name; !set.empty() && parted(call.target).second != set) retarget(step, call, parted(call.target).first, set);
+                    // Un rang du panneau ne dit rien ailleurs : le nom le remplace
+                    const auto [name, where] = parted(call.target);
+                    if (const std::string& set = sets[to->set].name; rankOf(name) || rankOf(where) || (!set.empty() && where != set))
+                        retarget(step, call, rankOf(name) ? sets[to->set].actions[to->action].name : name, set);
                 }
             }
         return a;
