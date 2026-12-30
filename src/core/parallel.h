@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -110,7 +111,11 @@ private:
 };
 
 // Les fils d'une boucle répartie (un seul sous SerialScope)
-inline size_t threadCount() { return detail::serialOnly ? 1 : std::max<size_t>(1, std::thread::hardware_concurrency() / detail::coresShare); }
+inline size_t threadCount()
+{
+    static const size_t cores = std::thread::hardware_concurrency(); // chaque demande lit un fichier du système
+    return detail::serialOnly ? 1 : std::max<size_t>(1, cores / detail::coresShare);
+}
 
 // Appelle fn(0) à fn(n - 1), chacun dans son fil
 template <class F> void onThreads(int n, F fn)
@@ -123,6 +128,13 @@ template <class F> void onThreads(int n, F fn)
         });
     fn(0);
     for (std::thread& t : pool) t.join();
+}
+
+namespace detail {
+// Fait work dans le fil appelant et dans count autres au plus, puis attend la fin de tous. Ces fils sont gardés d'un appel à
+// l'autre : les lancer prenait plus de temps que bien des boucles, un dessin en compte des centaines. Un appel n'attend jamais
+// leur disponibilité : work doit donc pouvoir se finir dans le seul fil appelant
+void shareWork(size_t count, const std::function<void()>& work) noexcept;
 }
 
 // Appelle fn(i) pour i de 0 à n - 1, sur plusieurs fils d'exécution quand le travail le mérite.
@@ -141,19 +153,11 @@ template <class F> void parallelFor(size_t n, F fn)
     const auto work = [&] {
         for (size_t i = next++; i < n && !stopped(); i = next++) fn(i);
     };
-    std::vector<std::thread> pool;
-    pool.reserve(threads - 1);
-    for (size_t t = 1; t < threads; ++t)
-        pool.emplace_back([&work, colors = detail::frozenColors] {
-            detail::frozenColors = colors;
-            work();
-        });
     {
         // Le fil appelant travaille aussi ; une boucle imbriquée n'y lance rien tant que les autres fils tournent
         const CancelScope none(nullptr);
-        work();
+        detail::shareWork(threads - 1, work);
     }
-    for (std::thread& t : pool) t.join();
     cancellationPoint();
 }
 

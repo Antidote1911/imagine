@@ -131,6 +131,9 @@ public:
 
 QImage readPicture(QIODevice& device)
 {
+    if (const qint64 start = device.pos(); QImageReader::imageFormat(&device).startsWith("svg")) {
+        if (!imageio::svgTrap(device.readAll()).isEmpty() || !device.seek(start)) return {};
+    }
     QImageReader reader(&device);
     reader.setAutoTransform(true);
     const QSize size = reader.size();

@@ -306,7 +306,7 @@ add_library(imagine_core STATIC
     src/core/transform.h  src/core/transform.cpp
     src/core/fileformat.h src/core/fileformat.cpp
     src/core/copyfile.h src/core/copyfile.cpp
-    src/core/parallel.h
+    src/core/parallel.h src/core/parallel.cpp src/core/eachtile.h
     src/core/pyramid.h    src/core/pyramid.cpp
 )
 target_include_directories(imagine_core PUBLIC src)
@@ -573,7 +573,7 @@ add_library(imagine_ui STATIC
     src/ui/monitorprofile.h src/ui/monitorprofile.cpp
     src/ui/mainwindow.cpp src/ui/mainwindowcommands.cpp src/ui/mainwindowmenus.cpp
     src/ui/mainwindowtools.cpp src/ui/mainwindowdocuments.cpp src/ui/mainwindowfiles.cpp src/ui/latesave.cpp
-    src/ui/mainwindowedit.cpp src/ui/clipsvg.h src/ui/clipsvg.cpp src/ui/mainwindowimage.cpp src/ui/mainwindowbatch.cpp
+    src/ui/mainwindowedit.cpp src/ui/clipsvg.h src/ui/clipsvg.cpp src/ui/svgguard.cpp src/ui/mainwindowimage.cpp src/ui/mainwindowbatch.cpp
     src/ui/mainwindowfilters.cpp src/ui/mainwindowactions.cpp src/ui/mainwindowstates.cpp src/ui/mainwindowcontext.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)

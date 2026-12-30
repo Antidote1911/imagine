@@ -145,6 +145,8 @@ public:
     void clip(Rect r);
     // Retire les tuiles qui valent partout la valeur de remplissage.
     void pruneEmpty();
+    // Refait depuis was : reprend ses tuiles aux mêmes pixels, sans les garder en double, et rend le cadre de celles qui changent
+    Rect keepEqualTiles(const TileBuffer& was);
     // Resserre les tuiles d'un gris opaque dont les valeurs exactes sont à jour (masques et couches alpha). Le contenu ne
     // change pas, la révision non plus ; une tuile posée à plusieurs places reste partagée
     void packGray();

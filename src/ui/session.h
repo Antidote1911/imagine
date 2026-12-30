@@ -2050,8 +2050,9 @@ public:
     // le contenu du calque) passent à dst par coutures ; leur place est vidée comme par Effacer (la couleur
     // d'arrière-plan sur l'arrière-plan). protectChannel : une couche alpha du document, ou -1
     void endContentAwareScale(QRect dst, float amount, int protectChannel, bool skinTones, img::Rgba8 background);
-    // Aperçu réduit (côté le plus long au plus maxSide) : rend l'image et sa taille réduite
-    QImage contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones, int maxSide) const;
+    // L'aperçu de cette échelle, sur une copie réduite : de 256 pixels de côté au plus, le temps d'un geste, ou (fine) à la taille
+    // que des coutures finissent en une seconde ou deux ; image vide si elle ne serait pas plus grande. À appeler de n'importe quel fil
+    std::function<QImage(bool fine)> contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones) const;
     // Faux quand cet aperçu, posé sur le document, est ce que la validation montrera : un calque simple et rien au-dessus
     bool contentAwareInPlace() const;
     // Le document avec scaled étiré sur dst à la place des pixels du calque : ses masques, son mode, son style et les

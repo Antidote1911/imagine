@@ -12603,6 +12603,14 @@ Fill: %3%</translation>
         <translation>Pattern Preview</translation>
     </message>
     <message>
+        <source>ce SVG se répète trop de fois : l&apos;ouvrir bloquerait Imagine</source>
+        <translation>this SVG repeats itself too many times: opening it would freeze Imagine</translation>
+    </message>
+    <message>
+        <source>ce SVG compressé dépasse 64 Mio une fois décompressé</source>
+        <translation>this compressed SVG exceeds 64 MiB once decompressed</translation>
+    </message>
+    <message>
         <source>Coller comme :</source>
         <translation>Paste as:</translation>
     </message>
