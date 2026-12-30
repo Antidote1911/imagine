@@ -40,6 +40,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [ ] Langue du panneau Caractère : une forme de lettre plus large ou plus étroite de plus d'un vingtième de cadratin garde le
+      dessin de Qt.
 - [x] Langue du panneau Caractère : texte vertical, « fi » séparé en turc et en azéri, « l·l » catalan resserré ; la largeur du
       texte peut donc changer, série 452 (`test_477_objetsa.cpp`).
 - [x] Déplacer un calque dans un grand document : les cadres des autres calques ne sont plus recalculés à chaque mouvement (12 000
@@ -66,9 +68,6 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Échelle basée sur le contenu : l'aperçu s'affine dans un autre fil quand la boîte s'arrête ; PhotoCraft en reste à 256
       pixels. Série 450.
 - [x] Langue du panneau Caractère : elle choisit la forme des lettres quand la police en a, série 450.
-- [ ] Langue du panneau Caractère : restent le texte vertical et les langues qui changent le nombre ou la largeur des glyphes (lot
-      477).
-- [ ] Valider la transformation d'un groupe de 10 calques sur 12 000 × 9 000 attend encore environ 0,4 s (lot 477).
 - [ ] Transformation manuelle appliquée sans demander au changement d'outil : Photoshop demande, PhotoCraft applique ; à revoir.
 - [x] Filtres, réglages et dégradés sur un grand document : calcul et image composés hors du fil de la fenêtre, série 449
       (`test_473_peinture.cpp`). 6000 × 4000, 8 bits : Flou de l'objectif 5,1 s de blocage, puis 0,4 ; dégradé 310 ms par geste,
