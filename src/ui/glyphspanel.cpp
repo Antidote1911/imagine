@@ -33,6 +33,12 @@ constexpr int kForSelection = 1; // « Variantes pour la sélection »
 class GlyphDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+    // Toute la case : la liste donne à toutes la taille de la première, vide quand la police commence par un glyphe sans caractère
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const auto* grid = qobject_cast<const QListView*>(parent());
+        return grid ? grid->gridSize() : QStyledItemDelegate::sizeHint(option, index);
+    }
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QStyledItemDelegate::paint(painter, option, index);

@@ -200,6 +200,20 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Vu à l'écran : la police entière restait vide quand son premier glyphe n'a pas de caractère (Noto Sans)
+    void glyphsPanelCells488()
+    {
+        GlyphsPanel panel;
+        panel.resize(300, 400);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* grid = panel.findChild<QListView*>(QStringLiteral("glyphsGrid"));
+        QVERIFY(grid);
+        QTRY_VERIFY(grid->model()->rowCount() > 20);
+        grid->doItemsLayout();
+        for (const int row : {0, 1, 20}) QCOMPARE(grid->visualRect(grid->model()->index(row, 0)).size(), grid->gridSize());
+    }
+
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
     void statusArrowUnderMessage488()
     {
