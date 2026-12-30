@@ -1052,10 +1052,8 @@ void MainWindow::updateActions()
         if (characterPanel_) characterPanel_->setDocument(s);
         if (characterPanel_) characterPanel_->setTarget(text, currentCanvas() && currentCanvas()->isEditingText(), text && text->vertical);
         // Texte déformé et orientation : sur un calque de texte ou le texte en cours
-        for (const char* name : {"textWarp", "textOrientation"})
-            for (QToolButton* b : optionsBar_->findChildren<QToolButton*>(QLatin1String(name)))
-                b->setEnabled((currentCanvas() && currentCanvas()->isEditingText()) ||
-                              (QLatin1String(name) == QLatin1String("textWarp") ? commands_[QStringLiteral("type.warpText")]->isEnabled() : !textCommandLayers().empty()));
+        const bool editingText = currentCanvas() && currentCanvas()->isEditingText();
+        optionsBar_->enableTextButtons(editingText || commands_[QStringLiteral("type.warpText")]->isEnabled(), editingText || !textCommandLayers().empty());
         // Affichage › Format des pixels : le préréglage du document actif ; Correction grisée pour des pixels carrés
         {
             CanvasWidget* c = currentCanvas();

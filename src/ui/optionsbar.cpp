@@ -322,9 +322,8 @@ QHBoxLayout* row(QWidget* page)
 
 // QToolBar écarte toute la page dès qu'elle dépasse. Dans une rangée longue, garder les contrôles
 // accessibles par pas d'une demi-page. La tabulation les amène aussi dans la partie visible.
-QWidget* scrollableRow(QWidget* content)
+void scrollRow(QWidget* page, QWidget* content)
 {
-    auto* page = new QWidget;
     auto* layout = new QHBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -365,6 +364,12 @@ QWidget* scrollableRow(QWidget* content)
     };
     QObject::connect(bar, &QScrollBar::rangeChanged, page, update);
     QObject::connect(bar, &QScrollBar::valueChanged, page, update);
+}
+
+QWidget* scrollableRow(QWidget* content)
+{
+    auto* page = new QWidget;
+    scrollRow(page, content);
     return page;
 }
 
@@ -960,6 +965,14 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     stack_->addWidget(zoom_ = viewPage(true));
     stack_->addWidget(rotate_ = rotateViewPage());
     stack_->addWidget(sampler_ = colorSamplerPage());
+    // Les pages qui n'ont pas encore leurs flèches : leur rangée passe dans la vue, la page elle-même reste la même
+    for (int i = 0; i < stack_->count(); ++i) {
+        QWidget* page = stack_->widget(i);
+        if (!page->layout() || page->findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly)) continue;
+        auto* content = new QWidget;
+        content->setLayout(page->layout());
+        scrollRow(page, content);
+    }
     stack_->addWidget(empty_ = new QWidget);
     // Seule la page affichée compte dans la taille de la barre : sinon la plus large (baguette magique,
     // transformation) l'agrandit pour tous les outils, et la barre cache tout dans une fenêtre étroite
@@ -2429,6 +2442,11 @@ static QIcon textOrientationIcon(bool vertical)
     return turned;
 }
 
+void OptionsBar::enableTextButtons(bool warp, bool orientation)
+{
+    for (const TypePage& p : typePages_) p.warp->setEnabled(warp), p.orient->setEnabled(orientation);
+}
+
 QWidget* OptionsBar::typePage(Tool tool)
 {
     // Ordre de Photoshop : orientation, police, style, taille, lissage, alignement, couleur, texte déformé,
@@ -2436,6 +2454,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     TypePage page;
+    page.page = w;
     page.vertical = tool == Tool::VerticalType || tool == Tool::VerticalTypeMask;
     QToolButton* orient = page.orient = iconButton("type-orientation-vertical", tr("Changer l'orientation du texte"), true);
     orient->setObjectName(QStringLiteral("textOrientation"));
@@ -2506,6 +2525,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     l->addWidget(page.color);
     QToolButton* warp = iconButton("spline", tr("Créer un texte déformé"), true);
     warp->setObjectName(QStringLiteral("textWarp"));
+    page.warp = warp;
     connect(warp, &QToolButton::clicked, this, &OptionsBar::warpTextRequested);
     l->addWidget(warp);
     QToolButton* dynamic = iconButton("type-dynamic", QString(), true);
@@ -7554,7 +7574,7 @@ void OptionsBar::refresh()
     case Tool::HorizontalTypeMask: {
         static const Tool order[4] = {Tool::Type, Tool::VerticalType, Tool::VerticalTypeMask, Tool::HorizontalTypeMask};
         for (int i = 0; i < 4; ++i)
-            if (order[i] == tools_->tool && i < static_cast<int>(typePages_.size())) stack_->setCurrentWidget(typePages_[static_cast<size_t>(i)].family->parentWidget());
+            if (order[i] == tools_->tool && i < static_cast<int>(typePages_.size())) stack_->setCurrentWidget(typePages_[static_cast<size_t>(i)].page);
         break;
     }
     case Tool::Rectangle:

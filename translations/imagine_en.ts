@@ -34607,6 +34607,38 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Tsume :</source>
         <translation>Tsume:</translation>
     </message>
+    <message>
+        <source>Métrique</source>
+        <translation>Metrics</translation>
+    </message>
+    <message>
+        <source>Optique</source>
+        <translation>Optical</translation>
+    </message>
+    <message>
+        <source>Crénage :</source>
+        <translation>Kerning:</translation>
+    </message>
+    <message>
+        <source>Normale</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Casse :</source>
+        <translation>Case:</translation>
+    </message>
+    <message>
+        <source>Tout en capitales</source>
+        <translation>All Caps</translation>
+    </message>
+    <message>
+        <source>Position :</source>
+        <translation>Position:</translation>
+    </message>
+    <message>
+        <source>Alignement vertical standard des caractères romains</source>
+        <translation>Standard Vertical Roman Alignment</translation>
+    </message>
 </context>
 <context>
     <name>ToolBox</name>
