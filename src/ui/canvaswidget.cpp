@@ -2642,8 +2642,9 @@ bool CanvasWidget::strokeContinues() const { return lineStart().has_value(); }
 std::optional<CanvasWidget::StrokePoint> CanvasWidget::lineStart() const
 {
     if (!strokeEnd_ || strokeBreaks_ != tools_->lineBreaks) return std::nullopt;
-    // Sur un calque ajouté depuis le dernier trait, le Pinceau pose un seul tampon (PhotoCraft #32202)
-    if (const img::Layer* active = session_->doc().activeLayer(); active && tools_->tool == Tool::Brush && active->uid > strokeLayers_) return std::nullopt;
+    // Sur un calque ajouté depuis le dernier trait, le Pinceau pose un seul tampon (PhotoCraft #32202) ; l'arrière-plan devenu
+    // calque, et l'inverse, gardent leur âge
+    if (const img::Layer* active = session_->doc().activeLayer(); active && tools_->tool == Tool::Brush && active->firstUid() > strokeLayers_) return std::nullopt;
     const img::History& h = session_->history();
     if (strokeStepsBack_ == h.stepsBack()) return strokeEnd_;
     if (tools_->tool == Tool::Pencil || tools_->tool == Tool::Eraser || tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Dodge ||
