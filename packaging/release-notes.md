@@ -1,4 +1,4 @@
-Imagine 0.49.0 lets you keep working while large files save, makes long tasks cancellable, protects files better, adds a RAW Develop adjustment layer and is faster on large images.
+Imagine 0.49.1 lets you keep working while large files save, makes long tasks cancellable, protects files better, adds a RAW Develop adjustment layer and is faster on large images.
 
 [Version française plus bas](#français)
 
@@ -6,12 +6,12 @@ Imagine 0.49.0 lets you keep working while large files save, makes long tasks ca
 
 | Platform | File | Getting started |
 | --- | --- | --- |
-| Windows installer | `Imagine-0.49.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
-| Windows portable | `Imagine-0.49.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
-| Linux | `Imagine-0.49.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.49.0-linux-x86_64.AppImage`, then open the file. |
+| Windows installer | `Imagine-0.49.1-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
+| Windows portable | `Imagine-0.49.1-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
+| Linux | `Imagine-0.49.1-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.49.1-linux-x86_64.AppImage`, then open the file. |
 | Beauty retouch plug-in | `beauty-retouch.wasm` | Install it from Plugins › Manage Plugins…, then open Filter › Plug-ins. |
 
-Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.49.0/packaging/arch/PKGBUILD).
+Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.49.1/packaging/arch/PKGBUILD).
 
 ## What's new
 
@@ -25,6 +25,7 @@ Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/
 - **Transform** — A side handle keeps the proportions; hold Shift to stretch one axis. The Layers panel stays usable during a transform.
 - **Curves, Hue/Saturation and Black & White** — Click in the image and drag to adjust the tone or color under the pointer. `Ctrl+Z` undoes the last setting inside a dialog.
 - **Windows and panels** — Floating documents are real windows that can move to another screen, except under Wayland. The image stays sharp on high-density screens, and at 100% one image pixel is one screen pixel.
+- **Rulers** — They now show when the image is drawn with OpenGL.
 - **Number fields** — Type a calculation such as `1920/2`. Double-click an adjustment or filter slider to restore its original value.
 - **Speed** — Smudge, Sharpen, Magic Eraser, gradients, patterns and moving a layer are much faster on large images. Large PSD, PSB and OpenRaster files save about twice as fast.
 - **Files** — Save as ICO, open XPM2 and deep OpenEXR images, and import Photoshop custom shapes (`.csh`). Render Video writes animated GIF and WebP. Lossy JPEG XL files are smaller.
@@ -36,28 +37,30 @@ Some results change to match PhotoCraft or Photoshop. The effects of a filled sh
 
 On Windows, save your existing droplets again.
 
-Files saved by version 0.48.0 open in 0.49.0. In the other direction, version 0.48.0 refuses an `.imagine` file that contains a RAW Develop adjustment layer, and ignores Tsume and the cylinder warp. If you add imported shapes or pattern groups, earlier versions can no longer read that shape or pattern library.
+Version 0.49.0 was tagged but never released: its packages did not build.
+
+Files saved by version 0.48.0 open in 0.49.1. In the other direction, version 0.48.0 refuses an `.imagine` file that contains a RAW Develop adjustment layer, and ignores Tsume and the cylinder warp. If you add imported shapes or pattern groups, earlier versions can no longer read that shape or pattern library.
 
 Saved PSD files have not been opened in Photoshop, and the Windows package has not been opened by hand.
 
-The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.49.0/docs/building.md). You can run Imagine without them.
+The optional Linux and Windows `*-symbols.zip` files are for [offline crash analysis](https://github.com/Antidote1911/imagine/blob/v0.49.1/docs/building.md). You can run Imagine without them.
 
-Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.49.0/todo.md) (in French).
+Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.49.1/todo.md) (in French).
 
 ## Français
 
-Imagine 0.49.0 vous laisse travailler pendant l'enregistrement des grands fichiers, permet d'annuler les longs calculs, protège mieux vos fichiers, ajoute un calque de réglage Développement RAW et va plus vite sur les grandes images.
+Imagine 0.49.1 vous laisse travailler pendant l'enregistrement des grands fichiers, permet d'annuler les longs calculs, protège mieux vos fichiers, ajoute un calque de réglage Développement RAW et va plus vite sur les grandes images.
 
 ### Téléchargements
 
 | Plateforme | Fichier | Mise en route |
 | --- | --- | --- |
-| Installateur Windows | `Imagine-0.49.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
-| Windows portable | `Imagine-0.49.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
-| Linux | `Imagine-0.49.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.49.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
+| Installateur Windows | `Imagine-0.49.1-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
+| Windows portable | `Imagine-0.49.1-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
+| Linux | `Imagine-0.49.1-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.49.1-linux-x86_64.AppImage`, puis ouvrez le fichier. |
 | Module de retouche beauté | `beauty-retouch.wasm` | Installez-le via Modules externes › Gérer les modules externes…, puis ouvrez Filtre › Modules externes. |
 
-Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.49.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
+Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.49.1/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
 
 ### Nouveautés
 
@@ -71,6 +74,7 @@ Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.49
 - **Transformation** — Une poignée de côté garde les proportions ; maintenez Maj pour étirer un seul axe. Le panneau Calques reste utilisable pendant une transformation.
 - **Courbes, Teinte/Saturation et Noir et blanc** — Cliquez dans l'image et faites glisser pour régler le ton ou la couleur sous le pointeur. `Ctrl+Z` défait le dernier réglage dans une boîte.
 - **Fenêtres et panneaux** — Les documents flottants sont de vraies fenêtres, qui passent sur un autre écran, sauf sous Wayland. L'image reste nette sur les écrans à haute densité, et à 100 % un pixel de l'image occupe un pixel de l'écran.
+- **Règles** — Elles s'affichent maintenant quand l'image est dessinée avec OpenGL.
 - **Champs numériques** — Tapez un calcul, par exemple `1920/2`. Double-cliquez sur un curseur de réglage ou de filtre pour lui rendre sa valeur d'origine.
 - **Vitesse** — Doigt, Netteté, Gomme magique, dégradés, motifs et déplacement d'un calque sont bien plus rapides sur les grandes images. Les grands PSD, PSB et OpenRaster s'enregistrent environ deux fois plus vite.
 - **Fichiers** — Enregistrez en ICO, ouvrez les images XPM2 et OpenEXR profondes, importez les formes personnalisées de Photoshop (`.csh`). Le rendu vidéo écrit des GIF et des WebP animés. Les JPEG XL avec perte sont plus petits.
@@ -82,10 +86,12 @@ Certains résultats changent pour suivre PhotoCraft ou Photoshop. Les effets d'u
 
 Sous Windows, enregistrez de nouveau vos anciens droplets.
 
-Les fichiers enregistrés par la version 0.48.0 s'ouvrent dans la 0.49.0. Dans l'autre sens, la version 0.48.0 refuse un fichier `.imagine` qui contient un calque de réglage Développement RAW, et ignore le Tsume et la déformation en cylindre. Si vous ajoutez des formes importées ou des groupes de motifs, les versions d'avant ne savent plus lire cette bibliothèque de formes ou de motifs.
+La version 0.49.0 a été étiquetée mais jamais publiée : ses paquets ne se construisaient pas.
+
+Les fichiers enregistrés par la version 0.48.0 s'ouvrent dans la 0.49.1. Dans l'autre sens, la version 0.48.0 refuse un fichier `.imagine` qui contient un calque de réglage Développement RAW, et ignore le Tsume et la déformation en cylindre. Si vous ajoutez des formes importées ou des groupes de motifs, les versions d'avant ne savent plus lire cette bibliothèque de formes ou de motifs.
 
 Les PSD enregistrés n'ont pas été ouverts dans Photoshop, et le paquet Windows n'a pas été ouvert à la main.
 
-Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.49.0/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
+Les archives facultatives `*-symbols.zip` pour Linux et Windows servent à [analyser un rapport hors ligne](https://github.com/Antidote1911/imagine/blob/v0.49.1/docs/building.fr.md). Vous pouvez utiliser Imagine sans les télécharger.
 
-Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.49.0/todo.md).
+Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.49.1/todo.md).

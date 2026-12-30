@@ -38,6 +38,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
+### Version 0.49.1
+
+- [x] Construction des paquets avec Qt 6.8, LibRaw 0.21 et les en-têtes de Windows : la 0.49.0, étiquetée, n'a jamais été publiée
+      faute de se construire sur GitHub. Avant une étiquette, lancer `release.yml` à la main sur une branche.
+- [x] Corrections d'objectif des DNG lues dans le fichier même (`dngOpcodeLists`), LibRaw ne les donnant que depuis la 0.22.
+- [x] Règles jamais dessinées avec OpenGL : corrigé, vu sur un écran X11 virtuel.
+- Contrôle avant publication : celui de la 0.49.0, puis 145 essais (règles, vues, tranches, RAW) sous AddressSanitizer et UBSan,
+  sans erreur.
+
 ### Version 0.49.0
 
 - [x] Second lancement pendant une ouverture longue : plantage possible, jamais dans une version publiée, vu par la vérification mémoire,
