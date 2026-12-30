@@ -141,6 +141,7 @@
 #include "core/pngtext.h"
 #include "core/layercss.h"
 #include "core/layersvg.h"
+#include "core/psd/csh.h"
 #include "core/toolbarpreset.h"
 #include "core/path.h"
 #include "core/textblock.h"
@@ -3722,6 +3723,237 @@ static void testGradientMaskLevels()
     bool exact = true;
     for (int i = 0; i < 21; ++i) exact = exact && std::fabs(v[i] - kSmooth32[i]) <= 0.002f;
     CHECK(exact && v[2] > 0 && v[2] < 1 / 255.f);
+}
+
+static Document nestedGroups(int deep)
+{
+    std::vector<Layer> stack(1);
+    stack[0].name = "Fond";
+    stack[0].pixels.fillRect({0, 0, 8, 8}, {200, 30, 30, 255});
+    stack[0].depth = deep;
+    for (int d = deep - 1; d >= 0; --d) {
+        Layer g;
+        g.name = "Groupe " + std::to_string(d);
+        g.group = true;
+        g.depth = d;
+        stack.push_back(std::move(g));
+    }
+    Document doc(8, 8);
+    doc.restore(std::move(stack), 0);
+    return doc;
+}
+
+// Rien ne s'écrit que la relecture refuserait : groupes d'un PSD, d'un PSB et d'un TIFF à calques
+static void testPsdNestingCanReopen()
+{
+    std::string error;
+    Document back(1, 1);
+    for (const bool big : {false, true}) {
+        PsdWriteOptions o;
+        o.big = big;
+        const auto bytes = writePsd(nestedGroups(psd::kMaxGroupDepth), error, nullptr, o);
+        CHECK(!bytes.empty() && readPsd(bytes, back, error) && back.layerCount() == psd::kMaxGroupDepth + 1);
+        CHECK(writePsd(nestedGroups(psd::kMaxGroupDepth + 1), error, nullptr, o).empty());
+        CHECK(error.find("groupes trop imbriqués") != std::string::npos);
+    }
+    TiffLayers data;
+    std::vector<std::string> notes;
+    CHECK(tiffLayerData(nestedGroups(psd::kMaxGroupDepth), false, false, true, data, error, notes, {}));
+    CHECK(!tiffLayerData(nestedGroups(psd::kMaxGroupDepth + 1), false, false, true, data, error, notes, {}));
+    CHECK(error.find("groupes trop imbriqués") != std::string::npos);
+}
+
+// Un .imagine garde ce que le programme laisse faire : noms très longs, comptages nombreux, étapes d'un objet dynamique
+static void testNativeLimitsCanReopen()
+{
+    const std::string longName(70000, 'n');
+    Document doc(20, 20);
+    doc.addLayer("Fond");
+    doc.layer(0).pixels.fillRect(doc.bounds(), {10, 20, 30, 255});
+    for (int i = 0; i < 10001; ++i) {
+        CountGroup g;
+        g.name = i ? "g" : longName;
+        doc.countGroups.push_back(std::move(g));
+    }
+    CHECK(convertToSmartObject(doc, "Calque 0", true));
+    SmartObject sm = *doc.layer(0).smart;
+    sm.fileName = longName;
+    sm.steps.assign(4097, Homography{});
+    doc.layer(0).smart = std::make_shared<const SmartObject>(std::move(sm));
+    const auto bytes = encodeDocument(doc);
+    Document back(1, 1);
+    std::string error;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+    CHECK(error.empty());
+    CHECK(back.countGroups == doc.countGroups);
+    CHECK(back.layerCount() == 1 && back.layer(0).smart && back.layer(0).smart->fileName == longName && back.layer(0).smart->steps.size() == 4097);
+    // Ce que la lecture refuse encore se dit avant d'écrire
+    CHECK(unreadableLayer(doc).empty() && unreadableLayer(nestedGroups(1000)).empty());
+    for (const int deep : {1000, 1001}) {
+        const Document nested = nestedGroups(deep);
+        const auto file = encodeDocument(nested);
+        CHECK(decodeDocument(file.data(), file.size(), back, error) == unreadableLayer(nested).empty());
+    }
+    CHECK(!unreadableLayer(nestedGroups(1001)).empty());
+    Document away(20, 20);
+    away.addLayer("Loin");
+    away.layer(0).x = (1 << 28) + 1;
+    CHECK(unreadableLayer(away).find("Loin") != std::string::npos);
+}
+
+// Une archive qui dépasserait les positions sur 32 bits d'un ZIP ne sort pas
+static void testZipStopsBeforeItsLimit()
+{
+    const std::vector<uint8_t> piece(600, 7);
+    for (const uint64_t most : {uint64_t{2000}, uint64_t{1000}, uint64_t{1230}}) {
+        ZipWriter w(most);
+        w.add("a", piece, true);
+        w.add("b", piece, true);
+        const auto bytes = w.finish();
+        CHECK(bytes.empty() == (most < 2000));
+        if (!bytes.empty()) CHECK(ZipReader::open(bytes).has_value());
+    }
+}
+
+// L'image composée pour chercher la transparence sert aussi aux rangées : les mêmes octets que composée d'un coup
+static void testFileBandsComposeOnce()
+{
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const bool opaque : {true, false}) {
+            Document doc(130, 200);
+            doc.color.format.sample = sample;
+            const DocumentColor* c = doc.color.format.plainRgb8() ? nullptr : &doc.color;
+            for (int k = 0; k < 3; ++k) {
+                doc.addLayer("Calque");
+                std::vector<float> px(130 * 200 * 4);
+                for (size_t i = 0; i < px.size(); ++i) px[i] = i % 4 == 3 ? (k ? 0.4f : opaque || i < px.size() - 40 ? 1.f : 0.f) : static_cast<float>((i * 7 + static_cast<size_t>(k) * 31) % 101) / 100;
+                writeRgba(doc.layer(k).pixels, c, doc.bounds(), px.data());
+            }
+            doc.layer(1).blend = BlendMode::Multiply;
+            doc.layer(2).x = opaque ? 0 : 5;
+            FileTraits t;
+            t.deep16 = t.deep32 = true;
+            const FlatImage whole = forFile(doc, t);
+            const FlatBands bands = fileBands(doc, t);
+            CHECK(bands.head.alpha == whole.alpha && whole.alpha == !opaque);
+            std::vector<uint8_t> px;
+            for (int y = 0; y < 200; y += 70) {
+                FlatImage band;
+                CHECK(bands.rows(y, std::min(70, 200 - y), band));
+                px.insert(px.end(), band.px.begin(), band.px.end());
+            }
+            CHECK(px == whole.px);
+        }
+}
+
+// Un fichier abîmé au hasard, toujours de la même façon : octets changés, retirés, répétés, longueurs démesurées, fin coupée
+static std::vector<uint8_t> damaged(std::vector<uint8_t> b, std::mt19937& rng)
+{
+    for (int hits = 1 + static_cast<int>(rng() % 4); hits > 0 && !b.empty(); --hits) {
+        const size_t at = rng() % b.size(), n = std::min<size_t>(b.size() - at, 1 + rng() % 40);
+        const auto from = b.begin() + static_cast<std::ptrdiff_t>(at);
+        switch (rng() % 5) {
+        case 0: *from = static_cast<uint8_t>(rng()); break;
+        case 1: b.resize(at); break;
+        case 2: b.erase(from, from + static_cast<std::ptrdiff_t>(n)); break;
+        case 3: {
+            const std::vector<uint8_t> again(from, from + static_cast<std::ptrdiff_t>(n));
+            b.insert(b.begin() + static_cast<std::ptrdiff_t>(rng() % b.size()), again.begin(), again.end());
+            break;
+        }
+        default: {
+            const uint32_t v = std::array<uint32_t, 5>{0xffffffff, 0x7fffffff, 0x80000000, 0x00ffffff, 0}[rng() % 5];
+            for (size_t i = 0; i < 4 && at + i < b.size(); ++i) b[at + i] = static_cast<uint8_t>(v >> (24 - 8 * i));
+        }
+        }
+    }
+    return b;
+}
+
+// Préréglages abîmés : chaque lecteur les refuse ou les lit, sans planter, boucler ni croire une longueur
+static void testDamagedPresetFiles()
+{
+    using Bytes = std::vector<uint8_t>;
+    const auto text = [](const Bytes& b) { return std::string_view(reinterpret_cast<const char*>(b.data()), b.size()); };
+    struct Kind {
+        const char* name;
+        Bytes good;
+        std::function<bool(const Bytes&)> read;
+    };
+    std::vector<Kind> kinds;
+
+    atn::Report wrote;
+    std::vector<ActionStep> steps;
+    for (const char* command : {"filter.blur.gaussianBlur", "image.adjustments.invert", "layer.flattenImage"}) steps.push_back({.command = command, .values = {"4"}});
+    kinds.push_back({"atn", atn::write({ActionSet{.name = "Jeu", .actions = {Action{.name = "Action", .steps = steps}, Action{.name = "Vide"}}}}, wrote), [](const Bytes& b) {
+        atn::Report r;
+        return !atn::read(b, r).empty();
+    }});
+    abr::Report brushes;
+    kinds.push_back({"abr", abr::write(builtinBrushPresets(), brushes), [](const Bytes& b) {
+        abr::Report r;
+        return !abr::read(b, "g", r).empty();
+    }});
+    StylePreset style;
+    style.name = "Style";
+    style.style.items = {defaultEffect(FxKind::BevelEmboss), defaultEffect(FxKind::DropShadow), defaultEffect(FxKind::GradientOverlay)};
+    kinds.push_back({"asl", psd::writeAsl(std::vector{style, style}).bytes, [](const Bytes& b) { return psd::readAsl(b, "g").error.empty(); }});
+    GradientPreset gradient;
+    gradient.name = "Dégradé";
+    gradient.colors = {{.location = 0, .rgb = {1, 0, 0}}, {.location = 1, .rgb = {0, 0, 1}}};
+    kinds.push_back({"grd", *grd::exportGradients({{&gradient, {"Feu", "Chauds"}}, {&gradient, {}}}), [](const Bytes& b) {
+        std::string why;
+        (void)grd::readLibrary(b);
+        return grd::importGradients(b, "g", {}, &why).has_value();
+    }});
+    const Pattern tile{"Motif", 20, 30, Bytes(20 * 30 * 4, 90)};
+    kinds.push_back({"pat", psd::writePat(std::vector{&tile, &tile}).bytes, [](const Bytes& b) { return psd::readPat(b).error.empty(); }});
+    psd::Writer shapes;
+    shapes.tag("cush");
+    shapes.u32(2);
+    shapes.u32(2);
+    for (int k = 0; k < 2; ++k) {
+        psd::writeUnicode(shapes, "Plaque", true);
+        while (shapes.out.size() % 4) shapes.u8(0);
+        psd::Writer body;
+        body.u8(2);
+        body.tag("id");
+        for (const int v : {10, 20, 110, 220}) body.i32(v);
+        for (const uint8_t b : psd::writePath(rectShape(0, 0, 200, 100), 200, 100)) body.u8(b);
+        while (body.out.size() % 4) body.u8(0);
+        shapes.u32(1);
+        shapes.u32(static_cast<uint32_t>(body.out.size()));
+        for (const uint8_t b : body.out) shapes.u8(b);
+    }
+    kinds.push_back({"csh", shapes.out, [](const Bytes& b) { return psd::readCsh(b).error.empty(); }});
+    const FxContour cone{"Cône", {{0.f, 0.f}, {128 / 255.f, 1.f}, {1.f, 0.f}}, true};
+    kinds.push_back({"shc", psd::writeShc({cone, cone}), [](const Bytes& b) { return psd::readShc(b).error.empty(); }});
+    for (const SwatchFormat f : kSwatchFormats)
+        if (swatchCanRead(f))
+            kinds.push_back({swatchExtension(f), writeSwatches(defaultSwatches(), f).bytes, [name = std::string("a.") + swatchExtension(f)](const Bytes& b) { return !readSwatches(b, name).error; }});
+    LutFile lut;
+    lut.size = 4;
+    lut.data.assign(4 * 4 * 4 * 3, 0.5f);
+    const std::string cube = writeCube(lut);
+    for (const char* name : {"a.cube", "a.3dl", "a.look"})
+        kinds.push_back({name, Bytes(cube.begin(), cube.end()), [name, text](const Bytes& b) { return parseLutFile(name, text(b)).has_value(); }});
+    ToolbarPreset bar;
+    bar.toolbar = {{{{'m', 'o', 'v', 'e'}, "V"}}, {{{'p', 'c', 't', 'l'}, "P"}}};
+    kinds.push_back({"tbr", encodeToolbarPreset(bar), [](const Bytes& b) {
+        ToolbarPreset p;
+        return decodeToolbarPreset(b.data(), b.size(), p);
+    }});
+
+    std::mt19937 rng(478);
+    for (const Kind& k : kinds) {
+        if (std::string_view(k.name) != "a.3dl" && std::string_view(k.name) != "a.look") {
+            if (!k.read(k.good)) std::printf("%s illisible\n", k.name);
+            CHECK(!k.good.empty() && k.read(k.good));
+        }
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < 1500; ++i) (void)k.read(damaged(k.good, rng));
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
+    }
 }
 
 static void testZip()
@@ -62084,7 +62316,12 @@ static void testEllipseEdge()
     X(testHealAcrossTheEdge) \
     X(testHealLockedAlpha) \
     X(testSpeedSpacing) \
-    X(testFloatGradientStaysFinite)
+    X(testFloatGradientStaysFinite) \
+    X(testPsdNestingCanReopen) \
+    X(testNativeLimitsCanReopen) \
+    X(testZipStopsBeforeItsLimit) \
+    X(testFileBandsComposeOnce) \
+    X(testDamagedPresetFiles)
 
 // Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là
 int main(int argc, char** argv)

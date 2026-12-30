@@ -104,10 +104,12 @@ int MainWindow::contactSheet(const ContactSheetSettings& st)
                                    }});
             }
     } else {
+        readStopped_ = false;
         const QStringList files = st.source == 1 ? (st.folder.isEmpty() ? QStringList() : processorFolderFiles(st.folder, st.subfolders)) : st.files;
         for (const QString& path : files) {
             const QFileInfo f(path);
             sources.push_back({f.fileName(), f.completeBaseName(), f.absolutePath(), [this, path](img::Document& d) {
+                                   if (readStopped_) return false; // Annuler arrête toute la planche
                                    const bool read = readDocument(path, d);
                                    if (read && !prefs_.ignoreExifProfile) img::tagExifSrgb(d);
                                    return read;
@@ -119,6 +121,7 @@ int MainWindow::contactSheet(const ContactSheetSettings& st)
     colorui::awaitWorking(img::ColorMode::Rgb); // la page naît en RVB, sans profil
     colorui::awaitWorking(sheet[std::clamp(st.mode, 0, 3)]);
     std::vector<img::Document> pages = makeContactSheets(sources, st, &errors);
+    if (st.source != 0 && readStopped_) return -1;
     int n = 0;
     for (img::Document& page : pages) {
         auto* session = new Session(std::move(page), tr("Planche contact II"));
@@ -1040,6 +1043,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             QString why;
             if (!readInput(item.path, doc, why)) {
                 readFailed = true;
+                stopped = stopped || (!(askRaw && rawio::isRawFile(item.path)) && readStopped_); // Annuler arrête tout le traitement
                 if (QFile f(item.path); sources.empty() && f.open(QIODevice::ReadOnly) && f.size() > 0) --serial;
                 return fail(why);
             }
@@ -1252,7 +1256,10 @@ CanvasWidget* MainWindow::photomerge(const PhotomergeChoice& choice, QString& er
     } else {
         for (const QString& path : choice.paths.isEmpty() ? processorFolderFiles(choice.folder, false) : choice.paths) {
             img::Document d(1, 1);
-            if (!readDocument(path, d)) continue;
+            if (!readDocument(path, d)) {
+                if (readStopped_) return nullptr; // tout le panorama, sans message
+                continue;
+            }
             sources.push_back({QFileInfo(path).fileName().toStdString(), std::move(d)});
             paths << path;
         }
@@ -1536,6 +1543,7 @@ std::vector<ProcessorSource> MainWindow::processorSources(const ImageProcessorSe
         return out;
     }
     const QDir root(st.inputDir);
+    const auto stop = std::make_shared<bool>(false); // Annuler une lecture arrête aussi les suivantes
     for (const QString& path : processorInputFiles(st)) {
         ProcessorSource src;
         const QFileInfo f(path);
@@ -1548,7 +1556,11 @@ std::vector<ProcessorSource> MainWindow::processorSources(const ImageProcessorSe
             QFile file(path);
             src.raw = file.open(QIODevice::ReadOnly) && rawio::matches(path, {}, file.peek(65536));
         }
-        src.load = [this, path](img::Document& d, QString& error) { return readDocument(path, d, {}, &error); };
+        src.load = [this, path, stop](img::Document& d, QString& error) {
+            if (!*stop && readDocument(path, d, {}, &error)) return true;
+            if (*stop = *stop || readStopped_; *stop) error = tr("lecture annulée");
+            return false;
+        };
         out.push_back(std::move(src));
     }
     return out;

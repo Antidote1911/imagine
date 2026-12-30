@@ -734,7 +734,7 @@ void MainWindow::setSmartInterpolation(img::Resample method)
         contents = readContents(path, &why);
         if (!contents) {
             updateProperties();
-            QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » n'a pas pu être lu :\n%2").arg(path, why));
+            if (!readStopped_) QMessageBox::warning(this, tr("Imagine"), tr("Le fichier lié « %1 » n'a pas pu être lu :\n%2").arg(path, why));
             return;
         }
     }
@@ -1021,7 +1021,11 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
 void MainWindow::openAsSmartObject(const QString& path)
 {
     if (path.isEmpty()) { // un document par fichier, dans l'ordre choisi ; un fichier refusé n'arrête pas les suivants (PhotoCraft #28779)
-        for (const QString& file : QFileDialog::getOpenFileNames(this, tr("Ouvrir en tant qu'objet dynamique"), lastDir(), openFilters())) openAsSmartObject(file);
+        for (const QString& file : QFileDialog::getOpenFileNames(this, tr("Ouvrir en tant qu'objet dynamique"), lastDir(), openFilters())) {
+            readStopped_ = false;
+            openAsSmartObject(file);
+            if (readStopped_) return; // Annuler, lui, les arrête
+        }
         return;
     }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
@@ -1043,7 +1047,7 @@ void MainWindow::openAsSmartObject(const QString& path)
             if (img::tagExifSrgb(tagged)) c = std::make_shared<const img::Document>(std::move(tagged));
         }
         if (!c) {
-            QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+            if (!readStopped_) QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
             return;
         }
         // Un document de la taille du fichier, dont le seul calque est l'objet dynamique du nom du fichier

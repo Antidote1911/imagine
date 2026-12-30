@@ -161,7 +161,7 @@ bool MainWindow::displaceWith(const QString& mapPath)
             // Le filtre refuse un fichier qui n'est pas en 8 bits ; un filtre dynamique qu'on modifie le garde (PhotoCraft #29512)
             if (doc.color.format.sample == img::SampleType::U8 || s->editedDisplacement()) return true;
             error = tr("La carte de déplacement doit être en 8 bits par couche.");
-        }
+        } else if (readStopped_) return false;
         QMessageBox::warning(this, tr("Imagine"), tr("Impossible de lire la carte de déplacement « %1 ».").arg(QFileInfo(path).fileName())
                                                    + QLatin1Char('\n') + error);
         return false;

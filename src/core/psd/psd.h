@@ -38,6 +38,13 @@ struct PsdWriteOptions {
         std::vector<uint8_t> jpeg;
         int width = 0, height = 0;
     } thumbnail;
+    // La vignette faite au passage : begin puis add reçoivent les rangées RVBA prémultipliées de l'image fusionnée si l'écriture
+    // la compose en 8 bits RVB, dans n'importe quel ordre et de plusieurs fils ; finish la rend, qu'il ait tout reçu ou non
+    struct {
+        std::function<void()> begin;
+        std::function<void(const uint8_t* px, int y, int rows)> add;
+        std::function<Thumbnail()> finish;
+    } later;
     std::string xmp; // Fichier › Informations ; vide : celui du fichier d'origine
     int depth = 0;
     bool* merged = nullptr; // rend vrai si le fichier écrit a la vraie image fusionnée : un document aplati l'a toujours

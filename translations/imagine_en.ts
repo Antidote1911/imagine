@@ -18515,6 +18515,14 @@ Do you want to continue?</translation>
         <source>Impossible d’encoder cette image WebP.</source>
         <translation>This WebP image could not be encoded.</translation>
     </message>
+    <message>
+        <source>%1 : %2 × %2 pixels au plus.</source>
+        <translation>%1: at most %2 × %2 pixels.</translation>
+    </message>
+    <message>
+        <source>%1 : 268 millions de pixels au plus.</source>
+        <translation>%1: at most 268 million pixels.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -40537,6 +40545,14 @@ Data points must be set before measurements can be recorded.</translation>
         <source>ce n&apos;est pas un fichier de formes personnalisées</source>
         <translation>this is not a custom shapes file</translation>
     </message>
+    <message>
+        <source>Un calque est dans plus de %1 groupes l&apos;un dans l&apos;autre : Imagine ne pourrait pas rouvrir ce fichier.</source>
+        <translation>A layer is inside more than %1 nested groups: Imagine could not reopen this file.</translation>
+    </message>
+    <message>
+        <source>Le calque « %1 » est trop loin de l&apos;image : Imagine ne pourrait pas rouvrir ce fichier.</source>
+        <translation>Layer “%1” is too far from the image: Imagine could not reopen this file.</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>
@@ -45087,6 +45103,26 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>un calque de %1 × %2 est trop grand pour OpenRaster</source>
         <translation>a %1 × %2 layer is too large for OpenRaster</translation>
+    </message>
+    <message>
+        <source>les calques décodés dépassent les %1 qu&apos;Imagine peut prendre en ce moment sur cet ordinateur</source>
+        <translation>the decoded layers exceed the %1 Imagine can take on this computer right now</translation>
+    </message>
+    <message>
+        <source>le calque « %1 » est trop loin de l&apos;image pour OpenRaster</source>
+        <translation>layer “%1” is too far from the image for OpenRaster</translation>
+    </message>
+    <message>
+        <source>la description des calques est trop longue pour OpenRaster</source>
+        <translation>the layer description is too long for OpenRaster</translation>
+    </message>
+    <message>
+        <source>Rouvrir ce fichier demanderait environ %1 de mémoire pour ses calques, plus que les %2 qu&apos;Imagine peut prendre sur cet ordinateur. Enregistrez au format .imagine, ou réduisez ou fusionnez des calques</source>
+        <translation>Reopening this file would need about %1 of memory for its layers, more than the %2 Imagine can take on this computer. Save in the .imagine format, or shrink or merge layers</translation>
+    </message>
+    <message>
+        <source>le fichier OpenRaster dépasserait 4 Go</source>
+        <translation>the OpenRaster file would exceed 4 GB</translation>
     </message>
 </context>
 <context>

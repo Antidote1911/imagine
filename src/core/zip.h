@@ -36,9 +36,10 @@ std::optional<std::string> zipMimetype(const std::vector<uint8_t>& bytes);
 
 class ZipWriter {
 public:
+    explicit ZipWriter(uint64_t most = 0xffffffff) : most_(most) {} // sans ZIP64, les positions tiennent sur 32 bits
     // store : sans compression (le mimetype, ou des PNG déjà compressés)
     void add(const std::string& name, const std::vector<uint8_t>& data, bool store = false);
-    std::vector<uint8_t> finish();
+    std::vector<uint8_t> finish(); // vide si l'archive dépasse most
 
 private:
     struct Central {
@@ -46,6 +47,8 @@ private:
         uint16_t method;
         uint32_t crc, compressed, size, local;
     };
+    uint64_t most_;
+    bool full_ = false;
     std::vector<uint8_t> out_;
     std::vector<Central> central_;
 };

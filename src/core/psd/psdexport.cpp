@@ -89,7 +89,8 @@ const Layer* soleLayer(const Document& doc)
 // Seul endroit qui compose : l'image du document entier, une rangée de tuiles à la fois, au format du document et aussi précise
 // que le compositeur le permet. make(tuiles, zone) dans le fil qui a composé la rangée, plusieurs à la fois ; each(son résultat,
 // zone) dans l'ordre et dans le fil appelant. Les tuiles sont à leur place dans le document
-template <class M, class F> void composeBands(const Document& doc, M make, F each)
+// seen(rangées, y, n) : les mêmes en RVBA 8 bits prémultiplié, d'un document RVB 8 bits seulement
+template <class M, class F> void composeBands(const Document& doc, M make, F each, const std::function<void(const uint8_t*, int, int)>& seen = {})
 {
     const ColorMode m = doc.color.format.mode;
     const bool exact = !doc.color.format.plainRgb8() && m != ColorMode::Indexed && m != ColorMode::Bitmap && m != ColorMode::Multichannel;
@@ -103,6 +104,7 @@ template <class M, class F> void composeBands(const Document& doc, M make, F eac
         } else {
             std::vector<uint8_t> band(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0);
             doc.composite(r, band.data(), r.w * 4);
+            if (seen && doc.color.format.plainRgb8()) seen(band.data(), r.y, r.h);
             out.writeRect(r, band.data(), r.w * 4);
         }
         return make(std::move(out), r);
@@ -783,6 +785,7 @@ void Writing::layers()
         const auto link = links.find(l.link);
         links_.u16(l.link && link != links.end() ? link->second : 0);
     }
+    if (groupDepth(out_.file.layers) > kMaxGroupDepth) throw PsdError(translate("core", "groupes trop imbriqués")); // la lecture les refuserait
     out_.file.hasLayers = !out_.file.layers.empty();
     if (target >= 0 && target <= 65535) {
         Writer w;
@@ -906,11 +909,12 @@ void Writing::merged()
     } else {
         // Composée une seule fois : chaque bande est compressée tout de suite. Là où elle est opaque, le blanc n'y change rien
         planes.resize(static_cast<size_t>(colors) + 1);
+        if (out_.options.later.begin) out_.options.later.begin();
         composeBands(shown, [&](const TileBuffer& band, const Rect& r) { return takePlanes(band, color_, r); }, [&](std::vector<Bytes>& raw, const Rect&) {
             merged_.alpha |= !opaquePlane(raw.back(), color_.format.sample);
             for (int k = 0; k < colors && white; ++k) matteOnWhite(raw[static_cast<size_t>(k)].data(), raw.back(), color_, k);
             for (size_t k = 0; k < raw.size(); ++k) packBand(planes[k].packed, c, raw[k], h.rowBytes(h.width), h.big);
-        });
+        }, out_.options.later.add);
         if (!merged_.alpha) planes.pop_back();
     }
     // La transparence de l'image fusionnée s'ajoute aux couches du document sans prendre leur place (PhotoCraft #29077)

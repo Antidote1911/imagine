@@ -10,6 +10,8 @@
 #include "core/quantize.h"
 #include "core/rastercodecs.h"
 
+#include <mutex>
+#include <vector>
 #include <QByteArray>
 #include <QImage>
 #include <QString>
@@ -119,6 +121,21 @@ void tag(QImage& image, const img::IccProfilePtr& profile);
 // Vignette fusionnée par bandes, dans les couleurs du document ou en sRVB pour le fichier.
 constexpr int kPreviewSide = 256;
 QImage thumbnail(const img::Document& doc, int maxSide);
+// La même, de rangées RVBA prémultipliées 8 bits données dans n'importe quel ordre, de plusieurs fils à la fois
+class ThumbnailSum {
+public:
+    ThumbnailSum(int width, int height, int maxSide);
+    void add(const uint8_t* px, int y, int rows); // rangées entières
+    bool whole() const { return rows_ == h_; }
+    QImage image() const;
+
+private:
+    int w_, h_, tw_ = 0, th_ = 0, rows_ = 0;
+    double scale_ = 1;
+    std::vector<double> acc_;
+    std::vector<int> count_;
+    std::mutex lock_;
+};
 QImage filePreview(const img::Document& doc, int maxSide = kPreviewSide);
 
 } // namespace imageio

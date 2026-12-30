@@ -682,7 +682,7 @@ private:
     // format : celui d'Ouvrir sous, sinon d'après le fichier ; asStored : sans redresser l'image (imageio::read), ce que
     // la préférence demande pour Ouvrir, Version précédente et Charger des fichiers dans une pile seulement (PhotoCraft)
     bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr, bool asStored = false, bool preview = false, bool placed = false,
-                      bool* cancelled = nullptr); // placed : importé dans un document ; cancelled : lu dans un autre fil, qu'Annuler arrête (awaitAside)
+                      bool* cancelled = nullptr); // placed : importé dans un document ; cancelled : arrêté par Annuler ; sans lui, readStopped_ le dit
     bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
@@ -1207,6 +1207,7 @@ private:
     QStringList launched_;           // d'openFromLaunch, encore à ouvrir
     QTimer* launchTimer_ = nullptr;
     int asides_ = 0; // attentes d'awaitAside en cours
+    bool readStopped_ = false; // Annuler a arrêté la dernière lecture de readDocument
     Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;

@@ -8,6 +8,7 @@
 #include "session.h"
 #include "textrender.h"
 
+#include "core/memory.h"
 #include "core/xmp.h"
 #include "core/fileformat.h"
 #include "core/geometry.h"
@@ -30,13 +31,13 @@ namespace psdfiles {
 
 namespace {
 
-uint64_t fixedBudget = 0;
+uint64_t fixedBudget = 0, fixedCeiling = 0;
 
 // Image du document entier en petit (160 px au plus, sur du blanc), comme celle de PhotoCraft
-img::PsdWriteOptions::Thumbnail thumbnail(const img::Document& doc)
+constexpr int kThumbnail = 160;
+img::PsdWriteOptions::Thumbnail thumbnail(const QImage& small)
 {
-    constexpr int kSide = 160;
-    const QImage image = imageio::filePreview(doc, kSide).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    const QImage image = small.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     if (image.isNull()) return {};
     QImage opaque(image.size(), QImage::Format_RGB32);
     for (int y = 0; y < image.height(); ++y) {
@@ -154,7 +155,7 @@ void renderBareTexts(img::Document& doc)
 
 } // namespace
 
-void setReadBudget(uint64_t bytes) { fixedBudget = bytes; }
+void setReadBudget(uint64_t bytes, uint64_t most) { fixedBudget = bytes, fixedCeiling = most; }
 
 uint64_t readBudget()
 {
@@ -162,6 +163,22 @@ uint64_t readBudget()
     // Les pixels peuvent prendre les trois quarts de la mémoire libre, comme une grande image JPEG
     const uint64_t free = imageio::availableMemory(), least = img::PsdReadOptions().pixelBudget;
     return free && sizeof(void*) == 8 ? std::max(least, free - free / 4) : least;
+}
+
+uint64_t readCeiling()
+{
+    if (fixedCeiling) return fixedCeiling;
+    const uint64_t total = img::measureMemory().total, least = img::PsdReadOptions().pixelBudget;
+    return total ? std::max(least, total - total / 4) : UINT64_MAX;
+}
+
+QString reopeningNote(uint64_t bytes)
+{
+    const uint64_t budget = readBudget();
+    if (bytes <= budget) return {};
+    const QLocale locale;
+    return QCoreApplication::translate("PsdFiles", "Rouvrir ce fichier demanderait environ %1 de mémoire pour ses pixels, plus que les %2 qu'Imagine peut prendre en ce moment sur cet ordinateur.")
+        .arg(locale.formattedDataSize(static_cast<qint64>(bytes)), locale.formattedDataSize(static_cast<qint64>(budget)));
 }
 
 img::PsdReadOptions layerReadOptions()
@@ -227,7 +244,18 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     options.embedProfile = embedProfile;
     options.maximizeCompatibility = maximize.value_or(prefs.maximizePsd != 1);
     options.merged = merged;
-    if (preview.value_or(prefs.imagePreviews != 1)) options.thumbnail = thumbnail(doc);
+    if (preview.value_or(prefs.imagePreviews != 1)) {
+        // Des rangées de l'image fusionnée quand l'écriture la compose, sinon composée à part
+        const auto sum = std::make_shared<std::optional<imageio::ThumbnailSum>>();
+        options.later.begin = [sum, &doc] { sum->emplace(doc.width(), doc.height(), kThumbnail); };
+        options.later.add = [sum](const uint8_t* px, int y, int rows) { (*sum)->add(px, y, rows); };
+        options.later.finish = [sum, &doc] {
+            if (!*sum || !(*sum)->whole()) return thumbnail(imageio::filePreview(doc, kThumbnail));
+            QImage image = (*sum)->image();
+            imageio::convertToSrgb(image, imageio::shownProfile(doc));
+            return thumbnail(image);
+        };
+    }
     // Le paquet du fichier d'origine, avec les seuls champs que Fichier › Informations a changés
     options.xmp = img::documentXmp(doc);
     uint64_t reopening = 0;
@@ -243,11 +271,7 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     tell(notes, warnings);
     if (const QString lost = documentio::lostXmp(doc); notes && !lost.isEmpty()) *notes << lost;
     // Un fichier qu'Imagine refuserait de rouvrir : le dire maintenant (PhotoCraft #11697)
-    if (const uint64_t budget = readBudget(); notes && reopening > budget) {
-        const QLocale locale;
-        *notes << QCoreApplication::translate("PsdFiles", "Rouvrir ce fichier demanderait environ %1 de mémoire pour ses pixels, plus que les %2 qu'Imagine peut prendre en ce moment sur cet ordinateur.")
-                      .arg(locale.formattedDataSize(static_cast<qint64>(reopening)), locale.formattedDataSize(static_cast<qint64>(budget)));
-    }
+    if (const QString note = reopeningNote(reopening); notes && !note.isEmpty()) *notes << note;
     return true;
 }
 

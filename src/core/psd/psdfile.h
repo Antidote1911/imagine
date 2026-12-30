@@ -15,6 +15,7 @@ namespace img::psd {
 enum class Mode : uint16_t { Bitmap = 0, Gray = 1, Indexed = 2, Rgb = 3, Cmyk = 4, Multichannel = 7, Duotone = 8, Lab = 9 };
 
 constexpr int kMaxSide = 300000; // au-delà, aucun lecteur ne suit
+constexpr int kMaxGroupDepth = 100; // groupes l'un dans l'autre, à la lecture comme à l'écriture
 constexpr int kMaxPsdSide = 30000; // plus grand : PSB obligatoire
 constexpr int kMaxChannels = 56; // la transparence de l'image fusionnée en plus
 
@@ -118,6 +119,8 @@ struct LayerRecord {
     // lsct ou lsdk : 0 calque, 1 groupe ouvert, 2 fermé, 3 fin de groupe.
     int section() const;
 };
+
+int groupDepth(const std::vector<LayerRecord>& layers); // le plus de groupes l'un dans l'autre
 
 struct File {
     Header header;

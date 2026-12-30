@@ -24,7 +24,6 @@ std::string layerNote(const std::string& layer, const std::string& message)
 
 namespace {
 
-constexpr int kMaxGroupDepth = 100;
 
 // Réécrits d'après le calque à chaque enregistrement : inutile de les garder.
 constexpr std::string_view kRegenerated[] = {"luni", "lyid", "lsct", "lsdk", "iOpa", "lspf", "lclr"};
@@ -529,19 +528,17 @@ void Reading::layers()
     std::vector<bool> closed(records.size(), false), skip(records.size(), false);
     std::vector<size_t> start(records.size(), records.size());
     std::vector<size_t> open;
-    int deepest = 0;
+    if (groupDepth(records) > kMaxGroupDepth) throw PsdError(translate("core", "groupes trop imbriqués"));
     for (size_t i = 0; i < records.size(); ++i) {
         const int s = records[i].section();
         if (s == 3) {
             open.push_back(i);
-            deepest = std::max(deepest, static_cast<int>(open.size()));
         } else if ((s == 1 || s == 2) && !open.empty()) {
             closed[open.back()] = true;
             start[i] = open.back();
             open.pop_back();
         }
     }
-    if (deepest > kMaxGroupDepth) throw PsdError(translate("core", "groupes trop imbriqués"));
 
     // Ne jamais déduire un cadre du nom d'un groupe masqué. Les balises de PhotoCraft
     // identifient les deux groupes et le contour. Si une autre application a intercalé

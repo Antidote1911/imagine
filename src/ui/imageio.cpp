@@ -1156,6 +1156,12 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     if (png || bmp || gif) t.palette = true;
     const bool ico = suffix == QLatin1String("ico");
     if (ico && (doc.width() > 256 || doc.height() > 256)) return fail(tr("Le format ICO est limité à 256 × 256 pixels ; réduisez la taille de l'image.")); // Qt la réduirait sans le dire
+    // Ce que Qt refuserait de relire
+    const auto pixels = static_cast<int64_t>(doc.width()) * doc.height();
+    if ((suffix == QLatin1String("xbm") || suffix == QLatin1String("xpm")) && std::max(doc.width(), doc.height()) > 32767)
+        return fail(tr("%1 : %2 × %2 pixels au plus.").arg(suffix.toUpper()).arg(32767));
+    if (gif && std::max(doc.width(), doc.height()) > 65535) return fail(tr("%1 : %2 × %2 pixels au plus.").arg(suffix.toUpper()).arg(65535));
+    if ((bmp && pixels > (1 << 28)) || (gif && pixels >= (1 << 28))) return fail(tr("%1 : 268 millions de pixels au plus.").arg(suffix.toUpper()));
     if (bmp || gif || ico) t.icc = false;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (jpeg) t.cmyk = true;
@@ -1343,55 +1349,71 @@ QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, co
     return write(doc, suffix, flat, error);
 }
 
+ThumbnailSum::ThumbnailSum(int width, int height, int maxSide) : w_(width), h_(height)
+{
+    if (w_ <= 0 || h_ <= 0 || maxSide <= 0) return;
+    scale_ = std::min(1.0, static_cast<double>(maxSide) / std::max(w_, h_));
+    tw_ = std::max(1, static_cast<int>(std::lround(w_ * scale_))), th_ = std::max(1, static_cast<int>(std::lround(h_ * scale_)));
+    acc_.assign(static_cast<size_t>(tw_) * static_cast<size_t>(th_) * 4, 0.0);
+    count_.assign(static_cast<size_t>(tw_) * static_cast<size_t>(th_), 0);
+}
+
+void ThumbnailSum::add(const uint8_t* px, int y0, int rows)
+{
+    if (!tw_ || rows <= 0) return;
+    const auto w = static_cast<size_t>(w_), tw = static_cast<size_t>(tw_);
+    const int ty0 = std::min(th_ - 1, static_cast<int>(y0 * scale_)), ty1 = std::min(th_ - 1, static_cast<int>((y0 + rows - 1) * scale_));
+    const size_t first = static_cast<size_t>(ty0) * tw, cells = static_cast<size_t>(ty1 - ty0 + 1) * tw;
+    std::vector<double> a(cells * 4, 0.0);
+    std::vector<int> n(cells, 0);
+    for (int y = 0; y < rows; ++y) {
+        const int ty = std::min(th_ - 1, static_cast<int>((y0 + y) * scale_));
+        const uint8_t* src = px + static_cast<size_t>(y) * w * 4;
+        for (int x = 0; x < w_; ++x) {
+            const int tx = std::min(tw_ - 1, static_cast<int>(x * scale_));
+            const size_t o = static_cast<size_t>(ty) * tw + static_cast<size_t>(tx) - first;
+            for (size_t c = 0; c < 4; ++c) a[o * 4 + c] += src[static_cast<size_t>(x) * 4 + c];
+            ++n[o];
+        }
+    }
+    const std::lock_guard g(lock_);
+    for (size_t o = 0; o < cells; ++o) {
+        for (size_t c = 0; c < 4; ++c) acc_[(first + o) * 4 + c] += a[o * 4 + c];
+        count_[first + o] += n[o];
+    }
+    rows_ += rows;
+}
+
+QImage ThumbnailSum::image() const
+{
+    if (!tw_) return {};
+    QImage out(tw_, th_, QImage::Format_RGBA8888_Premultiplied);
+    if (out.isNull()) return {};
+    for (int y = 0; y < th_; ++y) {
+        uchar* line = out.scanLine(y);
+        for (int x = 0; x < tw_; ++x) {
+            const size_t o = static_cast<size_t>(y) * static_cast<size_t>(tw_) + static_cast<size_t>(x);
+            const int n = std::max(count_[o], 1);
+            for (size_t c = 0; c < 4; ++c) line[static_cast<size_t>(x) * 4 + c] = static_cast<uchar>(std::lround(acc_[o * 4 + c] / n));
+        }
+    }
+    return out;
+}
+
 QImage thumbnail(const img::Document& doc, int maxSide)
 {
     const int w = doc.width(), h = doc.height();
     if (w <= 0 || h <= 0 || maxSide <= 0) return {};
-    const double scale = std::min(1.0, static_cast<double>(maxSide) / std::max(w, h));
-    const int tw = std::max(1, static_cast<int>(std::lround(w * scale))), th = std::max(1, static_cast<int>(std::lround(h * scale)));
-    // Moyenne des pixels de chaque case de la vignette, bande par bande
-    std::vector<double> acc(static_cast<size_t>(tw) * th * 4, 0.0);
-    std::vector<int> count(static_cast<size_t>(tw) * th, 0);
-    // Bandes fusionnées en parallèle ; chacune ajoute ses lignes de vignette sous le verrou
+    ThumbnailSum sum(w, h, maxSide);
     // Limiter la mémoire de chaque fil sur les documents très larges.
     const int band = std::clamp(262144 / w, 1, 64);
-    const int bands = (h + band - 1) / band;
-    std::mutex lock;
-    img::parallelFor(static_cast<size_t>(bands), [&](size_t k) {
+    img::parallelFor(static_cast<size_t>((h + band - 1) / band), [&](size_t k) {
         const int y0 = static_cast<int>(k) * band, bh = std::min(band, h - y0);
-        std::vector<uint8_t> row(static_cast<size_t>(w) * bh * 4);
+        std::vector<uint8_t> row(static_cast<size_t>(w) * static_cast<size_t>(bh) * 4);
         doc.composite({0, y0, w, bh}, row.data(), w * 4);
-        const int ty0 = std::min(th - 1, static_cast<int>(y0 * scale)), ty1 = std::min(th - 1, static_cast<int>((y0 + bh - 1) * scale));
-        const size_t first = static_cast<size_t>(ty0) * tw, cells = static_cast<size_t>(ty1 - ty0 + 1) * tw;
-        std::vector<double> a(cells * 4, 0.0);
-        std::vector<int> n(cells, 0);
-        for (int y = 0; y < bh; ++y) {
-            const int ty = std::min(th - 1, static_cast<int>((y0 + y) * scale));
-            const uint8_t* src = &row[static_cast<size_t>(y) * w * 4];
-            for (int x = 0; x < w; ++x) {
-                const int tx = std::min(tw - 1, static_cast<int>(x * scale));
-                const size_t o = static_cast<size_t>(ty) * tw + tx - first;
-                for (int c = 0; c < 4; ++c) a[o * 4 + c] += src[x * 4 + c];
-                ++n[o];
-            }
-        }
-        const std::lock_guard g(lock);
-        for (size_t o = 0; o < cells; ++o) {
-            for (int c = 0; c < 4; ++c) acc[(first + o) * 4 + c] += a[o * 4 + c];
-            count[first + o] += n[o];
-        }
+        sum.add(row.data(), y0, bh);
     });
-    QImage out(tw, th, QImage::Format_RGBA8888_Premultiplied);
-    if (out.isNull()) return {};
-    for (int y = 0; y < th; ++y) {
-        uchar* line = out.scanLine(y);
-        for (int x = 0; x < tw; ++x) {
-            const size_t o = static_cast<size_t>(y) * tw + x;
-            const int n = std::max(count[o], 1);
-            for (int c = 0; c < 4; ++c) line[x * 4 + c] = static_cast<uchar>(std::lround(acc[o * 4 + c] / n));
-        }
-    }
-    return out;
+    return sum.image();
 }
 
 QImage filePreview(const img::Document& doc, int maxSide)

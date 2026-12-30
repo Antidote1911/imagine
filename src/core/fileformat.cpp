@@ -46,6 +46,7 @@ constexpr uint32_t kVersionWithHistory = 9; // au moins, pour un document qui ga
 bool extendedMask(const LayerMask& m) { return !m.more.empty() || m.inverted || m.op != MaskOp::Intersect || !m.name.empty(); }
 constexpr uint8_t kSymmetryCurve = 200; // premier type courbe dans « PSYM »
 constexpr int64_t kMaxCoord = 1 << 28; // position d'un calque ou d'une tuile, en pixels
+constexpr int kMaxGroups = 1000; // groupes l'un dans l'autre
 
 // Clés des modes de fusion du PSD, complétées par celles des six modes propres à Paint.NET.
 struct BlendKey {
@@ -905,10 +906,10 @@ void writeString(Writer& w, const std::string& s)
     w.bytes(s.data(), s.size());
 }
 
-std::optional<std::string> readString(Reader& c, size_t max = 65536)
+std::optional<std::string> readString(Reader& c)
 {
     const uint32_t n = c.u32();
-    if (!c.ok() || n > max) return std::nullopt;
+    if (!c.ok() || n > c.left()) return std::nullopt;
     const uint8_t* b = c.take(n);
     if (!b) return std::nullopt;
     return std::string(reinterpret_cast<const char*>(b), n);
@@ -1422,7 +1423,7 @@ std::shared_ptr<const RawSource> readRaw(Reader& c)
 {
     auto raw = std::make_shared<RawSource>();
     const auto method = c.u8();
-    const auto name = readString(c), settings = readString(c, 32767);
+    const auto name = readString(c), settings = readString(c);
     if (!name || !settings || (method & ~4) > 2) return nullptr;
     const auto decoded = crDecode(*settings);
     raw->crop = {c.f64(), c.f64(), c.f64(), c.f64(), c.f64()};
@@ -2578,7 +2579,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 l.frame = l.group && (flags & 16);
                 l.selected = flags & 32;
                 const uint32_t depth = c.u32();
-                if (depth > 1000) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
+                if (depth > kMaxGroups) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
                 l.depth = static_cast<int>(depth);
                 if (c.left() >= 1) l.fillOpacity = c.u8();
                 if (c.left() >= 1) l.color = std::min<uint8_t>(c.u8(), 11);
@@ -2792,7 +2793,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             const uint64_t fileId = c.u64();
             const auto text = [&](std::string& out) {
                 const uint32_t n = c.u32();
-                const uint8_t* b = n <= 65536 ? c.take(n) : nullptr;
+                const uint8_t* b = c.take(n);
                 if (!b) return false;
                 out.assign(reinterpret_cast<const char*>(b), n);
                 return true;
@@ -2803,7 +2804,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             sm.originX = c.i32();
             sm.originY = c.i32();
             const uint32_t steps = c.u32();
-            if (steps > 4096) return bad();
+            if (steps > c.left()) return bad();
             for (uint32_t k = 0; k < steps && c.ok(); ++k) {
                 const uint8_t kind = c.u8();
                 if (kind == 0) {
@@ -3015,7 +3016,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                     for (uint32_t q = 0; q < count; ++q) {
                         // Un réglage peut contenir un descripteur PSD entier ou une table de couleurs.
                         // La taille du bloc le borne. take() vérifie les octets avant la copie.
-                        auto v = readString(c, c.left());
+                        auto v = readString(c);
                         if (!v) return bad();
                         f.values.push_back(std::move(*v));
                     }
@@ -3110,12 +3111,12 @@ bool readDocument(Reader r, Document& doc, std::string& error)
             if (Mask m(width, height); haveHead && readMask(c, m)) entries = std::make_shared<const Mask>(std::move(m));
         } else if (is("CNTG")) {
             const uint32_t n = c.u32();
-            if (n > 10000) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
+            if (n > c.left() / 17) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
             activeCount = static_cast<int>(c.u32());
             for (uint32_t i = 0; i < n && c.ok(); ++i) {
                 CountGroup g;
                 const uint32_t len = c.u32();
-                if (len > 4096 || len > c.left()) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
+                if (len > c.left()) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
                 const uint8_t* name = c.take(len);
                 if (name) g.name.assign(reinterpret_cast<const char*>(name), len);
                 g.color.r = c.u8();
@@ -4452,6 +4453,20 @@ bool HistoryReader::states(StoredHistory& h, std::string& error)
 }
 
 } // namespace
+
+std::string unreadableLayer(const Document& doc)
+{
+    const auto far = [](int64_t v) { return std::abs(v) > kMaxCoord; };
+    const auto lost = [&](const TileBuffer& px, int x, int y) {
+        if (far(x) || far(y)) return true;
+        return std::any_of(px.tiles().begin(), px.tiles().end(), [](const auto& t) { return std::abs(int64_t{tileKeyX(t.first)}) > kMaxCoord / kTile || std::abs(int64_t{tileKeyY(t.first)}) > kMaxCoord / kTile; });
+    };
+    for (const Layer& l : doc.layers()) {
+        if (l.depth > kMaxGroups) return arg(translate("core", "Un calque est dans plus de %1 groupes l'un dans l'autre : Imagine ne pourrait pas rouvrir ce fichier."), std::to_string(kMaxGroups));
+        if (lost(l.pixels, l.x, l.y)) return arg(translate("core", "Le calque « %1 » est trop loin de l'image : Imagine ne pourrait pas rouvrir ce fichier."), l.name);
+    }
+    return {};
+}
 
 std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng)
 {
