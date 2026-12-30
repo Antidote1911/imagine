@@ -6144,10 +6144,6 @@ D: default colors — X: swap</translation>
         <translation>Opacity:</translation>
     </message>
     <message>
-        <source>Couleur</source>
-        <translation>Color</translation>
-    </message>
-    <message>
         <source>Couleur :</source>
         <translation>Color:</translation>
     </message>
