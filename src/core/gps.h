@@ -24,7 +24,7 @@ GpsRows readGps(std::span<const uint8_t> exif, const std::string& xmp);
 using CameraRows = std::array<std::string, 14>;
 CameraRows readCamera(std::span<const uint8_t> exif, const std::string& xmp);
 
-// Les blocs d'un fichier JPEG, PNG, WebP ou TIFF
+// Les blocs d'un fichier JPEG, PNG, WebP, TIFF ou RAW
 struct MetadataBlocks {
     std::span<const uint8_t> exif;
     std::string xmp;

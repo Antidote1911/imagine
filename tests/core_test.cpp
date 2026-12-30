@@ -24204,7 +24204,38 @@ static void testRawContainersExif462()
     const Bytes canon{0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48};
     const Bytes cr3 = join(box("ftyp", {'c', 'r', 'x', ' ', 0, 0, 0, 1, 'c', 'r', 'x', ' '}), box("moov", box("uuid", join(join(canon, box("CMT1", one)), box("CMT2", two)))));
     CHECK(rows(cr3));
-    for (const Bytes& file : {raf, cr3, whole(0x55)})
+    // Le paquet XMP : la balise 700 d'un RW2 ou d'un ORF, sinon le JPEG que l'appareil y a mis ; celui d'un RAF ; une boîte d'un CR3
+    const std::string packet = "<x:xmpmeta>note</x:xmpmeta>";
+    const Bytes xmp(packet.begin(), packet.end());
+    const auto tagged = [&](uint32_t kind, uint32_t tag, const std::string& value) {
+        Bytes sized = start(kind);
+        std::vector<Entry> linked{{271, "Marque"}, {tag, value}, {34665, "", 1}};
+        directory(sized, linked);
+        linked.back().value = uint32_t(sized.size());
+        Bytes b = start(kind);
+        directory(b, linked), directory(b, photo);
+        b.resize(b.size() + 100);
+        return b;
+    };
+    const std::string head("http://ns.adobe.com/xap/1.0/", 29); // zéro final compris
+    std::string jpeg("\xFF\xD8\xFF\xE1", 4);
+    jpeg += char(0), jpeg += char(2 + head.size() + packet.size()), jpeg += head + packet + "\xFF\xD9";
+    Bytes rafWithXmp = raf;
+    rafWithXmp.insert(rafWithXmp.end() - 2, jpeg.begin() + 2, jpeg.end() - 2);
+    big(rafWithXmp, 88, uint32_t(rafWithXmp.size() - 200));
+    const Bytes id{0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC};
+    const Bytes cr3WithXmp = join(cr3, box("uuid", join(id, xmp)));
+    const auto same = [&](const Bytes& file) {
+        const MetadataBlocks m = metadataBlocks(file);
+        return m.xmp.substr(0, packet.size()) == packet && m.xmp.size() <= packet.size() + 1 && !m.exif.empty();
+    };
+    CHECK(same(tagged(0x55, 700, packet)));
+    CHECK(same(tagged(0x4F52, 700, packet)));
+    CHECK(same(tagged(0x55, 0x2E, jpeg)));
+    CHECK(same(rafWithXmp));
+    CHECK(same(cr3WithXmp));
+    CHECK(metadataBlocks(cr3).xmp.empty() && metadataBlocks(raf).xmp.empty() && metadataBlocks(whole(0x55)).xmp.empty());
+    for (const Bytes& file : {raf, cr3, whole(0x55), rafWithXmp, cr3WithXmp, tagged(0x55, 0x2E, jpeg)})
         for (size_t n = 0; n < file.size(); ++n) metadataBlocks(std::span(file).first(n));
 }
 
