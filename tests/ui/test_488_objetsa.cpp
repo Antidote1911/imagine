@@ -257,6 +257,30 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Vu à l'écran : le premier clic refaisait la liste, et le second n'était plus un double-clic
+    void styleDoubleClick488()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        addText(c->session(), content("Essai", 40));
+        TextStylesPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* p = qobject_cast<TextStylesPanel*>(x); p && p->list()->objectName() == QLatin1String("characterStylesList")) panel = p;
+        QVERIFY(panel);
+        panel->findChild<QToolButton*>(QStringLiteral("styleNew"))->click();
+        QTRY_COMPARE(panel->list()->count(), 2);
+        QListWidget* list = panel->list();
+        const QPoint at = list->visualItemRect(list->item(1)).center();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at);
+        QVERIFY(!panel->options()->isVisible());
+        QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, at);
+        QTRY_VERIFY(QApplication::activeModalWidget() == panel->options());
+        QTest::keyClick(panel->options(), Qt::Key_Escape);
+        QVERIFY(!QApplication::activeModalWidget());
+        c->session()->setUnsaved(false);
+    }
+
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
     void statusArrowUnderMessage488()
     {
