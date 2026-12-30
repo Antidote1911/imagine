@@ -73,8 +73,8 @@ private slots:
                 QVERIFY(back);
                 QCOMPARE(back->values, step.values);
                 Session* s = w.newDocument(40, 20, true)->session();
-                s->doc().activeLayer()->pixels.fillRect({0, 0, 20, 20}, {255, 0, 0, 255});
-                s->doc().activeLayer()->pixels.fillRect({20, 0, 20, 20}, {0, 0, 255, 255});
+                s->doc().activeLayer()->pixels.fillRect({0, 0, 12, 20}, {255, 0, 0, 255}); // le bord n'est pas celui de la carte étirée
+                s->doc().activeLayer()->pixels.fillRect({12, 0, 28, 20}, {0, 0, 255, 255});
                 const auto start = s->render();
                 QVERIFY(panel->playSteps({step}));
                 results[QLatin1String(fit) + QLatin1String(edges)] = s->render();

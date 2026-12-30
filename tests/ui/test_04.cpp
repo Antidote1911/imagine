@@ -7081,6 +7081,7 @@ private slots:
             img::Document d(16, 16);
             d.color.format = {mode, depth};
             d.addLayer("Calque");
+            d.layer(0).pixels.fillRect({0, 0, 16, 16}, {90, 120, 200, 255}); // un calque vide refuse Solarisation, avec un message
             const QString path = dir.filePath(QStringLiteral("mode-%1-%2.imagine").arg(int(mode)).arg(int(depth)));
             QString error;
             QVERIFY(Session(std::move(d), QStringLiteral("mode")).writeNative(path, error) && w.openFile(path));
