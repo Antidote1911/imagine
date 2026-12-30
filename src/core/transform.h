@@ -85,6 +85,8 @@ Layer warpedLayer(const Layer& source, Rect dst, const std::function<std::pair<d
 // l'intérieur ne change pas (PhotoCraft Outline::Hard).
 Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
                          Resample method, double cell = 4, bool hard = false);
+// La boîte (x0, y0, x1, y1) où forwardWarpedLayer pose ce contenu, sans le calculer ; x1 < x0 : rien
+std::array<double, 4> forwardWarpReach(const Rect& content, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f, double cell = 4);
 // Image d'un calque par un maillage de triangles : chaque sommet va de (x, y) source à (x, y) d'arrivée
 // (verts : sx, sy, dx, dy, coordonnées du document) ; les triangles sont remplis dans l'ordre donné, les suivants
 // par-dessus, en échantillonnant la source. Hors des triangles, rien.

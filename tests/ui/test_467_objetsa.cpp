@@ -66,6 +66,82 @@ private slots:
         QVERIFY(cancelled);
     }
 
+    // Plusieurs calques à la fois dans une Déformation démesurée : la boîte reste et le dit, rien ne se calcule (PhotoCraft #6493)
+    void hugeWarpOfLayersRefused467()
+    {
+        MainWindow w;
+        CanvasWidget* c = opened(w, 1000, 800);
+        QVERIFY(c);
+        Session* s = c->session();
+        for (int i = 0; i < 2; ++i) {
+            const int at = s->doc().addLayer("Calque");
+            s->doc().layer(at).pixels.fillRect({100 + i * 300, 100, 200, 200}, {uint8_t(200 * i), 30, 30, 255});
+        }
+        s->notifyPixels(QRect(0, 0, 1000, 800));
+        const int top = s->doc().layerCount() - 1;
+        s->setActiveLayer(top);
+        s->toggleLayerSelected(top - 1);
+        const int steps = s->history().count();
+        QStringList told;
+        connect(c, &CanvasWidget::message, &w, [&](const QString& text) { told << text; });
+        connect(s, &Session::refused, &w, [&](const QString& text) { told << text; });
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Warp));
+        const QRectF box = w.tools().transform.box;
+        QCOMPARE(box, QRectF(100, 100, 500, 200));
+        w.tools().transform.warp = stretched(box, 1000);
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(!c->commitTransform());
+        QVERIFY(clock.elapsed() < 5000);
+        QVERIFY(c->isTransforming());
+        QVERIFY2(told.size() == 1 && told[0].contains(QLocale().toString(202001)), qPrintable(told.join(u'\n')));
+        w.tools().transform.warp = stretched(box, 0.5);
+        QVERIFY(c->commitTransform());
+        QTRY_VERIFY(!c->isTransforming());
+        QCOMPARE(told.size(), 1);
+        QCOMPARE(s->history().count(), steps + 1);
+        QVERIFY(std::abs(img::contentBounds(s->doc().layer(top)).w - 100) <= 2);
+        // Par la session, comme une action
+        s->setActiveLayer(top);
+        s->toggleLayerSelected(top - 1);
+        QVERIFY(s->beginTransform());
+        s->endTransformWarp(stretched(QRectF(100, 100, 250, 100), 5000), img::Resample::Bicubic);
+        QCOMPARE(told.size(), 2);
+        QCOMPARE(s->history().count(), steps + 1);
+        QVERIFY(std::abs(img::contentBounds(s->doc().layer(top)).w - 100) <= 2);
+    }
+
+    // Le résultat ne couvre que la place du contenu, et se remplit par bandes : les mêmes pixels, là où la grille se replie aussi, et
+    // un contenu au-delà de 32 768 pixels garde les siens
+    void warpKeepsPixels467()
+    {
+        img::Layer l;
+        std::vector<uint8_t> px(300 * 260 * 4);
+        quint32 v = 7;
+        for (size_t i = 0; i < px.size(); i += 4) {
+            for (int k = 0; k < 3; ++k) px[i + k] = uint8_t((v = v * 1664525 + 1013904223) >> 24);
+            px[i + 3] = 255;
+        }
+        l.pixels.writeRect({40, 30, 300, 260}, px.data(), 300 * 4);
+        const std::array<double, 4> box{0, 0, 900, 700};
+        const auto fold = [](double x, double y) { return std::pair{x + 90 * std::sin(y / 40), y + 80 * std::sin(x / 50 + y / 30)}; };
+        const auto bent = [&] { return img::forwardWarpedLayer(l, box, fold, img::Resample::Bicubic); };
+        const img::Layer spread = bent();
+        const img::Layer alone = [&] {
+            const img::SerialScope serial;
+            return bent();
+        }();
+        const img::Rect all{-200, -200, 1300, 1100};
+        QVERIFY(!img::contentBounds(spread).empty());
+        QCOMPARE(read(spread, all), read(alone, all));
+        const auto [x0, y0, x1, y1] = img::forwardWarpReach({40, 30, 300, 260}, box, fold);
+        const img::Rect got = img::contentBounds(spread);
+        QVERIFY(got.x >= x0 - 1 && got.y >= y0 - 1 && got.right() <= x1 + 2 && got.bottom() <= y1 + 2);
+        const img::Layer far = img::forwardWarpedLayer(l, box, [](double x, double y) { return std::pair{x + 60000, y}; }, img::Resample::Nearest);
+        QCOMPARE(img::contentBounds(far), (img::Rect{60040, 30, 300, 260}));
+        QCOMPARE(read(far, {60040, 30, 300, 260}), px);
+    }
+
     // Le cadre du contenu, les tuiles reprises et une image tournée, calculés par plusieurs fils, valent ce qu'un seul trouve
     void sharedTileWorkKeepsPixels467()
     {

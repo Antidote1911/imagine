@@ -9516,10 +9516,22 @@ QString Session::transformTooLarge(const img::Homography& h) const
 
 QString Session::transformTooLarge(const img::Warp& w) const
 {
-    if (!floating_ || floating_->ofPath() || floating_->outline || floating_->shape || !floating_->members.empty()) return {};
-    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
-    for (const img::P2& p : w.settled().toMesh().points) x0 = std::min(x0, p[0]), y0 = std::min(y0, p[1]), x1 = std::max(x1, p[0]), y1 = std::max(y1, p[1]);
-    return x1 > x0 && y1 > y0 ? resultTooLarge(x0, y0, x1, y1) : QString();
+    if (!floating_ || floating_->ofPath() || floating_->outline || floating_->shape) return {};
+    const img::Warp warp = w.settled();
+    const auto check = [&](const img::Rect& content) -> QString {
+        const auto [x0, y0, x1, y1] = img::forwardWarpReach(content, warp.bounds, [&](double x, double y) { return warp.map(x, y); });
+        return x1 > x0 && y1 > y0 ? resultTooLarge(x0, y0, x1, y1) : QString();
+    };
+    const Floating& f = *floating_;
+    if (f.members.empty()) return check(toRect(floatingBox()));
+    for (size_t k = 0; k < f.members.size(); ++k) {
+        const Floating::Part* part = f.part(k);
+        const img::Layer& l = f.originals[k];
+        if (!part && (l.shape || l.fill || l.group || (!l.hasPixels() && !l.smart))) continue; // rien que des tracés
+        if (check(part ? part->frame : l.bounds()).isEmpty()) continue; // bounds() compte des tuiles entières, sans les lire
+        if (const QString why = check(part ? part->frame : img::contentBounds(l)); !why.isEmpty()) return why;
+    }
+    return {};
 }
 
 void Session::endTransform(const img::Affine* m, img::Resample method, const QString& label)
