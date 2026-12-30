@@ -216,6 +216,11 @@ bool CanvasWidget::sliceKey(QKeyEvent* e)
     case Qt::Key_Down: delta = {0, step}; break;
     default: return false;
     }
+    if (cutting && viewTransformed()) { // l'axe du document que la flèche suit à l'écran, dans une vue tournée ou retournée
+        const QTransform view = viewRotation().inverted();
+        const QPointF along = view.map(QPointF(delta)) - view.map(QPointF());
+        delta = (along * (step / std::max(std::hypot(along.x(), along.y()), 1e-9))).toPoint();
+    }
     if (!cutting || !e->isAutoRepeat()) session_->moveSlicesBy(delta, tr("Déplacer la tranche"));
     return true;
 }
