@@ -248,6 +248,13 @@ private slots:
         QCOMPARE(drawn("<?xml-stylesheet type='text/css' href='" + css.toUtf8() + "'?><svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><rect width='9' height='9' style='fill:#ff0000'/></svg>", &lost)
                      .pixelColor(4, 4), QColor(255, 0, 0));
         QVERIFY(drawn("<svg xmlns='http://www.w3.org/2000/svg' width='40000' height='9'><rect width='9' height='9'/></svg>", &lost).isNull());
+        QByteArray bomb = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='9' height='9'><g id='a0'><rect width='2' height='2'/></g>";
+        for (int i = 1; i <= 9; ++i) {
+            bomb += "<g id='a" + QByteArray::number(i) + "'>";
+            for (int k = 0; k < 10; ++k) bomb += "<use xlink:href='#a" + QByteArray::number(i - 1) + "'/>";
+            bomb += "</g>";
+        }
+        QVERIFY(drawn(bomb + "</svg>", &lost).isNull()); // un milliard de carrés en vingt lignes
         QByteArray heavy(kSquare);
         heavy.insert(heavy.size() - 6, QByteArray(16 * 1024 * 1024, ' '));
         QVERIFY(drawn(heavy, &lost).isNull());
