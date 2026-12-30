@@ -137,7 +137,7 @@ int liveGradientConvertTarget(const Document& d)
     if (l.video) return -1; // vide à cette image, un calque vidéo peut avoir des pixels sur les autres
     // Un verrou ou un groupe masqué autour du calque compte comme le sien
     if (l.allLocks() != 0 || !d.shown(i) || l.mask || l.vmask) return -1;
-    return contentBounds(l).empty() ? i : -1;
+    return hasContent(l) ? -1 : i;
 }
 
 std::vector<LiveStop> liveStops(const FillContent& f, bool opacity)

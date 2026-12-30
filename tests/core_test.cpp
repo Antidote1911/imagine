@@ -8661,6 +8661,47 @@ static void testSmoothingPerSampleAndCorners()
     CHECK(!s.waiting() && out.back().y == 50);
 }
 
+// hasContent répond comme contentBounds, dans toutes les profondeurs ; un masque lu d'octets ne garde ni tuile vide ni reste
+static void testContentAndSparseMasks476()
+{
+    const Rect canvas{0, 0, 700, 600};
+    for (const auto& [mode, sample] : {std::pair{ColorMode::Rgb, SampleType::U8}, {ColorMode::Rgb, SampleType::U16}, {ColorMode::Rgb, SampleType::F32}, {ColorMode::Cmyk, SampleType::U16}}) {
+        DocumentColor color;
+        color.format = {mode, sample};
+        for (const Rect dot : {Rect{}, Rect{3, 4, 1, 1}, Rect{511, 300, 1, 1}, Rect{690, 590, 60, 60}, Rect{-90, 20, 30, 30}})
+            for (const float alpha : {0.f, 0.0005f, 1.f}) {
+                Plane p;
+                p.x = -37, p.y = 21;
+                const bool plain = color.format.plainRgb8();
+                if (!plain) p.pixels.setColor(std::make_shared<const DocumentColor>(color));
+                if (!dot.empty()) {
+                    const Rect at = dot.translated(-p.x, -p.y);
+                    if (plain) p.pixels.fillRect(at, {0, 0, 0, static_cast<uint8_t>(alpha * 255)});
+                    else {
+                        const auto n = static_cast<size_t>(color.format.channels());
+                        std::vector<float> px(static_cast<size_t>(at.w) * static_cast<size_t>(at.h) * n);
+                        for (size_t i = n - 1; i < px.size(); i += n) px[i] = alpha;
+                        writeNative(p.pixels, color, at, px.data());
+                    }
+                }
+                CHECK(hasContent(p) == !contentBounds(p).empty());
+                CHECK(hasContent(p, canvas) == !contentBounds(p).intersected(canvas).empty());
+                CHECK(hasContent(p) == (!dot.empty() && (plain ? alpha == 1 : alpha > 0)));
+            }
+    }
+    std::vector<uint8_t> v(static_cast<size_t>(canvas.w) * static_cast<size_t>(canvas.h));
+    const auto mask = [&] { return Mask::fromBytes(canvas.w, canvas.h, v.data(), canvas.w); };
+    CHECK(mask().empty() && mask() == Mask(canvas.w, canvas.h));
+    v[static_cast<size_t>(canvas.w) * 599 + 699] = 1; // le dernier pixel, dans une tuile coupée
+    v[static_cast<size_t>(canvas.w) * 255 + 255] = 200;
+    CHECK(mask().bounds() == (Rect{255, 255, 445, 345}) && mask().at(699, 599) == 1 && mask().at(255, 255) == 200 && mask().at(0, 0) == 0);
+    CHECK(!mask().tile(1, 0) && !mask().tile(0, 2) && mask().tile(2, 2));
+    std::ranges::fill(v, uint8_t(255));
+    CHECK(mask() == Mask::all(canvas.w, canvas.h));
+    v[0] = 0;
+    CHECK(mask().at(0, 0) == 0 && mask().at(1, 0) == 255 && mask().tile(1, 1) == Mask::all(canvas.w, canvas.h).tile(1, 1));
+}
+
 // Un dégradé, une couleur ou un motif répartis sur les rangées de tuiles : les pixels et les tuiles d'un seul fil
 static void testFillsSpreadOverTiles476()
 {
@@ -61681,6 +61722,7 @@ static void testEllipseEdge()
     X(testHeldBrushKeepsItsArc476) \
     X(testMagicErasePixelByPixel476) \
     X(testFillsSpreadOverTiles476) \
+    X(testContentAndSparseMasks476) \
     X(testFiltersApart476) \
     X(testAbr) \
     X(testStrokeTail) \

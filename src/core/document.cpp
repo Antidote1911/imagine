@@ -1572,7 +1572,7 @@ int Document::emptyPixelLayer() const
     const Layer* l = activeLayer();
     if (!l || l->background || l->group || !l->hasPixels() || l->text || l->smart || l->shape || l->frame || l->artboard || l->video) return -1;
     if (!l->visible || l->mask || l->vmask || l->clipped || (l->allLocks() & (LockAll | LockPixels | LockTransparency))) return -1;
-    return contentBounds(*l).empty() ? active() : -1;
+    return img::hasContent(*l) ? -1 : active();
 }
 
 bool Document::stampVisible(std::string name)

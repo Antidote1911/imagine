@@ -2085,7 +2085,7 @@ bool LayersPanel::passes(int i) const
                 if (l.text) // un texte vide ou fait de blancs seuls (PhotoCraft #27847)
                     return QString::fromStdString(l.text->text).trimmed().isEmpty();
                 return l.hasPixels() && !l.shape && !l.smart && img::psd::cachedSmartSource(l) == img::psd::SmartSource::None
-                       && img::contentBounds(l).empty();
+                       && !img::hasContent(l);
             case 3: return l.link != 0;
             case 4: return l.clipped;
             case 5: return l.mask.has_value();

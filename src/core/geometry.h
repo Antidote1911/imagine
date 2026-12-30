@@ -17,6 +17,9 @@ enum class Turn : uint8_t { Rotate180, Rotate90Cw, Rotate90Ccw, FlipHorizontal, 
 
 // Rectangle exact des pixels non transparents du calque, dans le document (vide si le calque est vide).
 Rect contentBounds(const Plane& layer);
+// Un pixel non transparent dans area (du document) ? S'arrête au premier trouvé
+bool hasContent(const Plane& layer, Rect area);
+bool hasContent(const Plane& layer); // où que ce soit : contentBounds n'est pas vide
 // Pour un masque ou une couche alpha : rectangle des valeurs qui diffèrent de celle du fond.
 Rect coverageBounds(const Plane& mask);
 // Ce que montrent des calques copiés, dans doc : leurs pixels sous leurs masques, un groupe par ses enfants visibles. Une

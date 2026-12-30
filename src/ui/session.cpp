@@ -5465,7 +5465,7 @@ bool Session::focusAreaMerged() const
 {
     if (grayTarget() || !allColorsTargeted()) return true;
     const img::Layer* l = doc_.activeLayer();
-    return l && l->hasPixels() && doc_.hasSelection() && img::contentBounds(*l).empty();
+    return l && l->hasPixels() && doc_.hasSelection() && !img::hasContent(*l);
 }
 
 bool Session::focusAreaSelectsNothing() const
@@ -9992,13 +9992,13 @@ bool Session::canPuppetWarp(bool whole) const
     if (warpsSeveral()) return false;
     if (l && l->smart) {
         if (!l->visible || floating_ || !l->smart->contents || !smartFilterTarget() || l->pixelsLocked()) return false;
-        return !(whole && doc_.hasSelection()) && !img::contentBounds(*l).empty();
+        return !(whole && doc_.hasSelection()) && img::hasContent(*l);
     }
     // L'arrière-plan : la Marionnette, sur ses pixels sélectionnés, sauf en Couleurs indexées (PhotoCraft #29674)
     if (l && l->background && (whole || !doc_.hasSelection() || doc_.color.format.mode == img::ColorMode::Indexed || !allColorsTargeted())) return false;
     if (!l || !l->visible || floating_ || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->frame) return false;
     if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask)) return false;
-    return !img::contentBounds(*l).empty();
+    return img::hasContent(*l);
 }
 
 bool Session::puppetWarpNeedsPixels() const
@@ -12737,7 +12737,7 @@ bool Session::textBecomesPixels(const img::TextContent& t) const
     // En Multicouche 8 bits, sur l'arrière-plan vide seul, vers toutes les encres ou celle qui est ciblée (PhotoCraft #17919)
     return doc_.color.format.sample == img::SampleType::U8 && !inQuickMask() && !doc_.maskView && !editingMask() &&
            (spotTarget() || allInks()) && std::ranges::all_of(doc_.layers(), [&](const img::Layer& l) {
-        return l.text ? &l == doc_.activeLayer() : l.background && img::contentBounds(l).empty();
+        return l.text ? &l == doc_.activeLayer() : l.background && !img::hasContent(l);
     });
 }
 

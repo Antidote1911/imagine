@@ -15085,7 +15085,7 @@ std::optional<QRectF> CanvasWidget::videoControlsFrame() const
     const img::Document& doc = session_->doc();
     const img::Layer* l = doc.activeLayer();
     if (!l || !img::isVideo(*l) || !l->video->path.empty() || doc.selectedLayers().size() != 1 || doc.hasSelection() || session_->hasFloatingPixels() ||
-        session_->maskTransformTarget() || !session_->transformMembers().empty() || img::contentBounds(*l).empty())
+        session_->maskTransformTarget() || !session_->transformMembers().empty() || !img::hasContent(*l))
         return std::nullopt;
     return QRectF(session_->docRect());
 }
