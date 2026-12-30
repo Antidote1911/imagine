@@ -9243,8 +9243,13 @@ bool Session::beginTransformMany(const std::vector<int>& members, bool whole, bo
     }
     f.rect = toQRect(frame);
     f.image = QImage(frame.w, frame.h, QImage::Format_RGBA8888_Premultiplied);
-    f.image.fill(Qt::transparent);
-    only.composite(frame, f.image.bits(), f.image.bytesPerLine());
+    uchar* const drawnBits = f.image.bits();
+    img::parallelFor(static_cast<size_t>((frame.h + img::kTile - 1) / img::kTile), [&](size_t band) {
+        const img::Rect part = frame.intersected({frame.x, frame.y + static_cast<int>(band) * img::kTile, frame.w, img::kTile});
+        uchar* const row = drawnBits + static_cast<qsizetype>(part.y - frame.y) * f.image.bytesPerLine();
+        std::memset(row, 0, static_cast<size_t>(part.h) * static_cast<size_t>(f.image.bytesPerLine()));
+        only.composite(part, row, f.image.bytesPerLine());
+    });
     // Pendant la transformation, ils sont cachés : l'aperçu les remplace
     for (int i : members) doc_.layer(i).visible = false;
     floating_ = std::move(f);
