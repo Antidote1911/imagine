@@ -110,6 +110,8 @@ private:
     Entry* find(const QString& id, int* group = nullptr) { return const_cast<Entry*>(std::as_const(*this).find(id, group)); }
     void relayout();
     void place();
+    QRect placeInWindow();
+    void lift(); // au-dessus des fenêtres flottantes que le volet croise
     void updateVisibility();
     bool trackDrag(QObject* watched, QEvent* event);
 
@@ -120,6 +122,7 @@ private:
     QFrame* flyout_ = nullptr;
     QPointer<QWidget> grown_; // la fenêtre flottante élargie pour le volet, et sa taille d'avant
     QSize grownFrom_;
+    bool lifting_ = false;
     QTabBar* tabs_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     bool left_ = false;

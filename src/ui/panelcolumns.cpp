@@ -781,6 +781,8 @@ void MainWindow::refreshColumns()
             if (top) header->setLeftSide(onLeft(column));
         }
         area->layout()->setContentsMargins(0, top ? kHeaderHeight : 0, 0, 0);
+        // ADS ne compte pas la bande de tête dans la hauteur minimale : dans une fenêtre basse, le bas du panneau était coupé
+        if (!isReduced(area)) area->setMinimumHeight(top ? area->minimumSizeHint().height() + kHeaderHeight : 0);
     }
     fitReducedGroups();
     watchBottomRows();

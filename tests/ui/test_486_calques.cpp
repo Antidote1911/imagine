@@ -109,6 +109,48 @@ private slots:
         QVERIFY(icons->flyout()->x() <= left + icons->width() + 2);
     }
 
+    // Le volet d'une icône passe au-dessus de l'image flottante qu'il croise, puis revient dans la fenêtre
+    void flyoutAboveAFloatingDocument()
+    {
+        MainWindow w;
+        w.show();
+        w.newDocument(100, 80, true);
+        PanelIcons* icons = w.panelIcons();
+        QTRY_VERIFY(icons->isVisible());
+        icons->open(QStringLiteral("history"));
+        QVERIFY(icons->flyout() && !icons->flyout()->isWindow());
+        const QPoint at = icons->flyout()->mapToGlobal(QPoint(0, 0));
+        icons->close();
+        auto* area = w.findChild<DocumentArea*>();
+        area->floatDocument(w.currentCanvas());
+        QWidget* frame = w.currentCanvas()->window();
+        QVERIFY(frame != &w);
+        frame->move(at - QPoint(30, 30));
+        icons->open(QStringLiteral("history"));
+        QVERIFY(icons->flyout() && icons->flyout()->isWindow());
+        QCOMPARE(icons->flyout()->pos().y(), at.y());
+        QCOMPARE(icons->flyout()->geometry().right() + 2, icons->mapToGlobal(QPoint(0, 0)).x()); // contre la colonne
+        QTest::keyClick(icons->flyout(), Qt::Key_Escape);
+        QVERIFY(!icons->flyout());
+        area->arrange(DocumentArea::Layout::Tabs);
+        icons->open(QStringLiteral("history"));
+        QVERIFY(icons->flyout() && !icons->flyout()->isWindow());
+        icons->close();
+    }
+
+    // Fenêtre basse : le panneau Couleur garde sa rangée de valeurs entière
+    void colorPanelIsNotCutInALowWindow()
+    {
+        MainWindow w;
+        w.resize(1280, 720);
+        w.show();
+        w.newDocument(100, 80, true);
+        auto* color = w.findChild<ColorPanel*>();
+        QTRY_VERIFY(color->isVisible());
+        QTest::qWait(300);
+        QCOMPARE(color->visibleRegion().boundingRect().height(), color->height());
+    }
+
     // Panneau Couleur étroit : le code hexadécimal passe au-dessus des trois valeurs, rien ne se recouvre
     void narrowColorPanelStacksItsFields()
     {

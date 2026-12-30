@@ -11,12 +11,14 @@
 #include <QDropEvent>
 #include <algorithm>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QStackedWidget>
 #include <QTabBar>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -270,7 +272,7 @@ void PanelIcons::open(const QString& id)
     int group = -1;
     const Entry* entry = find(id, &group);
     if (!entry || entry->detached) return;
-    if (flyout_ && flyout_->parentWidget() != window()) flyout_->setParent(window());
+    if (flyout_ && ((flyout_->isWindow() && flyout_->isHidden()) || flyout_->parentWidget() != window())) flyout_->setParent(window(), Qt::Widget);
     if (!flyout_) {
         // Volet posé sur la fenêtre, au-dessus des panneaux : bande d'onglets, puis le contenu du panneau
         flyout_ = new QFrame(window());
@@ -321,6 +323,7 @@ void PanelIcons::open(const QString& id)
     place();
     flyout_->show();
     flyout_->raise();
+    lift();
     qApp->installEventFilter(this);
     emit openChanged(id);
 }
@@ -328,8 +331,38 @@ void PanelIcons::open(const QString& id)
 // Le volet s'ouvre à côté de la colonne, vers l'image, son haut à la hauteur de l'icône, sans sortir de la fenêtre
 void PanelIcons::place()
 {
+    if (!flyout_ || !find(open_)) return;
+    QRect at = placeInWindow();
+    if (flyout_->isWindow()) at.moveTopLeft(window()->mapToGlobal(at.topLeft()));
+    flyout_->setGeometry(at);
+}
+
+// Posé dans la fenêtre, le volet passerait sous une image ou un panneau flottant : il devient alors une fenêtre à son tour.
+// Wayland ne laisse pas placer une fenêtre : le volet y reste dans la sienne.
+void PanelIcons::lift()
+{
+    if (!flyout() || qobject_cast<ads::CFloatingDockContainer*>(window()) || QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) return;
+    if (!flyout_->isWindow()) {
+        const QRect at(flyout_->mapToGlobal(QPoint(0, 0)), flyout_->size());
+        const QWidgetList tops = QApplication::topLevelWidgets();
+        if (std::none_of(tops.begin(), tops.end(), [&](const QWidget* t) {
+                return t->isVisible() && t->parentWidget() && t->parentWidget()->window() == window()
+                       && (t->windowType() == Qt::Tool || qobject_cast<const ads::CFloatingDockContainer*>(t)) && t->frameGeometry().intersects(at);
+            }))
+            return;
+        flyout_->setParent(window(), Qt::Tool | Qt::FramelessWindowHint);
+        flyout_->setWindowTitle(find(open_)->panel.title);
+        flyout_->setAttribute(Qt::WA_ShowWithoutActivating);
+        flyout_->setAttribute(Qt::WA_X11NetWmWindowTypeDialog);
+        place();
+        flyout_->show();
+    }
+    flyout_->raise();
+}
+
+QRect PanelIcons::placeInWindow()
+{
     const Entry* entry = find(open_);
-    if (!flyout_ || !entry) return;
     QWidget* w = window();
     const QSize hint = entry->panel.content->sizeHint().expandedTo(entry->panel.content->minimumSize()); // un panneau peut demander plus
     int tabsWidth = 0; // tous les onglets visibles, sans flèches de défilement
@@ -346,14 +379,13 @@ void PanelIcons::place()
         }
         const int x = column.x() + this->width() + 1;
         w->resize(w->size().expandedTo(QSize(x + width, column.y() + height)));
-        flyout_->setGeometry(x, column.y(), w->width() - x, w->height() - column.y());
-        return;
+        return {x, column.y(), w->width() - x, w->height() - column.y()};
     }
     int top = entry->button->mapTo(w, QPoint(0, 0)).y();
     top = std::max(0, std::min(top, w->height() - height - 4));
     // Fenêtre étroite : le volet recouvre la colonne plutôt que de sortir par le bord
     const int x = left_ ? column.x() + this->width() + 1 : column.x() - width - 1;
-    flyout_->setGeometry(std::max(0, std::min(x, w->width() - width)), top, std::min(width, w->width()), height);
+    return {std::max(0, std::min(x, w->width() - width)), top, std::min(width, w->width()), height};
 }
 
 void PanelIcons::setShown(const QStringList& ids)
@@ -565,11 +597,22 @@ bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
         const QWidget* host = window()->parentWidget() ? window()->parentWidget()->window() : nullptr;
         if (autoCollapse_ && !inside && (w->window() == window() || w->window() == host)) close();
     } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && flyout()
-               && watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == window()
+               && watched->isWidgetType() && (static_cast<QWidget*>(watched)->window() == window() || static_cast<QWidget*>(watched)->window() == flyout_)
                && !namesInPlace(static_cast<QWidget*>(watched)) && !gestureOn(watched)) {
         close();
         return true;
-    } else if ((event->type() == QEvent::Resize && watched == window()) ||
+    } else if (event->type() == QEvent::Close && watched == flyout_) {
+        close();
+        return true;
+    } else if ((event->type() == QEvent::WindowActivate || event->type() == QEvent::Show) && watched != flyout_ && watched->isWidgetType()
+               && static_cast<QWidget*>(watched)->windowType() == Qt::Tool && !lifting_) {
+        // Une fenêtre flottante vient devant : le volet repasse au-dessus
+        lifting_ = true;
+        QTimer::singleShot(0, this, [this] {
+            lifting_ = false;
+            lift();
+        });
+    } else if (((event->type() == QEvent::Resize || (event->type() == QEvent::Move && flyout_ && flyout_->isWindow())) && watched == window()) ||
                (event->type() == QEvent::LayoutRequest && stack_ && watched == stack_->currentWidget())) {
         // Le contenu peut grandir une fois ouvert, par exemple en vue étendue de l'histogramme.
         place();
