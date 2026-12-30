@@ -2459,32 +2459,39 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
     if (edit.mask) {
         // Ne calculer que la partie exposée, au zoom courant. Les glyphes découpent
         // le voile et laissent voir le canevas d’origine, même sur un fond transparent.
-        const QRect area = picture.document.toAlignedRect().intersected(exposed);
-        QImage veil(area.size(), QImage::Format_RGBA8888_Premultiplied);
+        // En pixels de l'écran : à une densité fractionnaire, une image en points de Qt répéterait et perdrait des colonnes
+        const QTransform to = p.deviceTransform();
+        const bool upright = to.type() <= QTransform::TxScale;
+        const double ratio = p.device()->devicePixelRatioF();
+        const QTransform grid = upright ? to : QTransform::fromScale(ratio, ratio);
+        const QRect cells = grid.mapRect(picture.document.intersected(exposed)).toAlignedRect();
+        const QTransform toVeil = grid * QTransform::fromTranslate(-cells.x(), -cells.y());
+        const QRectF area = grid.inverted().mapRect(QRectF(cells));
+        QImage veil(cells.size(), QImage::Format_RGBA8888_Premultiplied);
         if (!veil.isNull()) {
             veil.fill(Qt::transparent);
             const auto& options = tools_->quickMaskOptions;
             const auto& rgb = options.color;
             if (rgb == std::array<float, 3>{1, 0, 0} && options.opacity == .5f) {
                 QPainter backdrop(&veil);
-                backdrop.translate(-area.topLeft());
-                paintPicture(backdrop, picture, area);
+                backdrop.setTransform(toVeil);
+                paintPicture(backdrop, picture, area.toAlignedRect());
                 backdrop.end();
                 linearMaskTint(veil);
             } else {
                 // Une couleur ou une opacité personnalisée utilise le mélange ordinaire
                 // du peintre. Le texte reste en clair même en mode Zones sélectionnées.
                 QPainter tint(&veil);
-                tint.fillRect(picture.document.translated(-area.topLeft()), QColor::fromRgbF(rgb[0], rgb[1], rgb[2], options.opacity));
+                tint.setTransform(toVeil);
+                tint.fillRect(picture.document, QColor::fromRgbF(rgb[0], rgb[1], rgb[2], options.opacity));
             }
             QPainter v(&veil);
             v.setCompositionMode(QPainter::CompositionMode_DestinationOut);
-            v.translate(-area.topLeft());
-            v.setTransform(m, true);
+            v.setTransform(m * toVeil);
             const QColor black(Qt::black);
             paintText(v, edit.t, *from->textLayout_, &black);
             v.end();
-            p.drawImage(area.topLeft(), veil);
+            p.drawImage(area, veil);
         }
     }
     p.setTransform(m, true);
