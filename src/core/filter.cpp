@@ -1082,10 +1082,11 @@ void radialBlur(FloatImage& px, int w, int h, Rect frame, float amount, RadialMe
                     add(cx + dx * c - dy * s, cy + dx * s + dy * c);
                 }
             } else {
-                const float span = amount / 200;
+                // Des deux côtés du pixel, jusqu'à quantité/500 du rayon : les traînées mesurées dans Photoshop (PhotoCraft #30121)
+                const float span = amount / 250;
                 const int n = intervals(span * r);
                 for (int i = 0; i <= n; ++i) {
-                    const float k = 1 - span * static_cast<float>(i) / n;
+                    const float k = 1 + (static_cast<float>(i) / n - 0.5f) * span;
                     add(cx + dx * k, cy + dy * k);
                 }
             }
@@ -1588,7 +1589,7 @@ namespace {
 void windStreaks(FloatImage& px, const std::vector<float>& luma, int w, int h, int x0, int y0, bool blast, bool fromRight, uint32_t seed, bool rgb)
 {
     if (w <= 0 || h <= 0) return;
-    const int lmax = blast ? 40 : 16, d = fromRight ? -1 : 1; // les traînées vont dans le sens du vent
+    const int lmax = blast ? 50 : 16, d = fromRight ? -1 : 1; // les traînées vont dans le sens du vent
     const auto light = [&](int x, int y) { return luma[static_cast<size_t>(y) * w + std::clamp(x, 0, w - 1)]; };
     const auto at = [&](int x, int y) { return &px[(static_cast<size_t>(y) * w + std::clamp(x, 0, w - 1)) * 4]; };
     // Une traînée ne part que là où l'image s'assombrit sous le vent (#32455). En RVB, une baisse de deux niveaux de luminance
@@ -1609,9 +1610,13 @@ void windStreaks(FloatImage& px, const std::vector<float>& luma, int w, int h, i
                 const int sx = x - d * k;
                 const float bright = light(sx, y), edge = edgeAt(bright, light(sx + d, y));
                 if (edge <= 0 || bright <= target) continue;
-                const float hv = hash01(x0 + sx, docY, 44, seed), len = std::max(1.0f, hv * hv * static_cast<float>(lmax));
+                // Bourrasque : des traînées unies de 10, 20, 30, 40 ou 50 pixels, trois bords sur huit n'en ayant aucune ; Vent s'estompe
+                // (PhotoCraft #32457)
+                const float hv = hash01(x0 + sx, docY, 44, seed);
+                const int step = static_cast<int>(hv * 8);
+                const float len = !blast ? std::max(1.0f, hv * hv * static_cast<float>(lmax)) : step >= 1 && step <= 5 ? static_cast<float>(step * 10) : 0;
                 if (static_cast<float>(k) > len) continue;
-                const float wgt = edge * (1 - static_cast<float>(k) / (len + 1)), gain = wgt * (bright - target);
+                const float wgt = blast ? edge : edge * (1 - static_cast<float>(k) / (len + 1)), gain = wgt * (bright - target);
                 if (gain > most) {
                     most = gain;
                     weight = wgt;
@@ -1621,7 +1626,7 @@ void windStreaks(FloatImage& px, const std::vector<float>& luma, int w, int h, i
             if (most <= 0) continue;
             float* o = &res[(static_cast<size_t>(y) * w + x) * 4];
             const float* s = at(from, y);
-            for (int c = 0; c < 4; ++c) o[c] += (s[c] - o[c]) * weight;
+            for (int c = 0; c < 4; ++c) o[c] = weight == 1 ? s[c] : o[c] + (s[c] - o[c]) * weight;
         }
     });
     px = std::move(res);
@@ -2332,14 +2337,20 @@ static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scal
         return top + (bot - top) * ay;
     };
     const float fmw = static_cast<float>(mw), fmh = static_cast<float>(mh);
+    // Étirée, la carte aligne son premier pixel sur celui de l'image (PhotoCraft #27274). En double, le produit d'abord : un pixel
+    // qui tombe sur une case ne lit qu'elle, sinon une trace de la voisine fait passer Reboucler au bord opposé
+    const auto stretched = [scale](float at, float span, float size) {
+        if (scale == 1 && span == size) return at;
+        return static_cast<float>((static_cast<double>(at) - 0.5 * scale) * size / span + 0.5);
+    };
     const auto near = [levels](float s) { return levels ? 1e-3 : 1e-3 + std::abs(s) * 128 / 65535.0; };
     const double nearX = near(sx), nearY = near(sy);
     remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> {
         const float lx = x - static_cast<float>(frame.x), ly = y - static_cast<float>(frame.y);
         float u, v;
         if (stretch) {
-            u = lx / fw * fmw;
-            v = ly / fh * fmh;
+            u = stretched(lx, fw, fmw);
+            v = stretched(ly, fh, fmh);
         } else {
             u = std::fmod(lx / scale, fmw); // la carte juxtaposée garde ses pixels, même sur une image réduite
             v = std::fmod(ly / scale, fmh);

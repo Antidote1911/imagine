@@ -488,10 +488,11 @@ ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& se
             if (doc.layer(i).uid == uid) return i;
         return -1;
     };
+    // Une variable répétée dans un fichier : sa première valeur, celle que montre la boîte, est la seule appliquée
     // Un texte remplacé sur un calque verrouillé (Tout verrouiller) : rien de l'ensemble ne s'applique
     for (const DataValue& v : set.values) {
         const VariableDef* def = vars.def(v.variable);
-        if (!def || def->kind != VarKind::Text || v.kind != VarKind::Text) continue;
+        if (!def || set.get(v.variable) != &v || def->kind != VarKind::Text || v.kind != VarKind::Text) continue;
         const int i = layerOf(def->layer);
         if (i >= 0 && doc.layer(i).text && (doc.layer(i).locks & LockAll)) return ApplyResult::LockedText;
     }
@@ -499,7 +500,7 @@ ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& se
     std::map<std::string, std::shared_ptr<const Document>> images;
     for (const DataValue& v : set.values) {
         const VariableDef* def = vars.def(v.variable);
-        if (!def || def->kind != VarKind::Pixels || v.kind != VarKind::Pixels) continue;
+        if (!def || set.get(v.variable) != &v || def->kind != VarKind::Pixels || v.kind != VarKind::Pixels) continue;
         const int i = layerOf(def->layer);
         if (i < 0) continue;
         if (doc.layer(i).fill || doc.layer(i).shape) {
@@ -516,7 +517,7 @@ ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& se
     }
     for (const DataValue& v : set.values) {
         const VariableDef* def = vars.def(v.variable);
-        if (!def || def->kind != v.kind) continue; // une valeur d'un autre type que la variable : ignorée
+        if (!def || set.get(v.variable) != &v || def->kind != v.kind) continue; // une valeur d'un autre type que la variable : ignorée
         const int i = layerOf(def->layer);
         if (i < 0) continue;
         Layer& l = doc.layer(i);

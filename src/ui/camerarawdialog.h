@@ -36,7 +36,7 @@ public:
     ~CameraRawDialog() override;
 
     img::CameraRaw settings() const; // avec la courbe du document, que le filtre garde
-    void opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop = {}, bool edit = false);
+    void opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop, const img::RawCurve& curve, bool edit = false);
     const img::RawCrop& crop() const { return crop_; }
     void setSettings(const img::CameraRaw& s, bool record = true);
     void setRecipe(const img::CameraRaw& s, const img::RawCrop& crop); // les réglages et le cadrage, en un état d'historique

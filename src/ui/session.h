@@ -1315,6 +1315,8 @@ public:
     int duplicatePath(int index, const QString& name = {}); // en une étape ; sans nom, pathCopyName
     QString pathCopyName(const QString& name) const;       // « … copie », puis « … copie 2 » si ce nom est pris (PhotoCraft #31588)
     void deletePath(int index, const QString& label = {}); // label : le nom de l'état (par défaut selon le tracé)
+    void addSavedPath(img::Path path, const QString& name, const QString& label); // après les tracés enregistrés, et choisi
+    QString nextPastedPathName() const; // « Tracé collé n »
     QString nextPathName() const; // « Tracé n »
     // Symétrie de peinture (règles de PhotoCraft, symmetry_cmds.rs) : gardée dans les tracés du document, elle suit donc
     // l'historique et l'enregistrement. Celle qui est en vigueur, lue dans son tracé tel qu'il est maintenant :
@@ -1459,6 +1461,8 @@ public:
     // Filtre appliqué tout de suite à la cible (calque ou masque), un état d'historique
     bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false,
                         const std::optional<img::Displacement>& displacement = {});
+    // Le filtre d'une commande, sur le calque, le masque ou la couche d'un grand document, finira dans un autre fil (changeWhole)
+    bool changesTargetLate() const;
     void previewFilter(const Filter& filter);
     // L'aperçu calculé dans un autre fil (LivePreview) : la cible sans l'aperçu, ou rien s'il doit passer par previewFilter ;
     // puis chaque résultat, avec la zone qu'il change
@@ -1656,7 +1660,8 @@ public:
         bool sampleAllLayers = false;
         bool targetMask = false;
     };
-    bool canSelectAndMask() const; // une sélection, ou un masque de fusion sur le calque actif
+    bool canSelectAndMask() const;
+    bool selectAndMaskMode() const; // ni Bitmap ni Couleurs indexées // une sélection, ou un masque de fusion sur le calque actif
     img::Mask selectAndMaskStart(bool targetMask) const;
     RefineOutput defaultRefineOutput() const;
     // Les sorties Nouveau document rendent le document dans newDocument, que la fenêtre ouvre
@@ -1734,6 +1739,9 @@ public:
     // Aligner (0 à 5 : bords supérieurs, centres verticaux, bords inférieurs, bords gauches, centres horizontaux,
     // bords droits) ou répartir (6 à 11, dans le même ordre) les tranches choisies
     bool alignSlices(int mode);
+    std::vector<int> guideShapes() const; // Nouveaux repères d'après la forme : les formes visibles choisies, ou celles des groupes choisis
+    bool deletesEveryLayer() const;       // Supprimer ne laisserait aucun calque
+    int statusItem = -1;                  // l'information de la barre d'état de ce document (PhotoCraft #27867)
     bool slicesLocked() const { return slicesLocked_; } // Affichage › Verrouiller les tranches
     // Repères : label vide = sans état d'historique (pendant un glisser)
     // Un nouveau repère sans couleur à lui prend celle des préférences du moment et la garde ; sur un plan de travail, il suit
@@ -2291,6 +2299,7 @@ private:
     img::Rect fillTarget(img::Plane& target, const std::function<img::Rect(const img::Rect&)>& paint, const img::Mask& area);
     img::Rect fillTarget(img::Plane& target, const img::ToolColor& color, const img::Mask& area, const img::FillOptions& options);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
+    bool changeTarget(const Filter& filter, const QString& label);
     struct FadeSource {
         int step;
         const img::Plane *before, *after; // dans l'historique, pour la durée de l'aperçu

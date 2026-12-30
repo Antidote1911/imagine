@@ -190,6 +190,7 @@ public:
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
     void addRow(const QString& label, QWidget* field);
     void addRow(QWidget* wide);
+    void nameKey(QWidget* field); // Alt + la première lettre du nom de la ligne va au champ
     void addBeside(QWidget* field, int rows); // à droite des dernières lignes
     int rowCount() const { return rows_; } // la prochaine ligne
     void enableRows(int from, int to, bool on);
@@ -272,6 +273,9 @@ public:
     enum class Pickers : uint8_t { None, Image, Rows };
     // Pipette « Balance des blancs » de Vibrance
     QToolButton* whiteBalancePicker(std::function<void(const std::array<float, 3>&)> picked);
+    // Bouton « Cliquer et faire glisser dans l'image » de Courbes, Teinte/Saturation et Noir et blanc : pressed dit si le glisser peut
+    // suivre, dragged reçoit son chemin en pixels de l'écran
+    QToolButton* imageTool(const QString& tip, std::function<bool(QPoint)> pressed, std::function<void(QPoint, Qt::KeyboardModifiers)> dragged);
     QWidget* pointPickers(Pickers pickers, std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
 
 private:

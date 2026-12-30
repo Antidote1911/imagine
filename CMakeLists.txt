@@ -262,7 +262,7 @@ add_library(imagine_core STATIC
     src/core/hdrmerge.h src/core/hdrmerge.cpp
     src/core/wideangle.h src/core/wideangle.cpp
     src/core/vanishing.h src/core/vanishing.cpp
-    src/core/cameraraw.h src/core/cameraraw.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/developlayer.h src/core/developlayer.cpp src/core/rawfile.h src/core/rawfile.cpp src/core/dngopcodes.h src/core/dngopcodes.cpp src/core/rawpreview.cpp src/core/cameralook.h src/core/cameralook.cpp
+    src/core/cameraraw.h src/core/cameraraw.cpp src/core/rawtone.h src/core/rawtone.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/developlayer.h src/core/developlayer.cpp src/core/rawfile.h src/core/rawfile.cpp src/core/dngopcodes.h src/core/dngopcodes.cpp src/core/rawpreview.cpp src/core/cameralook.h src/core/cameralook.cpp
     src/core/rastercodecs.h src/core/rastercodecs.cpp src/core/rastersci.cpp src/core/rasterdds.cpp src/core/rasterdpx.cpp
     src/core/printlayout.h src/core/printlayout.cpp
     src/core/pngtext.h src/core/pngtext.cpp
@@ -573,7 +573,7 @@ add_library(imagine_ui STATIC
     src/ui/monitorprofile.h src/ui/monitorprofile.cpp
     src/ui/mainwindow.cpp src/ui/mainwindowcommands.cpp src/ui/mainwindowmenus.cpp
     src/ui/mainwindowtools.cpp src/ui/mainwindowdocuments.cpp src/ui/mainwindowfiles.cpp src/ui/latesave.cpp
-    src/ui/mainwindowedit.cpp src/ui/mainwindowimage.cpp src/ui/mainwindowbatch.cpp
+    src/ui/mainwindowedit.cpp src/ui/clipsvg.h src/ui/clipsvg.cpp src/ui/mainwindowimage.cpp src/ui/mainwindowbatch.cpp
     src/ui/mainwindowfilters.cpp src/ui/mainwindowactions.cpp src/ui/mainwindowstates.cpp src/ui/mainwindowcontext.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)

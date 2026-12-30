@@ -816,7 +816,17 @@ struct ToolState {
         float dashOffset = 0;
     };
     static constexpr double kMaxRadius = 150000; // rayon des angles (px)
-    struct ShapeSettings : ShapeStroke {
+    // Roue dentée du Rectangle et de l'Ellipse (PhotoCraft #13343, #13233) : sans contrainte, carré ou cercle, taille fixe
+    // (px), proportionnel ; 0 : champ vide, sans effet. Maj et Alt inversent Carré et À partir du centre
+    struct ShapeGear {
+        enum Constraint { Unconstrained, Square, FixedSize, Proportional } constraint = Unconstrained;
+        double fixedWidth = 0, fixedHeight = 0, ratioWidth = 1, ratioHeight = 1;
+        bool fromCenter = false;
+    };
+    struct ShapeSettings : ShapeStroke, ShapeGear {
+        ShapeGear ellipse; // celle de l'Ellipse ; l'autre est celle du Rectangle
+        ShapeGear& gear(Tool tool) { return tool == Tool::EllipseShape ? ellipse : static_cast<ShapeGear&>(*this); }
+        const ShapeGear& gear(Tool tool) const { return const_cast<ShapeSettings*>(this)->gear(tool); }
         int strokeWidthUnit = 0, radiusUnit = 0; // unités montrées dans la barre ; les valeurs restent en pixels (PhotoCraft #16812)
         ShapeMode mode = ShapeMode::Shape;
         bool newLayer = true;     // opération « Nouveau calque » (mode Forme) ; sinon pathOp sur le calque de forme actif
@@ -830,11 +840,6 @@ struct ToolState {
         int sides = 5;            // Polygone : nombre de côtés
         int starPoints = 5;       // Étoile : nombre de branches (3 à 20), sommets intérieurs à la moitié du rayon
         std::optional<img::ShapePreset> custom; // Forme personnalisée choisie ; vide : la première forme prédéfinie
-        // Roue dentée du Rectangle (PhotoCraft #13343) : sans contrainte, carré, taille fixe (px), proportionnel ; 0 : champ
-        // vide, sans effet. Maj et Alt inversent Carré et À partir du centre
-        enum Constraint { Unconstrained, Square, FixedSize, Proportional } constraint = Unconstrained;
-        double fixedWidth = 0, fixedHeight = 0, ratioWidth = 1, ratioHeight = 1;
-        bool fromCenter = false;
         double starIndent = 0;    // « Indentation des côtés en étoile » (%) ; 0 : polygone
         bool smoothIndents = false; // « Lisser les indentations en étoile », pour les cadres (PhotoCraft #33935)
         bool starOfApothem = false; // proportion de l'étoile comptée sur l'apothème du polygone, pour les cadres (#13876)

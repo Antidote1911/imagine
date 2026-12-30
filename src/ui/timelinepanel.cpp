@@ -176,10 +176,11 @@ TimelinePanel::TimelinePanel(QWidget* parent) : QWidget(parent)
         row->addWidget(l);
         return l;
     };
-    play_ = button("timelinePlay", "play", tr("Lecture/Arrêt (Espace)"));
-    stop_ = button("timelineStop", "square", tr("Arrêter"));
+    auto* first = button("timelineFirst", "chevrons-left", tr("Aller à la première image"));
     back_ = button("timelineBack", "step-back", tr("Reculer d'une image (Gauche)"));
+    play_ = button("timelinePlay", "play", tr("Lecture/Arrêt (Espace)"));
     forward_ = button("timelineForward", "step-forward", tr("Avancer d'une image (Droite)"));
+    stop_ = button("timelineStop", "square", tr("Arrêter"));
     row->addSpacing(8);
     frame_ = text("timelineFrame", false, true);
     row->addSpacing(8);
@@ -217,6 +218,10 @@ TimelinePanel::TimelinePanel(QWidget* parent) : QWidget(parent)
     pages_->addWidget(page);
 
     connect(play_, &QToolButton::clicked, this, &TimelinePanel::toggle);
+    connect(first, &QToolButton::clicked, this, [this] { // PhotoCraft #32234
+        setPlaying(false);
+        change([](img::Document& d) { return img::setTimelineFrame(d, 0); });
+    });
     connect(stop_, &QToolButton::clicked, this, &TimelinePanel::stopButton);
     connect(back_, &QToolButton::clicked, this, [this] { step(-1); });
     connect(forward_, &QToolButton::clicked, this, [this] { step(1); });

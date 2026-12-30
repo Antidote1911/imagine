@@ -955,7 +955,7 @@ void MainWindow::createMenus()
                 runSmartFilter(id, -1, {}); // un réglage aussi (PhotoCraft)
             else run();
             lastDuration_ = timer.nsecsElapsed() / 1e9; // pour « Durée » de la barre d'état
-            if (statusInfo_ == StatusInfo::Timing) updateStatus();
+            updateStatus();
             if (infoRow(StatusInfo::Timing)) updateInfoStatus();
         });
         if (h->needsDocument) documentActions_ << a;

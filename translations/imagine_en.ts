@@ -239,6 +239,22 @@
 <context>
     <name>ActionsPanel</name>
     <message>
+        <source>Comme : objet dynamique</source>
+        <translation>As: smart object</translation>
+    </message>
+    <message>
+        <source>Comme : pixels</source>
+        <translation>As: pixels</translation>
+    </message>
+    <message>
+        <source>Comme : tracé</source>
+        <translation>As: path</translation>
+    </message>
+    <message>
+        <source>Comme : calque de forme</source>
+        <translation>As: shape layer</translation>
+    </message>
+    <message>
         <source>Toujours</source>
         <translation>Always</translation>
     </message>
@@ -6160,10 +6176,6 @@ D: default colors — X: swap</translation>
         <translation>Opacity:</translation>
     </message>
     <message>
-        <source>Couleur</source>
-        <translation>Color</translation>
-    </message>
-    <message>
         <source>Couleur :</source>
         <translation>Color:</translation>
     </message>
@@ -8829,6 +8841,14 @@ or drop a file in the window.</translation>
 </context>
 <context>
     <name>GlyphsPanel</name>
+    <message>
+        <source>Réduire les glyphes</source>
+        <translation>Scale down glyphs</translation>
+    </message>
+    <message>
+        <source>Agrandir les glyphes</source>
+        <translation>Scale up glyphs</translation>
+    </message>
     <message>
         <source>Trier les glyphes par GID/CID</source>
         <translation>Sort Glyphs by GID/CID</translation>
@@ -12570,6 +12590,94 @@ Fill: %3%</translation>
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>Sélectionner et masquer n&apos;est pas disponible en mode Bitmap ou Couleurs indexées.</source>
+        <translation>Select and Mask is unavailable in Bitmap and Indexed Color documents.</translation>
+    </message>
+    <message>
+        <source>La transformation de calques de pixels dans l&apos;Aperçu du motif peut donner des résultats inattendus. Pour de meilleurs résultats, utilisez des objets dynamiques.</source>
+        <translation>Transforming pixel layers in Pattern Preview can give unexpected results. For best results, use Smart Objects.</translation>
+    </message>
+    <message>
+        <source>Aperçu du motif</source>
+        <translation>Pattern Preview</translation>
+    </message>
+    <message>
+        <source>Coller comme :</source>
+        <translation>Paste as:</translation>
+    </message>
+    <message>
+        <source>Objet dynamique</source>
+        <translation>Smart Object</translation>
+    </message>
+    <message>
+        <source>Pixels</source>
+        <translation>Pixels</translation>
+    </message>
+    <message>
+        <source>Tracé</source>
+        <translation>Path</translation>
+    </message>
+    <message>
+        <source>Calque de forme</source>
+        <translation>Shape Layer</translation>
+    </message>
+    <message>
+        <source>Coller le tracé</source>
+        <translation>Paste Path</translation>
+    </message>
+    <message>
+        <source>Forme collée</source>
+        <translation>Pasted Shape</translation>
+    </message>
+    <message>
+        <source>Objet dynamique vectoriel</source>
+        <translation>Vector Smart Object</translation>
+    </message>
+    <message>
+        <source>La couche, le masque ou le mode du document ne reçoit que des pixels.</source>
+        <translation>The channel, mask or document mode only accepts pixels.</translation>
+    </message>
+    <message>
+        <source>Le presse-papiers ne contient plus de dessin vectoriel.</source>
+        <translation>The clipboard no longer contains a vector drawing.</translation>
+    </message>
+    <message>
+        <source>Le presse-papiers a changé : annulez, puis collez à nouveau.</source>
+        <translation>The clipboard has changed: cancel, then paste again.</translation>
+    </message>
+    <message>
+        <source>Des images que ce dessin désigne hors de lui n&apos;ont pas été chargées.</source>
+        <translation>Images that this drawing references outside itself were not loaded.</translation>
+    </message>
+    <message>
+        <source>Ce dessin ne peut pas être lu, ou il est trop grand.</source>
+        <translation>This drawing cannot be read, or it is too large.</translation>
+    </message>
+    <message>
+        <source>Ce dessin a trop de tracés : collez-le en pixels ou en objet dynamique.</source>
+        <translation>This drawing has too many paths: paste it as pixels or as a smart object.</translation>
+    </message>
+    <message>
+        <source>Ce dessin contient des images, des masques ou des effets, qui n&apos;ont pas de tracé modifiable.</source>
+        <translation>This drawing contains images, masks or effects, which have no editable path.</translation>
+    </message>
+    <message>
+        <source>Ce dessin ne contient aucun tracé.</source>
+        <translation>This drawing contains no path.</translation>
+    </message>
+    <message>
+        <source>Les tracés de ce dessin ne se remplissent pas tous selon la même règle.</source>
+        <translation>The paths of this drawing do not all use the same fill rule.</translation>
+    </message>
+    <message>
+        <source>Un calque de forme ne prend qu&apos;une seule forme : ce dessin en a plusieurs.</source>
+        <translation>A shape layer takes a single shape: this drawing has several.</translation>
+    </message>
+    <message>
+        <source>Le motif de cette forme ne peut pas être gardé : collez-la en pixels ou en objet dynamique.</source>
+        <translation>The pattern of this shape cannot be kept: paste it as pixels or as a smart object.</translation>
+    </message>
     <message>
         <source>Développement RAW</source>
         <translation>RAW Develop</translation>
@@ -19124,6 +19232,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Cercle (tracé du diamètre ou du rayon)</source>
+        <translation>Circle (draw diameter or radius)</translation>
+    </message>
+    <message>
         <source>Appliquer à l&apos;objet</source>
         <translation>Apply to Object</translation>
     </message>
@@ -22224,8 +22336,12 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PatternPicker</name>
     <message>
-        <source>%1 (%2 × %3 pixels)</source>
-        <translation>%1 (%2 × %3 pixels)</translation>
+        <source>(%1 × %2 pixels)</source>
+        <translation>(%1 × %2 pixels)</translation>
+    </message>
+    <message>
+        <source>(%1 × %2 pixels, mode %3)</source>
+        <translation>(%1 × %2 pixels, %3 mode)</translation>
     </message>
     <message>
         <source>Importer des motifs…</source>
@@ -24622,6 +24738,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PropertiesPanel</name>
     <message>
+        <source>Enregistrer le paramètre prédéfini de niveaux…</source>
+        <translation>Save Levels Preset…</translation>
+    </message>
+    <message>
+        <source>Charger le paramètre prédéfini de niveaux…</source>
+        <translation>Load Levels Preset…</translation>
+    </message>
+    <message>
+        <source>Supprimer le paramètre prédéfini actif</source>
+        <translation>Delete Current Preset</translation>
+    </message>
+    <message>
+        <source>Options automatiques…</source>
+        <translation>Auto Options…</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;écrêtage des points noir et blanc</source>
+        <translation>Show Clipping for Black/White Points</translation>
+    </message>
+    <message>
+        <source>Réinitialiser les niveaux</source>
+        <translation>Reset Levels</translation>
+    </message>
+    <message>
         <source>Réinitialiser la vibrance</source>
         <translation>Reset Vibrance</translation>
     </message>
@@ -25552,6 +25692,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier la courbe</source>
+        <translation>Click and drag in the image to modify the curve</translation>
+    </message>
+    <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier la saturation, ou la teinte avec Ctrl</source>
+        <translation>Click and drag in the image to modify saturation, or hue with Ctrl</translation>
+    </message>
+    <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier un curseur</source>
+        <translation>Click and drag in the image to modify a slider</translation>
+    </message>
     <message>
         <source>Développement RAW</source>
         <translation>RAW Develop</translation>
@@ -31251,6 +31403,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Tracé collé %1</source>
+        <translation>Pasted Path %1</translation>
+    </message>
+    <message>
+        <source>Créer un tracé</source>
+        <translation>Make Path</translation>
+    </message>
     <message>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : Imagine ne peut pas le rendre une fois activé.</source>
         <translation>The “%1” smart filter is not supported, so Imagine cannot render it when enabled.</translation>
@@ -44969,6 +45129,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Arrêter</source>
         <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Aller à la première image</source>
+        <translation>Go to First Frame</translation>
     </message>
     <message>
         <source>Reculer d&apos;une image (Gauche)</source>

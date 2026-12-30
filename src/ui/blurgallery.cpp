@@ -3,6 +3,7 @@
 #include "filterdialogs.h"
 
 #include "adjustdialogs.h"
+#include "scaledslider.h"
 #include "canvaswidget.h"
 #include "imagepick.h"
 #include "core/geometry.h"
@@ -505,7 +506,7 @@ GalleryEditor::Control GalleryEditor::control(const QString& name)
     field->setDecimals(0);
     field->setKeyboardTracking(false);
     field->setRange(0, 100);
-    auto* slider = new QSlider(Qt::Horizontal);
+    auto* slider = new ScaledSlider(name == QLatin1String("galleryTaper") ? TrackScale::PathTaper : TrackScale::Linear);
     slider->setRange(0, 100);
     connect(slider, &QSlider::valueChanged, field, [field](int v) { field->setValue(v); });
     connect(field, &QDoubleSpinBox::valueChanged, this, [this, slider](double v) {

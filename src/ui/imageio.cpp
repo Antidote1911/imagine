@@ -34,6 +34,7 @@
 #include <QRegion>
 #include <QUrl>
 #include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 
 #include <atomic>
 #include <climits>
@@ -603,6 +604,50 @@ bool svgRefused(const QByteArray& bytes)
     return false;
 }
 
+QByteArray ownSvg(const QByteArray& bytes, bool* lost)
+{
+    // Une image en base64 que Qt lit sans rouvrir de SVG
+    const auto own = [](QStringView v) {
+        const auto at = v.lastIndexOf(QLatin1String("base64,"));
+        if (!v.startsWith(QLatin1String("data:")) || at < 0) return false;
+        QByteArray data = QByteArray::fromBase64(v.mid(at + 7).toLatin1());
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::ReadOnly);
+        const QByteArray format = QImageReader::imageFormat(&buffer);
+        return !format.isEmpty() && !format.startsWith("svg");
+    };
+    QByteArray out;
+    QXmlStreamReader xml(bytes);
+    QXmlStreamWriter copy(&out);
+    xml.setNamespaceProcessing(false); // les noms gardent leur préfixe
+    bool dropped = false;
+    while (!xml.atEnd()) {
+        switch (xml.readNext()) {
+        case QXmlStreamReader::ProcessingInstruction: dropped |= xml.processingInstructionTarget() == QLatin1String("xml-stylesheet"); break;
+        case QXmlStreamReader::StartElement: {
+            const auto name = xml.qualifiedName();
+            if (name.mid(name.lastIndexOf(u':') + 1) == QLatin1String("image") && std::ranges::any_of(xml.attributes(), [&](const QXmlStreamAttribute& a) {
+                    const auto key = a.qualifiedName();
+                    return key.mid(key.lastIndexOf(u':') + 1) == QLatin1String("href") && !a.value().isEmpty() && !own(a.value());
+                })) {
+                xml.skipCurrentElement();
+                dropped = true;
+                if (lost) *lost = true;
+                break;
+            }
+            copy.writeStartElement(name.toString());
+            for (const QXmlStreamAttribute& a : xml.attributes()) copy.writeAttribute(a.qualifiedName().toString(), a.value().toString());
+            break;
+        }
+        case QXmlStreamReader::EndElement: copy.writeEndElement(); break;
+        case QXmlStreamReader::Characters: copy.writeCharacters(xml.text().toString()); break;
+        default: break;
+        }
+    }
+    if (xml.hasError() || out.isEmpty()) return {};
+    return dropped ? out : bytes;
+}
+
 bool svgLosesImage(const QByteArray& bytes)
 {
     QByteArray text = bytes;
@@ -778,18 +823,10 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     img::FlatImage flat;
     const std::vector<uint8_t> head = bytesOf(data.first(std::min<qsizetype>(data.size(), 16)));
     const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size()));
-    decltype(&img::decodeJp2) decode = nullptr;
-    if (format.isEmpty() ? img::isJp2(bytes) : format == "jp2" || format == "j2k" || format == "j2c" || format == "jpc") decode = img::decodeJp2;
-    const bool jxl = !decode && (format.isEmpty() ? img::isJxl(bytes) : format == "jxl");
-    const bool heif = !decode && !jxl && (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif");
-    if (decode) {
-        std::string why;
-        if (!decode(bytes, flat, why)) { error = QString::fromStdString(why); return false; }
-        if (warnings) for (const auto& w : flat.warnings) *warnings << QString::fromStdString(w);
-        doc = img::documentFromFlat(flat, background, layer);
-        return true;
-    }
-    std::optional<img::FlatReader> tiles; // OpenEXR, HEIF, JPEG XL : les bandes passent du décodeur aux tuiles
+    const bool jp2 = format.isEmpty() ? img::isJp2(bytes) : format == "jp2" || format == "j2k" || format == "j2c" || format == "jpc";
+    const bool jxl = !jp2 && (format.isEmpty() ? img::isJxl(bytes) : format == "jxl");
+    const bool heif = !jp2 && !jxl && (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif");
+    std::optional<img::FlatReader> tiles; // OpenEXR, HEIF, JPEG XL, JPEG 2000 : les bandes passent du décodeur aux tuiles
     const img::FlatSink bands{[&](const img::FlatImage& described) {
                                   if (static_cast<double>(described.pixels()) * described.format.pixelBytes() > 32e9) return false; // comme FlatImage::allocate
                                   flat = described.described();
@@ -800,9 +837,9 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
                                   tiles->add(band);
                                   return true;
                               }};
-    if (heif || jxl) {
+    if (heif || jxl || jp2) {
         std::string why;
-        if (!(jxl ? img::decodeJxl(bytes, bands, why) : img::decodeHeif(bytes, bands, why))) { error = QString::fromStdString(why); return false; }
+        if (!(jp2 ? img::decodeJp2(bytes, bands, why) : jxl ? img::decodeJxl(bytes, bands, why) : img::decodeHeif(bytes, bands, why))) { error = QString::fromStdString(why); return false; }
         if (warnings) for (const auto& w : flat.warnings) *warnings << QString::fromStdString(w);
         doc = tiles->finish(background, layer);
         return true;
@@ -932,7 +969,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             p.setCompositionMode(QPainter::CompositionMode_Clear);
             for (const QRect& r : QRegion(all) - frame) p.fillRect(r, Qt::black);
         }
-    const bool ours = reader.format() == kWebpFormat || reader.format() == "webp"; // une image que le lecteur d'Imagine a faite, à lui seul
+    const bool ours = reader.format() == kWebpFormat || reader.format() == "webp" || openPng; // une image que personne d'autre ne lit : ses tuiles faites, ses rangées partent
     if (shown && !ours) *shown = image;
     if (shown && ours) { // ses textes suffisent
         *shown = QImage(1, 1, QImage::Format_RGB32);
@@ -1175,7 +1212,7 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
         return writePng(bands, sink, options.comment, why) || fail(why);
     }
     const bool webp = suffix == QLatin1String("webp");
-    if (avif || jxl || webp) { // par bandes jusqu'à la bibliothèque du format
+    if (avif || jxl || jp2 || webp) { // par bandes jusqu'à la bibliothèque du format
         img::FlatBands bands = img::fileBands(doc, t);
         if (bands.head.width <= 0) return fail(tr("Image trop grande."));
         // L'AVIF est toujours RVB. Les gris passent en sGray et les couleurs sans profil en sRVB.
@@ -1198,29 +1235,25 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
             img::cancellationPoint(); // l'encodeur s'est arrêté
             return put(bytes) || fail(tr("Impossible d’encoder cette image WebP."));
         }
-        // La bibliothèque ne dit rien de son calcul : la lecture des rangées n'en est qu'une part
-        bands.rows = [rows = std::move(bands.rows), h = bands.head.height](int y, int n, img::FlatImage& out) {
+        // La bibliothèque ne dit rien de son calcul : la lecture des rangées n'en est qu'une part. libjxl les demande au fur et
+        // à mesure de son calcul, sauf en 32 bits
+        const double part = jxl && bands.head.format.sample != img::SampleType::F32 ? 0.95 : 0.5;
+        bands.rows = [rows = std::move(bands.rows), h = bands.head.height, part](int y, int n, img::FlatImage& out) {
             img::cancellationPoint();
             const bool done = rows(y, n, out);
-            img::progress(0.5 * (y + n) / std::max(1, h));
+            img::progress(part * (y + n) / std::max(1, h));
             return done;
         };
         bands.head.exif.assign(options.exif.begin(), options.exif.end());
         bands.head.xmp = img::documentXmp(doc);
         std::string why;
-        const std::vector<uint8_t> bytes = jxl ? img::encodeJxlBands(bands, options.jxlQuality, why) : img::encodeAvifBands(bands, options.quality, why);
+        const std::vector<uint8_t> bytes = jp2 ? img::encodeJp2Bands(bands, options.jp2Quality, why) : jxl ? img::encodeJxlBands(bands, options.jxlQuality, why) : img::encodeAvifBands(bands, options.quality, why);
         img::cancellationPoint(); // la bibliothèque ne s'arrête pas en route
         return put(bytes) || fail(QString::fromStdString(why));
     }
     img::FlatImage flat = img::forFile(doc, t);
     if (flat.px.empty()) return fail(tr("Image trop grande."));
     if (!options.embed) flat.icc.clear();
-    if (jp2) {
-        flat.exif.assign(options.exif.begin(), options.exif.end());
-        flat.xmp = img::documentXmp(doc);
-        std::string why;
-        return put(img::encodeJp2(flat, options.jp2Quality, why)) || fail(QString::fromStdString(why));
-    }
     if (exr) return put(img::encodeExr(flat)) || fail(tr("Image trop grande."));
     if (hdr) return put(img::encodeHdr(flat)) || fail(tr("Image trop grande."));
     QImage image = imageOf(img::bandsOf(flat));

@@ -803,6 +803,8 @@ private:
     bool copy(bool merged);
     bool emptyAreaRefused(const QString& why);
     void cut();
+    bool pasteVector(int form, QString* error); // le dessin SVG du presse-papiers ; form : img::atn::Op::PasteForm
+    bool askVectorPaste(); // la boîte Coller d'un dessin venu d'ailleurs ; faux : collé comme avant
     void paste(bool inPlace, int into = 0); // into : Coller dedans (1) ou dehors (−1)
     bool pasteAsDocument();
     enum class FillStart { Remembered, Open, AtOnce, Key }; // réglages gardés ; ouverte sur contents, réglages de départ ; sans boîte ; comme Open, sans rien retenir
@@ -1175,6 +1177,7 @@ private:
     bool galleryEffects_ = false; // les effets de la galerie ouverts par leur nom sont possibles
     bool singleGalleryStep_ = false; // l'étape d'action à jouer est un effet seul de la galerie
     static bool galleryRefused(const Session* s);
+    void notePatternPreview(); // les calques de pixels y réagissent mal aux transformations : dit à la mise en marche
     bool patternPreviewRefused() const; // un document à plans de travail n'a pas de carreau
     static bool greyedWhileTyping(const QString& id); // commandes sur le calque entier, grisées pendant la saisie d'un texte (PhotoCraft #32918)
     // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée
@@ -1279,14 +1282,16 @@ public:
     // Barre d'état de Photoshop : champ du zoom (modifiable), informations du document choisies dans son menu
     enum class StatusInfo { DocumentSizes, DocumentProfile, DocumentDimensions, MeasurementScale, ScratchSizes, Efficiency, Timing, CurrentTool,
                             Exposure32, SaveProgress, SmartObjects, LayerCount };
-    void setStatusInfo(StatusInfo info);
+    void setStatusInfo(StatusInfo info, CanvasWidget* view = nullptr); // nul : le document actif
     QString statusInfoText() const;
     class QLineEdit* zoomField() const { return zoomField_; }
 private:
     class QLineEdit* zoomField_ = nullptr;
     class QToolButton* infoButton_ = nullptr;
     class QSlider* exposureSlider_ = nullptr; // « Exposition 32 bits » de la barre d'état, en centièmes de diaphragme
-    StatusInfo statusInfo_ = StatusInfo::DocumentSizes;
+    StatusInfo statusInfo_ = StatusInfo::DocumentSizes; // la dernière choisie, pour les documents à venir
+    StatusInfo statusInfoOf(const CanvasWidget* c) const;
+    QMenu* statusMenu(QWidget* button, std::function<CanvasWidget*()> view);
     QString statusInfoText(StatusInfo info, const CanvasWidget* canvas) const;
     bool infoRow(StatusInfo info) const { return infoRows_ & (1 << static_cast<int>(info)); }
     double lastDuration_ = -1; // durée de la dernière commande, en secondes (Durée)

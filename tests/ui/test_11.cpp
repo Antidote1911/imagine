@@ -2948,6 +2948,12 @@ private slots:
             put(native, text);
             QTRY_VERIFY(paste->isEnabled());
             const int before = s->doc().layerCount();
+            QTimer::singleShot(20, &w, [] { // la boîte Coller (PhotoCraft #11158)
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                dlg->findChild<QRadioButton*>(QStringLiteral("pasteAsPixels"))->click();
+                dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
             paste->trigger();
             QCOMPARE(s->doc().layerCount(), before + 1);
             const img::Rect b = img::contentBounds(*s->doc().activeLayer());
@@ -2960,6 +2966,7 @@ private slots:
         paste->trigger();
         QCOMPARE(s->doc().layerCount(), count);
         QApplication::clipboard()->clear();
+        QSettings().remove(QStringLiteral("pasteVector"));
     }
 
     void pastePlacement()

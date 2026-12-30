@@ -1,4 +1,5 @@
 #include "gps.h"
+#include "exif.h"
 #include "jxlfile.h"
 
 #include "pngtext.h"
@@ -591,6 +592,42 @@ CameraRows readCamera(std::span<const uint8_t> exif, const std::string& xmp)
     return out;
 }
 
+namespace
+{
+constexpr uint8_t kXmpBox[] = {0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC};
+
+// Le paquet XMP des RAW que rawExif lit : la balise 700 d'un RW2 ou d'un ORF, sinon le JPEG que l'appareil y a mis ; le JPEG d'un
+// RAF ; une boîte uuid d'un CR3
+std::string rawXmp(std::span<const uint8_t> f)
+{
+    std::string out;
+    const auto text = [&](size_t at, size_t n) { return std::string(reinterpret_cast<const char*>(f.data()) + at, n); };
+    const auto fromJpeg = [&](size_t at, size_t n) {
+        if (n > 3 && std::memcmp(&f[at], "\xFF\xD8\xFF", 3) == 0) out = metadataBlocks(f.subspan(at, n)).xmp;
+    };
+    if (f[0] == 'I' || f[0] == 'M') {
+        const Source t(f, out);
+        size_t jpeg = 0, size = 0;
+        t.each(t.first(), [&](uint16_t tag, const Source::Entry& e) {
+            if (Source::width(e.type) != 1) return;
+            if (tag == 700 && e.count <= 16u << 20) out = text(e.at, e.count);
+            if (tag == 0x2E) jpeg = e.at, size = e.count;
+        });
+        if (out.empty() && size) fromJpeg(jpeg, size);
+    } else if (std::memcmp(f.data(), "FUJI", 4) == 0) {
+        const size_t at = be32(&f[84]), n = be32(&f[88]);
+        if (at < f.size() && n <= f.size() - at) fromJpeg(at, n);
+    } else
+        for (size_t at = 0; at + 8 <= f.size();) {
+            const size_t len = be32(&f[at]);
+            if (len < 8 || len > f.size() - at) break; // les données de l'image, sur 64 bits, viennent en dernier
+            if (len > 24 && std::memcmp(&f[at + 4], "uuid", 4) == 0 && std::memcmp(&f[at + 8], kXmpBox, 16) == 0) return text(at + 24, len - 24);
+            at += len;
+        }
+    return out;
+}
+} // namespace
+
 MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
 {
     MetadataBlocks out;
@@ -600,6 +637,11 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
         if (out.exif.empty()) out.exif = f.subspan(at, n);
     };
     if (f.size() < 12) return out;
+    if (out.unpacked = rawExif(f); !out.unpacked.empty()) {
+        out.exif = out.unpacked;
+        out.xmp = rawXmp(f);
+        return out;
+    }
     static constexpr uint8_t kJxl[] = {0, 0, 0, 12, 'J', 'X', 'L', ' ', 13, 10, 0x87, 10}, kJp2[] = {0, 0, 0, 12, 'j', 'P', ' ', ' ', 13, 10, 0x87, 10};
     if (p[0] == 0xFF && p[1] == 0xD8) {
         static constexpr char kXmp[] = "http://ns.adobe.com/xap/1.0/"; // zéro final compris
@@ -650,9 +692,8 @@ MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
             if (std::memcmp(p + at + 4, "Exif", 4) == 0 && n > 4 && be32(body) < n - 4) exif(at + head + 4 + be32(body), n - 4 - be32(body));
             if (std::memcmp(p + at + 4, "uuid", 4) == 0 && n > 16 && std::memcmp(body, "JpgTiffExif->JP2", 16) == 0) exif(at + head + 16, n - 16);
             // Le paquet XMP : une boîte xml dans le JPEG XL, une autre boîte uuid dans le JPEG 2000
-            static constexpr uint8_t kXmp[] = {0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC};
             if (out.xmp.empty() && n && p[4] == 'J' && std::memcmp(p + at + 4, "xml ", 4) == 0) out.xmp = text(at + head, n);
-            if (out.xmp.empty() && n > 16 && std::memcmp(p + at + 4, "uuid", 4) == 0 && std::memcmp(body, kXmp, 16) == 0) out.xmp = text(at + head + 16, n - 16);
+            if (out.xmp.empty() && n > 16 && std::memcmp(p + at + 4, "uuid", 4) == 0 && std::memcmp(body, kXmpBox, 16) == 0) out.xmp = text(at + head + 16, n - 16);
             // Une boîte compressée du JPEG XL : le type de son contenu, puis lui
             if (p[4] == 'J' && n > 4 && std::memcmp(p + at + 4, "brob", 4) == 0) {
                 if (out.xmp.empty() && std::memcmp(body, "xml ", 4) == 0) {

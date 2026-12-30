@@ -764,6 +764,8 @@ std::function<float(const std::array<float, 3>&)> gamutDelta(const DocumentColor
                            : setup.kind == ProofKind::InternetSrgb || setup.kind == ProofKind::MonitorRgb ? IccProfile::builtin("srgb")
                                                                                                           : workingProfile(ColorMode::Cmyk);
     if (!device) device = workingProfile(ColorMode::Cmyk);
+    // Un document CMJN éprouvé dans son propre profil n'a que des encres imprimables (PhotoCraft #30836)
+    if (c.format.mode == ColorMode::Cmyk && sameColors(documentProfile(c), device)) return [](const Vec3&) { return 0.f; };
     const auto direct = ColorTransform::make(src, lab, REL, false), in = ColorTransform::make(src, device, REL, false),
                out = ColorTransform::make(device, lab, REL, false);
     if (!direct || !in || !out) return {};

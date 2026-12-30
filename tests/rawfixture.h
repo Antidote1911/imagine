@@ -11,12 +11,21 @@ struct DngScene {
     std::function<unsigned(unsigned x, unsigned y)> level;
     std::array<double, 3> neutral{1, 1, 1};
     int exposure = 0;
+    bool xtrans = false; // mosaïque de 6 × 6 (xtransColor) au lieu de RGGB
 };
+
+// Rouge, vert, bleu : 0, 1, 2
+inline unsigned xtransColor(unsigned x, unsigned y)
+{
+    static constexpr const char* rows[] = {"GBGGRG", "RGRBGB", "GBGGRG", "GRGGBG", "BGBRGR", "GRGGBG"};
+    const char c = rows[y % 6][x % 6];
+    return c == 'R' ? 0 : c == 'G' ? 1 : 2;
+}
 
 // list2 et list3 : les listes d'opérations du fichier (OpcodeList2 et 3), si elles ne sont pas vides
 inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, const std::vector<uint8_t>& list3 = {}, const DngScene& scene = {})
 {
-    constexpr unsigned w = 128, h = 96, data = 1024;
+    const unsigned w = scene.xtrans ? 576 : 128, h = scene.xtrans ? 528 : 96, data = 1024; // LibRaw refuse une petite image X-Trans
     std::vector<uint8_t> bytes(data + w * h * 2 + list2.size() + list3.size());
     auto put = [&](size_t at, unsigned v, int n = 4) {
         for (int i = 0; i < n; ++i)
@@ -46,8 +55,8 @@ inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, con
     tag(278, 4, 1, h);
     tag(279, 4, 1, w * h * 2);
     tag(284, 3, 1, 1);
-    tag(33421, 3, 2, 0x00020002);
-    tag(33422, 1, 4, 0x02010100);
+    tag(33421, 3, 2, scene.xtrans ? 0x00060006 : 0x00020002);
+    tag(33422, 1, scene.xtrans ? 36 : 4, scene.xtrans ? 760 : 0x02010100);
     tag(50706, 1, 4, 0x00000401);
     tag(50707, 1, 4, 0x00000101);
     tag(50708, 2, 8, 528);
@@ -78,6 +87,7 @@ inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, con
     }
     put(730, unsigned(scene.exposure));
     put(734, 1);
+    for (unsigned i = 0; scene.xtrans && i < 36; ++i) bytes[760 + i] = uint8_t(xtransColor(i % 6, i / 6));
     for (unsigned y = 0; y < h; ++y)
         for (unsigned x = 0; x < w; ++x)
             put(data + 2 * (y * w + x), scene.level ? scene.level(x, y) : 3000 + 300 * x + 12 * y, 2);

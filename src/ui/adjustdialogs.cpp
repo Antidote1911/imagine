@@ -17,6 +17,7 @@
 #include "gradientpicker.h"
 #include "colorpicker.h"
 
+#include "propertiespanel.h"
 #include "scaledslider.h"
 #include "swatchespanel.h"
 #include "session.h"
@@ -246,6 +247,39 @@ QWidget* AdjustDialog::pointPickers(Pickers pickers, std::function<void(img::Poi
     }
     l->addStretch(1);
     return row;
+}
+
+QToolButton* AdjustDialog::imageTool(const QString& tip, std::function<bool(QPoint)> pressed, std::function<void(QPoint, Qt::KeyboardModifiers)> dragged)
+{
+    auto* b = new QToolButton;
+    b->setObjectName(QStringLiteral("adjustOnImage"));
+    b->setIcon(icons::get(QStringLiteral("pointer")));
+    b->setToolTip(tip);
+    b->setCheckable(true);
+    b->setAutoRaise(true);
+    QPointer<QToolButton> self(b);
+    connect(b, &QToolButton::toggled, this, [this, self, pressed, dragged](bool on) {
+        if (!on) {
+            if (imagepick::active()) imagepick::stop();
+            return;
+        }
+        const auto taken = std::make_shared<bool>(false);
+        imagepick::start(
+            this,
+            [this, pressed, taken](QPoint p, Qt::KeyboardModifiers) {
+                startStep(); // chaque glisser est un état de l'historique
+                *taken = pressed(p);
+            },
+            [self] {
+                if (!self) return;
+                const QSignalBlocker block(self.data());
+                self->setChecked(false);
+            },
+            [dragged, taken](QPoint by, Qt::KeyboardModifiers mods) {
+                if (*taken) dragged(by, mods);
+            });
+    });
+    return b;
 }
 
 QToolButton* AdjustDialog::whiteBalancePicker(std::function<void(const std::array<float, 3>&)> picked)
@@ -739,6 +773,18 @@ void AdjustDialog::addRow(const QString& label, QWidget* field)
     form_->addWidget(field, rows_++, 1, 1, 2);
 }
 
+void AdjustDialog::nameKey(QWidget* field)
+{
+    const int at = form_->indexOf(field);
+    if (at < 0) return;
+    int row = 0, column = 0, rows = 0, columns = 0;
+    form_->getItemPosition(at, &row, &column, &rows, &columns);
+    auto* name = qobject_cast<QLabel*>(form_->itemAtPosition(row, 0)->widget());
+    if (!name) return;
+    name->setText(QLatin1Char('&') + name->text());
+    name->setBuddy(field);
+}
+
 void AdjustDialog::addBeside(QWidget* field, int rows)
 {
     form_->addWidget(field, rows_ - rows, 3, rows, 1, Qt::AlignVCenter);
@@ -1217,7 +1263,15 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
     // L'aperçu complet des derniers réglages est le résultat ; sinon (petite image, action enregistrée ou rejouée) il se calcule ici
     const bool made = live_ && live_->complete() && !previewBuild_ && !pending_ && session_->previewing();
     if (live_) live_->stop();
-    if (ok && build_ && !made) session_->previewFilter(build_());
+    if (ok && build_ && !made) {
+        // Un aperçu à part, comme celui du Flou de l'objectif : le calcul complet se fait hors du fil de la fenêtre
+        if (!layerCopy && session_->changesTargetLate()) {
+            session_->endPreview(false, label);
+            session_->applyFilterNow(build_(), label);
+            return ok;
+        }
+        session_->previewFilter(build_());
+    }
     session_->endPreview(ok, label, layerCopy);
     return ok;
 }
@@ -1385,8 +1439,8 @@ class ClippingDrag final : public QObject {
 public:
     using Mode = img::ClippingPreview;
 
-    ClippingDrag(QWidget* control, Session* session, QCheckBox* option, std::function<Mode()> endpoint)
-        : QObject(control), session_(session), option_(option), endpoint_(std::move(endpoint))
+    ClippingDrag(QWidget* control, Session* session, std::function<bool()> option, std::function<Mode()> endpoint)
+        : QObject(control), session_(session), option_(std::move(option)), endpoint_(std::move(endpoint))
     {
         control->installEventFilter(this);
     }
@@ -1398,7 +1452,7 @@ protected:
     {
         if (e->type() == QEvent::MouseButtonPress) {
             const auto* mouse = static_cast<QMouseEvent*>(e);
-            armed_ = mouse->button() == Qt::LeftButton && ((option_ && option_->isChecked()) || (mouse->modifiers() & Qt::AltModifier));
+            armed_ = mouse->button() == Qt::LeftButton && (option_() || (mouse->modifiers() & Qt::AltModifier));
         } else if (e->type() == QEvent::MouseMove && armed_) {
             if (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton) setMode(endpoint_());
         } else if (e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::UngrabMouse || e->type() == QEvent::Hide ||
@@ -1418,7 +1472,7 @@ private:
     }
 
     QPointer<Session> session_;
-    QPointer<QCheckBox> option_;
+    std::function<bool()> option_; // sans Alt
     std::function<Mode()> endpoint_;
     Mode mode_ = Mode::None;
     bool armed_ = false;
@@ -2130,6 +2184,26 @@ bool runHueSaturation(QWidget* parent, Session* session)
             });
         });
     }
+    // La famille de la couleur cliquée ; le glisser à l'horizontale règle sa saturation, avec Ctrl sa teinte
+    const auto from = std::make_shared<std::pair<double, double>>();
+    auto* onImage = dlg.imageTool(QObject::tr("Cliquer et faire glisser dans l'image pour modifier la saturation, ou la teinte avec Ctrl"), [=, &dlg](QPoint p) {
+        const auto c = dlg.sampleImage(p);
+        if (!c) return false;
+        if (!state->colorize) {
+            const int angle = QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]).hslHue();
+            if (angle < 0) return false; // gris sans teinte
+            int best = (angle + 30) / 60 % 6;
+            for (int i = 0; i < 6; ++i)
+                if (state->ranges[size_t(i)].weight(float(angle)) > state->ranges[size_t(best)].weight(float(angle))) best = i;
+            range->setCurrentIndex(best + 1);
+        }
+        *from = {hue->value(), saturation->value()};
+        return true;
+    }, [=](QPoint by, Qt::KeyboardModifiers mods) {
+        if (mods & Qt::ControlModifier) hue->setValue(from->first + by.x());
+        else saturation->setValue(from->second + by.x());
+    });
+    rangeLayout->insertWidget(0, onImage);
     dlg.setReset([=] {
         presets->findChild<QComboBox*>()->setCurrentIndex(0);
         applyPreset(Adjustment{.kind = Adjustment::Kind::HueSaturation});
@@ -2411,7 +2485,7 @@ bool runLevels(QWidget* parent, Session* session)
         store();
     });
     input->setObjectName(QStringLiteral("levelsInputBar"));
-    new ClippingDrag(input, session, nullptr, [input] { return input->endpoint(); });
+    new ClippingDrag(input, session, [embedded = dlg.embedded()] { return embedded && PropertiesPanel::levelsClipping(); }, [input] { return input->endpoint(); });
     input->setHistogram(hist[0]);
     addRow(input);
     auto* inRow = new QWidget;
@@ -2642,7 +2716,7 @@ bool runCurves(QWidget* parent, Session* session)
     dlg.addRow(fields);
     auto* clipping = new QCheckBox(QObject::tr("Afficher l'écrêtage"));
     clipping->setObjectName(QStringLiteral("curvesClipping"));
-    new ClippingDrag(editor, session, clipping, [editor] {
+    new ClippingDrag(editor, session, [clipping] { return clipping->isChecked(); }, [editor] {
         using Mode = img::ClippingPreview;
         if (editor->pencil() || editor->selected() < 0) return Mode::None;
         if (editor->selected() == 0) return Mode::Shadows;
@@ -2746,17 +2820,15 @@ bool runCurves(QWidget* parent, Session* session)
         record();
         dlg.changed();
     };
-    // Ctrl + clic sur l'image : un point au ton de ce pixel sur la courbe montrée ; avec Maj, un sur chacune des trois couches
-    // (PhotoCraft #7473, #7325)
-    if (rgb && !dlg.embedded() && !session->grayTarget()) {
-        const auto pick = [=, &dlg](QPointF at, Qt::KeyboardModifiers mods) {
-            if (!(mods & Qt::ControlModifier)) return;
-            const auto c = dlg.sampleImage({static_cast<int>(std::floor(at.x())), static_cast<int>(std::floor(at.y()))});
-            if (!c) return;
+    // Un point au ton de ce pixel sur la courbe montrée ; each : un sur chacune des trois couches
+    if (rgb && (dlg.embedded() || !session->grayTarget())) { // un calque de réglage neuf a son masque pour cible
+        const auto pointAt = [=, &dlg](QPoint at, bool each) {
+            const auto c = dlg.sampleImage(at);
+            if (!c) return false;
             const auto level = [](double v) { return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 255)); };
             const int k = channel->currentData().toInt();
             int point = -1;
-            if ((mods & Qt::ShiftModifier) && channel->count() > 3) {
+            if (each && channel->count() > 3) {
                 for (int i = 0; i < 3; ++i) {
                     const int added = CurveEditor::addPoint(state->curveChannels[static_cast<size_t>(i)], level((*c)[static_cast<size_t>(i)]));
                     if (k == i + 1) point = added;
@@ -2769,8 +2841,22 @@ bool runCurves(QWidget* parent, Session* session)
             editor->select(point);
             edited();
             dlg.changed();
+            return point >= 0;
         };
-        imagepick::attachDrag(&dlg, {[editor] { return !editor->pencil(); }, pick, [](QPointF) {}, {}, {}, [](QPointF) {
+        // Cliquer et faire glisser : le point suit le pointeur vers le haut ou le bas, un niveau par pixel
+        const auto from = std::make_shared<int>(0);
+        modes->insertWidget(0, dlg.imageTool(QObject::tr("Cliquer et faire glisser dans l'image pour modifier la courbe"), [=](QPoint p) {
+            showPoints();
+            setMode(false);
+            if (!pointAt(p, false)) return false;
+            *from = outField->value();
+            return true;
+        }, [=](QPoint by, Qt::KeyboardModifiers) { outField->setValue(*from - by.y()); }));
+        // Ctrl + clic sur l'image, avec Maj pour les trois couches (PhotoCraft #7473, #7325)
+        const auto pick = [=](QPointF at, Qt::KeyboardModifiers mods) {
+            if (mods & Qt::ControlModifier) pointAt({static_cast<int>(std::floor(at.x())), static_cast<int>(std::floor(at.y()))}, mods & Qt::ShiftModifier);
+        };
+        if (!dlg.embedded()) imagepick::attachDrag(&dlg, {[editor] { return !editor->pencil(); }, pick, [](QPointF) {}, {}, {}, [](QPointF) {
                                          return QApplication::keyboardModifiers() & Qt::ControlModifier ? QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20)
                                                                                                         : QCursor(Qt::ArrowCursor);
                                      }});
@@ -3062,6 +3148,17 @@ bool runBlackWhite(QWidget* parent, Session* session)
         setHomeValue(weights[i], Adjustment{}.bwWeights[size_t(i)]);
         weights[i]->setSuffix(QStringLiteral(" %"));
     }
+    // Le curseur de la couleur cliquée suit le glisser à l'horizontale, un point par pixel
+    const auto from = std::make_shared<std::pair<int, double>>();
+    dlg.buttons()->insertWidget(2, dlg.imageTool(QObject::tr("Cliquer et faire glisser dans l'image pour modifier un curseur"), [=, &dlg](QPoint p) {
+        const auto c = dlg.sampleImage(p);
+        const int angle = c ? QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]).hslHue() : -1;
+        if (angle < 0) return false; // gris sans teinte
+        const int i = (angle + 30) / 60 % 6;
+        *from = {i, weights[i]->value()};
+        weights[i]->setFocus();
+        return true;
+    }, [=](QPoint by, Qt::KeyboardModifiers) { weights[from->first]->setValue(from->second + by.x()); }));
     auto* tint = new QCheckBox(QObject::tr("Teinte"));
     tint->setObjectName(QStringLiteral("tint"));
     // Teinte et saturation de la couleur de teinte (TSV), défaut de Photoshop : 42°, 20 %

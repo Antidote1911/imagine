@@ -16,6 +16,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QRawFont>
+#include <QScrollArea>
 #include <QSettings>
 #include <QShortcut>
 #include <QSlider>
@@ -134,7 +135,7 @@ img::CharPatch GlyphSource::change(const img::CharStyle& at) const
     const QString was = QString::fromStdString(at.style);
     const QString own = at.family.empty() ? defaultFontFamily() : QString::fromStdString(at.family);
     if (family.isEmpty() || (own == family && (was == style || (was.isEmpty() && normalStyle(style))))) return p;
-    if (!alternate && !QFontDatabase::hasFamily(own)) return p; // police absente : le panneau n'a pas pu la montrer
+    if (!alternate && !recent && !QFontDatabase::hasFamily(own)) return p; // police absente : le panneau n'a pas pu la montrer
     p.fields |= img::CharPatch::Family | img::CharPatch::FontStyle;
     p.value.family = family.toStdString();
     p.value.style = style.toStdString();
@@ -184,7 +185,18 @@ static constexpr int kCell = 30; // côté d'une case au départ
 GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("glyphsPanel"));
-    auto* root = new QVBoxLayout(this);
+    // Dans un groupe bas, le panneau défile au lieu d'être coupé (PhotoCraft #30342)
+    auto* whole = new QVBoxLayout(this);
+    whole->setContentsMargins(0, 0, 0, 0);
+    auto* area = new QScrollArea;
+    area->setObjectName(QStringLiteral("glyphsScroll"));
+    area->setFrameShape(QFrame::NoFrame);
+    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    area->setWidgetResizable(true);
+    auto* page = new QWidget;
+    area->setWidget(page);
+    whole->addWidget(area);
+    auto* root = new QVBoxLayout(page);
     root->setContentsMargins(8, 8, 8, 8);
     root->setSpacing(6);
     auto* family = new TypeFields::FamilyBox;
@@ -223,11 +235,28 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
     model_ = new GlyphsModel(this);
     grid_->setModel(model_);
     grid_->setItemDelegate(new GlyphDelegate(grid_));
+    grid_->setMinimumHeight(4 * kCell);
     root->addWidget(grid_, 1);
-    // Bas du panneau, comme Photoshop : police, style et taille des cases
+    // Bas du panneau, comme Photoshop : police et style ; taille des glyphes, puis des cases
     auto* bottom = new QHBoxLayout;
     bottom->addWidget(family_, 3);
     bottom->addWidget(style_, 2);
+    root->addLayout(bottom);
+    bottom = new QHBoxLayout;
+    const auto scaler = [&](const char* name, const char* icon, const QString& tip, int step) {
+        auto* b = new QToolButton;
+        b->setObjectName(QLatin1String(name));
+        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setToolTip(tip);
+        b->setAccessibleName(tip);
+        b->setAutoRaise(true);
+        connect(b, &QToolButton::clicked, this, [this, step] { scaleGlyphs(step); });
+        bottom->addWidget(b);
+        return b;
+    };
+    shrink_ = scaler("glyphsSmaller", "a-arrow-down", tr("Réduire les glyphes"), -10);
+    grow_ = scaler("glyphsLarger", "a-arrow-up", tr("Agrandir les glyphes"), 10);
+    bottom->addStretch();
     auto* smaller = new QToolButton;
     smaller->setIcon(icons::get(QStringLiteral("zoom-out")));
     smaller->setToolTip(tr("Réduire la taille d'affichage"));
@@ -251,6 +280,7 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
         resizeCells();
     });
 
+    scale_ = std::clamp(QSettings().value(QStringLiteral("glyphs/scale"), 100).toInt(), 50, 150);
     recentList_ = QSettings().value(QStringLiteral("glyphs/recent")).toStringList();
     connect(family_, &QFontComboBox::currentFontChanged, this, [this] {
         const QString kept = style_->currentText();
@@ -292,8 +322,8 @@ GlyphsPanel::GlyphsPanel(QWidget* parent) : QWidget(parent)
         if (!item) return;
         const QStringList parts = item->data(Qt::UserRole).toString().split(QLatin1Char('\t'));
         const auto alternate = readAlternate(parts.value(1));
-        emit glyphChosen(parts[0], alternate ? GlyphSource{alternate, parts.value(2), parts.value(3)}
-                                             : GlyphSource{{}, family_->currentFont().family(), style_->currentText()});
+        emit glyphChosen(parts[0], !parts.value(2).isEmpty() ? GlyphSource{alternate, parts[2], parts.value(3), true}
+                                                             : GlyphSource{{}, family_->currentFont().family(), style_->currentText()});
     });
     fillStyles();
     resizeCells();
@@ -356,15 +386,15 @@ QFont GlyphsPanel::cellFont() const { return cellFont(family_->currentFont().fam
 QFont GlyphsPanel::cellFont(const QString& family, const QString& style, int cell) const
 {
     QFont f = style.isEmpty() ? QFont(family) : QFontDatabase::font(family, style, 12);
-    f.setPixelSize(std::max(8, (cell ? cell : zoom_->value()) * 2 / 3));
+    f.setPixelSize(std::max(8, cell ? cell * 2 / 3 : zoom_->value() * scale_ / 150));
     f.setStyleStrategy(QFont::NoFontMerging); // les caractères de la police seule
     return f;
 }
 
 void GlyphsPanel::addRecent(const QString& ch, const GlyphSource& source)
 {
-    // Une variante garde sa police : la même fonction donne ailleurs un autre glyphe, ou aucun
-    const QString entry = source.alternate ? QStringList{ch, written(source.alternate), source.family, source.style}.join(QLatin1Char('\t')) : ch;
+    // Un récent garde la police où il a été pris (PhotoCraft #30288) ; ceux d'avant suivent celle du panneau
+    const QString entry = !source.family.isEmpty() ? QStringList{ch, written(source.alternate), source.family, source.style}.join(QLatin1Char('\t')) : ch;
     recentList_.removeAll(entry);
     recentList_.prepend(entry);
     while (recentList_.size() > 20) recentList_.removeLast();
@@ -411,7 +441,7 @@ void GlyphsPanel::fillRecent()
             const auto alternate = readAlternate(parts.value(1));
             auto* it = new QListWidgetItem(parts[0], recent_);
             it->setData(Qt::UserRole, s);
-            it->setFont(alternate ? withAlternate(cellFont(parts.value(2), parts.value(3), kCell), alternate) : cellFont(family_->currentFont().family(), style_->currentText(), kCell));
+            it->setFont(!parts.value(2).isEmpty() ? withAlternate(cellFont(parts.value(2), parts.value(3), kCell), alternate) : cellFont(family_->currentFont().family(), style_->currentText(), kCell));
             it->setTextAlignment(Qt::AlignCenter);
             it->setSizeHint(cell);
             it->setToolTip(codeOf(u.front(), alternate));
@@ -424,6 +454,18 @@ void GlyphsPanel::resizeCells()
     grid_->setGridSize(QSize(zoom_->value(), zoom_->value()));
     model_->setFont(cellFont());
     fillRecent();
+    scaleGlyphs(0);
+}
+
+void GlyphsPanel::scaleGlyphs(int step)
+{
+    if (const int scale = std::clamp(scale_ + step, 50, 150); scale != scale_) {
+        scale_ = scale;
+        QSettings().setValue(QStringLiteral("glyphs/scale"), scale_);
+        model_->setFont(cellFont());
+    }
+    shrink_->setEnabled(scale_ > 50 && zoom_->value() > zoom_->minimum()); // la plus petite case n'a plus rien à réduire
+    grow_->setEnabled(scale_ < 150);
 }
 
 void GlyphsPanel::fill()

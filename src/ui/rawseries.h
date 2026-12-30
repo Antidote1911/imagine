@@ -178,6 +178,7 @@ class RawSeriesDialog : public QDialog
         QSize size;
         std::shared_ptr<const img::Document> small; // l'image sans réglage, réduite, pour le film fixe
         double scale = 1;                           // de l'image à la réduite
+        img::RawCurve curve;                        // celle du décodage de small
         QImage picture;
         bool dirty = false, unreadable = false;
     };

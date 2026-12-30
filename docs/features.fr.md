@@ -2694,6 +2694,45 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sans sélection, **Remplir** couvre aussi les pixels du calque hors de la zone de travail. S'ils sont trop éloignés
   pour la mémoire libre, seule la zone de travail est remplie et la barre d'état le dit.
 - Une souris à défilement fin règle les champs de la barre d'options cran par cran.
+- Un long calcul de l'outil **Suppression** ou du **Remplissage d'après le contenu** ne fige plus la fenêtre et
+  s'annule.
+- Les photos RAW **RW2**, **ORF**, **RAF** et **CR3** gardent leurs données de prise de vue.
+- **JPEG XL** avec perte : fichiers bien plus petits et beaucoup moins de mémoire. Grands **JPEG 2000** et **PNG** :
+  moins de mémoire à l'ouverture.
+- **Sélecteur de couleur** : un code court est complété, et un nombre hors plage prend la valeur la plus proche avec une
+  alerte.
+- La roue dentée de l'outil **Ellipse** propose Cercle, Taille fixe, Proportionnel et À partir du centre, à part de ceux
+  du Rectangle.
+- Avec **Conversion de point**, la **barre d'espace** déplace le point pendant que vous tirez ses tangentes.
+- **Créer un tracé** remplace la sélection par le tracé, en une seule étape d'historique.
+- Le menu du panneau **Propriétés** d'un calque **Niveaux** enregistre et charge ses préréglages, ouvre les options
+  automatiques et montre l'écrêtage.
+- Panneau **Glyphes** : deux boutons agrandissent ou réduisent les glyphes sans changer les cases, et un glyphe récent
+  garde sa police.
+- **Flou radial › Zoom** étale chaque point vers le centre et vers le dehors, comme Photoshop.
+- Un document **CMJN** éprouvé dans son propre profil n'a plus de **couleurs non imprimables**.
+- Une **couche de ton direct** créée depuis une sélection en prend la place. **Ctrl + clic** sur Créer une couche ouvre
+  sa boîte.
+- Une forme du panneau **Formes** déposée hors du document devient celle de l'outil Forme personnalisée.
+- **Aperçu du motif** prévient que les calques de pixels s'y transforment mal ; « Ne plus afficher » coupe la note.
+- Photos **RAW** : les réglages de ton agissent sur la lumière de la scène, avant la courbe de l'appareil. Une photo
+  déjà réglée peut changer d'aspect si vous la développez de nouveau.
+- **Coller un dessin vectoriel** copié dans une autre application : Imagine demande s'il doit devenir un objet
+  dynamique, des pixels, un tracé ou un calque de forme. L'objet dynamique garde les pixels du dessin à sa taille. Un
+  calque de forme ne prend qu'une seule forme.
+- **Courbes**, **Teinte/Saturation** et **Noir et blanc** : un bouton permet de cliquer dans l'image et de faire glisser
+  pour régler le ton ou la couleur sous le pointeur. Dans Teinte/Saturation, Ctrl règle la teinte.
+- Le **biseau ciselé** garde des facettes nettes le long des bords obliques.
+- **Soufflerie**, méthode Bourrasque : les traînées sont unies et longues de 10 à 50 pixels, avec des vides entre elles.
+- **Nouveaux repères d'après la forme** prend toutes les formes choisies, ou celles d'un groupe.
+- Le panneau **Montage** a un bouton pour revenir à la première image. Chaque document garde sa propre information dans
+  la **barre d'état** ; un nouveau document prend la dernière choisie.
+- Calque de réglage **Développement RAW** (Calque › Nouveau calque de réglage) : les réglages du filtre de développement
+  RAW, modifiables à tout moment, avec masque et opacité. En RVB et en niveaux de gris. Un fichier `.imagine` qui en
+  contient un ne s'ouvre pas dans la 0.48.0 ou une version plus ancienne.
+- Sur une grande image, un filtre ou un réglage long ne fige plus la fenêtre ; une boîte de progression permet de
+  l'annuler. Le **Dégradé** suit le pointeur.
+- Les informations **XMP** des fichiers RW2, ORF, RAF et CR3 sont lues à l'ouverture.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

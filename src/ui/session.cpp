@@ -2607,6 +2607,31 @@ void Session::removeLayer(bool withContent, bool toColors, bool byKey)
            : board ? tr("Supprimer le plan de travail") : tr("Supprimer le groupe")); // PhotoCraft #30866
 }
 
+// Un document garde un calque (PhotoCraft #30492). Un groupe choisi seul reste permis : sa boîte peut ne supprimer que le groupe
+bool Session::deletesEveryLayer() const
+{
+    if (inQuickMask() || (activeIsGroup() && doc_.selectedLayers().size() == 1)) return false;
+    const std::vector<int> chosen = doc_.selectedLayers(), roots = doc_.childrenOf(-1);
+    return !roots.empty() && std::ranges::all_of(roots, [&](int i) { return !doc_.layer(i).artboard && std::ranges::find(chosen, i) != chosen.end(); });
+}
+
+std::vector<int> Session::guideShapes() const
+{
+    std::vector<int> out;
+    const auto take = [&](int i) {
+        const img::Layer& l = doc_.layer(i);
+        if (l.visible && l.shape && l.vmask && l.vmask->path.curveBounds() && std::ranges::find(out, i) == out.end()) out.push_back(i);
+    };
+    for (const int i : doc_.selectedLayers()) {
+        const img::Layer& l = doc_.layer(i);
+        if (!l.visible) continue;
+        if (l.group && !l.artboard && !l.frame)
+            for (const int k : doc_.childrenOf(i)) take(k);
+        else take(i);
+    }
+    return out;
+}
+
 bool Session::hasHiddenLayers() const
 {
     for (int i = 0; i < doc_.layerCount(); ++i)
@@ -2623,6 +2648,8 @@ bool Session::canRemoveHiddenLayers() const
         while (doc_.parentOf(top) >= 0) top = doc_.parentOf(top);
         if (!doc_.layer(top).artboard) return false;
     }
+    // Au moins un calque doit rester (PhotoCraft #30492)
+    if (std::ranges::none_of(doc_.childrenOf(-1), [&](int i) { return doc_.layer(i).visible || doc_.layer(i).artboard; })) return false;
     return hasHiddenLayers();
 }
 
@@ -4647,8 +4674,16 @@ img::Mask regionMask(const img::QuickRegion& region, int w, int h)
 
 } // namespace
 
+// PhotoCraft 7bcd231d30
+bool Session::selectAndMaskMode() const
+{
+    const auto mode = doc_.color.format.mode;
+    return mode != img::ColorMode::Bitmap && mode != img::ColorMode::Indexed;
+}
+
 bool Session::canSelectAndMask() const
 {
+    if (!selectAndMaskMode()) return false;
     const img::Layer* l = doc_.activeLayer();
     return doc_.hasSelection() || (l && l->mask);
 }
@@ -6594,12 +6629,22 @@ void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
     commit(label);
 }
 
-QString Session::nextPathName() const
+static QString freePathName(const img::Document& doc, const QString& pattern)
 {
     for (int n = 1;; ++n) {
-        const std::string name = tr("Tracé %1").arg(n).toStdString();
-        if (std::none_of(doc_.paths.begin(), doc_.paths.end(), [&](const img::NamedPath& p) { return p.name == name; })) return QString::fromStdString(name);
+        const std::string name = pattern.arg(n).toStdString();
+        if (std::none_of(doc.paths.begin(), doc.paths.end(), [&](const img::NamedPath& p) { return p.name == name; })) return QString::fromStdString(name);
     }
+}
+QString Session::nextPathName() const { return freePathName(doc_, tr("Tracé %1")); }
+QString Session::nextPastedPathName() const { return freePathName(doc_, tr("Tracé collé %1")); }
+
+void Session::addSavedPath(img::Path path, const QString& name, const QString& label)
+{
+    const auto at = std::ranges::find_if(doc_.paths, &img::NamedPath::work);
+    doc_.activePath = static_cast<int>(at - doc_.paths.begin());
+    doc_.paths.insert(at, {.name = name.toStdString(), .path = std::move(path)});
+    pathEdited(label, true, false);
 }
 
 std::optional<img::Symmetry> Session::symmetry() const { return img::activeSymmetry(doc_); }
@@ -7098,7 +7143,11 @@ bool Session::workPathFromSelection(double tolerance)
         }
     doc_.paths.push_back({tr("Tracé de travail").toStdString(), std::move(p), true});
     doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
-    pathEdited(tr("Créer un tracé de travail"), true, false);
+    // Le tracé remplace la sélection, dans la même étape (PhotoCraft #31561)
+    lastSelection_ = doc_.selection();
+    doc_.setSelection({});
+    emit selectionChanged();
+    pathEdited(tr("Créer un tracé"), true, false);
     return true;
 }
 
@@ -8129,9 +8178,12 @@ bool Session::contentAwareFillWorkspace(int index, const img::CafRequest& reques
         return fail(tr("Le calque est verrouillé : le Remplissage d'après le contenu ne peut pas le remplir."));
     if (output == CafOutput::NewLayer && inherited)
         return fail(tr("Le groupe du calque est verrouillé : le Remplissage d'après le contenu ne peut pas y ajouter de calque."));
-    const CafInput in = contentAwareInput(index, sampleAll);
+    const auto planned = [index, request, sampleAll](const img::Document& doc, std::string* why) {
+        const img::PixelSource sample = sampleAll ? img::PixelSource::of(img::mergedPlane(doc)) : img::PixelSource{};
+        return img::contentAwarePlan(doc.layer(index), sample, doc.selection(), doc.bounds(), request, why);
+    };
     std::string why;
-    const std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, request, &why);
+    std::optional<img::CafPlan> plan = planned(doc_, &why);
     if (!plan) return fail(QString::fromStdString(why));
     if (!plan->hasSource()) {
         // Tout le document à remplir avec la zone Automatique : rien ne se passe, sans erreur (#14253)
@@ -8139,35 +8191,45 @@ bool Session::contentAwareFillWorkspace(int index, const img::CafRequest& reques
         if (request.sampling == img::CafSampling::Auto && holes == static_cast<long long>(doc_.width()) * doc_.height()) return true;
         return fail(QString::fromStdString(img::kCafNothingToSample));
     }
-    const std::vector<float> filled = img::contentAwareFilled(*plan);
+    // Comme pour Remplir (PhotoCraft #22244) : le plan déjà fait sert une fois
+    const auto first = std::make_shared<std::optional<img::CafPlan>>(std::move(plan));
+    const auto changed = std::make_shared<img::Rect>();
     const QString label = tr("Remplissage d'après le contenu");
-    img::Rect changed;
-    switch (output) {
-    case CafOutput::Current:
-        doc_.setActive(index);
-        changed = img::writeContentAwareFill(doc_.layer(index), *plan, filled);
-        break;
-    case CafOutput::NewLayer: {
-        img::Plane result;
-        if (!doc_.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
-        changed = img::writeContentAwareFill(result, *plan, filled);
-        doc_.setActive(index);
-        const int at = doc_.addLayer(doc_.copyName(source.name, copySuffix()));
-        static_cast<img::Plane&>(doc_.layer(at)) = std::move(result);
-        break;
-    }
-    case CafOutput::Duplicate: {
-        const std::string name = doc_.copyName(source.name, copySuffix());
-        const int at = doc_.duplicateLayer(index);
-        doc_.layer(at).name = name;
-        doc_.setActive(at);
-        changed = img::writeContentAwareFill(doc_.layer(at), *plan, filled);
-        break;
-    }
-    }
-    // Un état de l'historique même quand le remplissage redonne les mêmes pixels (une texture régulière)
-    if (changed.empty()) changed = plan->window;
-    return painted(changed, label);
+    changeWhole(label, [=, uid = source.uid, suffix = copySuffix()](img::Document& doc) {
+        if (index >= doc.layerCount() || doc.layer(index).uid != uid) return false;
+        std::optional<img::CafPlan> p = std::exchange(*first, std::nullopt);
+        if (!p) p = planned(doc, nullptr);
+        if (!p || !p->hasSource()) return false;
+        const std::vector<float> filled = img::contentAwareFilled(*p, img::detail::cancelFlag);
+        img::cancellationPoint();
+        const std::string name = doc.copyName(doc.layer(index).name, suffix);
+        doc.setActive(index);
+        switch (output) {
+        case CafOutput::Current: *changed = img::writeContentAwareFill(doc.layer(index), *p, filled); break;
+        case CafOutput::NewLayer: {
+            img::Plane result;
+            if (!doc.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc.color));
+            *changed = img::writeContentAwareFill(result, *p, filled);
+            const int at = doc.addLayer(name);
+            static_cast<img::Plane&>(doc.layer(at)) = std::move(result);
+            break;
+        }
+        case CafOutput::Duplicate: {
+            const int at = doc.duplicateLayer(index);
+            doc.layer(at).name = name;
+            doc.setActive(at);
+            *changed = img::writeContentAwareFill(doc.layer(at), *p, filled);
+            break;
+        }
+        }
+        // Un état de l'historique même quand le remplissage redonne les mêmes pixels (une texture régulière)
+        if (changed->empty()) *changed = p->window;
+        return true;
+    }, [this, changed, label](img::Document made) {
+        doc_ = std::move(made);
+        painted(*changed, label);
+    });
+    return true;
 }
 
 img::Plane Session::visibleImage() const { return img::mergedPlane(doc_); }
@@ -8184,41 +8246,53 @@ bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const R
     const bool under = removeFillsPixels(), gray = grayTarget() && !under;
     img::Plane* target = under ? layer : paintTarget();
     if (!target || (under ? layer->pixelsLocked() : targetLocked()) || refusedBeforeClip(under)) return false;
-    img::PixelSource sample;
-    if (settings.allLayers && !gray) {
-        sample = imageSampler();
-    } else {
-        sample = img::PixelSource::of(*target);
-    }
-    const img::Mask selection = doc_.hasSelection() ? doc_.selection() : img::Mask{};
-    // Un calque transparent autour du trait, comme le résultat du trait d'avant : le nouveau calque se remplit d'après ce qui se
-    // voit, sans les réglages placés au-dessus, qui agiront sur lui. Un calque sans aucun pixel ne donne rien (PhotoCraft #32979)
-    if (settings.newLayer && !settings.allLayers && !gray && !layer->smart && !img::contentBounds(*target).empty() &&
-        !img::removalSeesOwnPixels(*target, strokes, selection, doc_.bounds())) {
-        img::Document below = doc_;
-        for (const int i : doc_.actingAbove(doc_.active())) below.layer(i).visible = false;
-        sample = img::PixelSource::of(img::mergedPlane(below));
-    }
-    if (gray || !(settings.newLayer || layer->smart))
-        return painted(img::removeStrokes(*target, strokes, sample, selection, !gray && layer->transparencyLocked(), doc_.bounds()),
-                       toolName(Tool::Remove));
-    img::Plane result;
-    if (!doc_.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
-    const img::Rect changed = img::removeStrokes(result, strokes, sample, selection, false, doc_.bounds());
-    // Rien à voir autour : pas de calque vide ; un objet dynamique qui lit tous les calques ajoute le sien quand même
-    if (changed.empty() || (!(layer->smart && settings.allLayers) && img::contentBounds(result).empty())) return false;
-    // Nom libre : « … », puis « … 1 », « … 2 »
-    const auto taken = [this](const QString& name) {
-        return std::any_of(doc_.layers().begin(), doc_.layers().end(), [&](const img::Layer& l) { return QString::fromStdString(l.name) == name; });
+    const bool added = !gray && (settings.newLayer || layer->smart);
+    const std::string base = tr("Modifications de l'outil Retirer").toStdString();
+    // Rien ici ne lit la session : le document reçu peut être une copie, dans un autre fil
+    const auto remove = [strokes, settings, gray, added, base](img::Document& doc, img::Plane& plane) -> img::Rect {
+        const img::Layer* const active = doc.activeLayer();
+        img::PixelSource sample = img::PixelSource::of(settings.allLayers && !gray ? img::mergedPlane(doc) : plane);
+        const img::Mask selection = doc.hasSelection() ? doc.selection() : img::Mask{};
+        if (!added) return img::removeStrokes(plane, strokes, sample, selection, !gray && active->transparencyLocked(), doc.bounds());
+        // Un calque transparent autour du trait, comme le résultat du trait d'avant : le nouveau calque se remplit d'après ce qui se
+        // voit, sans les réglages placés au-dessus, qui agiront sur lui. Un calque sans aucun pixel ne donne rien (PhotoCraft #32979)
+        if (settings.newLayer && !settings.allLayers && !active->smart && !img::contentBounds(plane).empty() &&
+            !img::removalSeesOwnPixels(plane, strokes, selection, doc.bounds())) {
+            img::Document below = doc;
+            for (const int i : doc.actingAbove(doc.active())) below.layer(i).visible = false;
+            sample = img::PixelSource::of(img::mergedPlane(below));
+        }
+        img::Plane result;
+        if (!doc.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc.color));
+        const img::Rect changed = img::removeStrokes(result, strokes, sample, selection, false, doc.bounds());
+        // Rien à voir autour : pas de calque vide ; un objet dynamique qui lit tous les calques ajoute le sien quand même
+        if (changed.empty() || (!(active->smart && settings.allLayers) && img::contentBounds(result).empty())) return {};
+        // Nom libre : « … », puis « … 1 », « … 2 »
+        const auto taken = [&doc](const std::string& name) { return std::ranges::any_of(doc.layers(), [&](const img::Layer& l) { return l.name == name; }); };
+        std::string name = base;
+        for (int n = 1; taken(name); ++n) name = base + " " + std::to_string(n);
+        const bool clipped = active->clipped;
+        const int at = doc.addLayer(name, {}, img::Document::Above);
+        static_cast<img::Plane&>(doc.layer(at)) = std::move(result);
+        doc.layer(at).clipped = clipped;
+        return changed;
     };
-    const QString base = tr("Modifications de l'outil Retirer");
-    QString name = base;
-    for (int n = 1; taken(name); ++n) name = QStringLiteral("%1 %2").arg(base, QString::number(n));
-    const bool clipped = layer->clipped;
-    const int at = doc_.addLayer(name.toStdString(), {}, img::Document::Above);
-    static_cast<img::Plane&>(doc_.layer(at)) = std::move(result);
-    doc_.layer(at).clipped = clipped;
-    return painted(changed, toolName(Tool::Remove));
+    const QString label = toolName(Tool::Remove);
+    if (inkPass_ || editingFilterMask()) return painted(remove(doc_, *target), label); // l'encre suivante attend ; la copie peinte n'est pas dans le document
+    // Le calcul prend des secondes sur un grand trait : il finit à part (PhotoCraft #22244)
+    const int alpha = alphaTarget();
+    const bool mask = alpha < 0 && !under && editingMask();
+    const auto changed = std::make_shared<img::Rect>();
+    const uint64_t state = history_.stateId(history_.index());
+    changeWhole(label, [=](img::Document& doc) {
+        img::Plane* plane = alpha >= 0 ? static_cast<img::Plane*>(&doc.channels[static_cast<size_t>(alpha)].plane) : mask ? static_cast<img::Plane*>(doc.chosenMask()) : doc.activeLayer();
+        *changed = plane ? remove(doc, *plane) : img::Rect{};
+        return !changed->empty();
+    }, [this, changed, label](img::Document made) {
+        doc_ = std::move(made);
+        painted(*changed, label);
+    });
+    return isLate() || history_.stateId(history_.index()) != state;
 }
 
 img::ContentMove Session::contentMoveOf(QPoint offset, const PatchSettings& settings, const ContentMoveTransform& t)
@@ -10660,6 +10734,12 @@ bool Session::newSpotChannel(const img::AlphaChannel& options)
     }
     emit pixelsChanged(docRect());
     emit layersChanged();
+    // L'encre prend la place de la sélection, dans la même étape (PhotoCraft #32125)
+    if (doc_.hasSelection()) {
+        lastSelection_ = doc_.selection();
+        doc_.setSelection({});
+        emit selectionChanged();
+    }
     commit(tr("Nouvelle couche de ton direct"));
     keepView(from, before, false);
     return true;
@@ -13635,7 +13715,47 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
         return endPreview(true, label, true);
     }
     if (allInks()) return eachInk([&] { return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label); });
-    return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label);
+    return changeTarget(filter, label);
+}
+
+// L'état présent est celui de l'historique, sans préparatif (calque ajouté, arrière-plan détaché) qu'un abandon laisserait
+bool Session::changesTargetLate() const
+{
+    const img::Layer* layer = doc_.activeLayer();
+    const img::Layer* kept = layer ? history_.currentLayer(layer->uid) : nullptr;
+    return later_ && bigEnoughForLate() && !allInks() && !capturing_ && !smartFilterPending() && !editingFilterMask() && kept &&
+           kept->background == layer->background;
+}
+
+// Le même calcul sur la cible d'une copie du document, que la fenêtre n'attend pas ; il ne lit pas la session
+bool Session::changeTarget(const Filter& filter, const QString& label)
+{
+    if (previewing() || !changesTargetLate()) return painted(filter(*paintTarget(), doc_.bounds(), doc_.selection()), label);
+    struct Made {
+        img::Plane plane;
+        img::Rect changed;
+    };
+    const auto made = std::make_shared<Made>();
+    const auto kept = std::make_shared<bool>(false);
+    changeWhole(label, [made, filter, channel = alphaTarget(), mask = editingMask(), color = img::coverageColor(doc_.color.format.sample)](img::Document& doc) {
+        img::Plane* target = nullptr;
+        if (channel >= 0) {
+            if (channel < static_cast<int>(doc.channels.size())) target = &doc.channels[static_cast<size_t>(channel)].plane;
+            if (target && target->pixels.color() != color) target->pixels.setColor(color);
+        } else if (img::Layer* layer = doc.activeLayer()) {
+            target = mask ? static_cast<img::Plane*>(doc.chosenMask()) : layer->hasPixels() ? layer : nullptr;
+        }
+        if (!target) return false;
+        made->changed = filter(*target, doc.bounds(), doc.selection());
+        made->plane = *target;
+        return !made->changed.empty();
+    }, [this, made, kept, label](const img::Document&) {
+        img::Plane* target = paintTarget();
+        if (!target) return;
+        *target = std::move(made->plane);
+        *kept = painted(made->changed, label);
+    });
+    return *kept || isWholeLate();
 }
 
 bool Session::adjust(const img::Adjustment& adj, const QString& label)
@@ -13645,7 +13765,7 @@ bool Session::adjust(const img::Adjustment& adj, const QString& label)
     // Sur un objet dynamique (ou rejoué), le réglage devient un filtre dynamique (PhotoCraft adjust_as_smart_filter)
     if (capturing_ || smartFilterPending())
         return applyFilterNow([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); }, label);
-    return painted(img::applyAdjustment(*paintTarget(), doc_.bounds(), adj, doc_.selection()), label);
+    return changeTarget([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); }, label);
 }
 
 bool Session::equalize(bool wholeLayer)
@@ -13653,7 +13773,7 @@ bool Session::equalize(bool wholeLayer)
     if (!canAdjust() || filterMaskKept()) return false;
     if (capturing_ || smartFilterPending())
         return applyFilterNow([wholeLayer](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::equalize(p, doc, sel, wholeLayer); }, tr("Egaliser"));
-    return painted(img::equalize(*paintTarget(), doc_.bounds(), doc_.selection(), wholeLayer), tr("Egaliser"));
+    return changeTarget([wholeLayer](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::equalize(p, doc, sel, wholeLayer); }, tr("Egaliser"));
 }
 
 void Session::previewAdjustment(const img::Adjustment& adj)

@@ -37,6 +37,7 @@
 #include "core/clarity.h"
 #include "core/dngopcodes.h"
 #include "core/rawfile.h"
+#include "core/rawtone.h"
 #include "core/heiffile.h"
 #include "core/jpegpixels.h"
 #include "core/jp2file.h"
@@ -1253,6 +1254,39 @@ static void testRawHighlights456()
     }
 }
 
+// Les mêmes règles pour une mosaïque X-Trans ; la méthode Malvar–He–Cutler laisse l'écrêtage de LibRaw (PhotoCraft #16532)
+static void testRawHighlightsXTrans462()
+{
+    const auto shot = [](std::array<double, 3> in) {
+        return bayerDng({}, {}, {[=](unsigned x, unsigned y) {
+            const bool disc = (x - 64.) * (x - 64.) + (y - 48.) * (y - 48.) < 400;
+            return unsigned((disc ? in : std::array<double, 3>{.2, .4, .2})[xtransColor(x, y)] * 65535 + .5);
+        }, {.5, 1, .5}, -2, true});
+    };
+    // La moyenne d'une tuile de la mosaïque
+    const auto at = [](const std::vector<uint8_t>& dng, RawDemosaic method, int x0, int y0) {
+        FlatImage image;
+        std::string error;
+        std::array<double, 3> v{};
+        if (!decodeRaw(dng, image, method, error)) return v;
+        for (int y = y0; y < y0 + 6; ++y)
+            for (int x = x0; x < x0 + 6; ++x)
+                for (int c = 0; c < 3; ++c) v[size_t(c)] += std::pow(readSample(image.at(size_t(y) * size_t(image.width) + size_t(x)), SampleType::U16, c), 1.8) / 36;
+        return v;
+    };
+    const auto spread = [](const std::array<double, 3>& v) { return (std::ranges::max(v) - std::ranges::min(v)) / std::ranges::max(v); };
+    for (const RawDemosaic method : {RawDemosaic::Ahd, RawDemosaic::Bilinear}) {
+        const auto plain = at(shot({.35, .7, .35}), method, 61, 45), green = at(shot({.6, 1, .6}), method, 61, 45), all = at(shot({1, 1, 1}), method, 61, 45);
+        CHECK(spread(plain) < .02);
+        CHECK(spread(green) < .04 && std::abs(std::ranges::max(green) - .3) < .015);
+        CHECK(spread(all) < .02 && std::abs(all[1] - .5) < .01);
+        const auto far = at(shot({.6, 1, .6}), method, 8, 8), same = at(shot({.35, .7, .35}), method, 8, 8);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::abs(far[c] - same[c]) < .0005);
+    }
+    const auto mhc = at(shot({.6, 1, .6}), RawDemosaic::Mhc, 61, 45);
+    CHECK(mhc[1] > .2 && mhc[1] < .26);
+}
+
 // Trois épingles du même flou : un seul niveau, le résultat exact d'une épingle (PhotoCraft #22245)
 static void testFieldBlurLevels456()
 {
@@ -1344,6 +1378,122 @@ static void testRawFiles()
     other[10 + 12 * 4 + 8] = 0x50, other[10 + 12 * 4 + 9] = 0xC3; // compression 50000
     CHECK(!decodeRaw(other, image, RawDemosaic::Ahd, error, nullptr, nullptr, &failure) && failure == RawFailure::Unsupported);
     CHECK(rawIsDng(dng) && !rawIsDng({}) && !rawPreview(other, image) && !rawPreview({}, image));
+}
+
+// Une photo RAW qu'on ouvre : Ombres, Hautes lumières, Clarté, Texture et Voile en lumière linéaire (PhotoCraft #3815)
+static void testRawTone462()
+{
+    using namespace img;
+    constexpr int w = 300, h = 120;
+    const auto image = [](int iw, int ih, auto light) {
+        std::vector<float> px(size_t(iw) * size_t(ih) * 4, 0.5f);
+        for (int y = 0; y < ih; ++y)
+            for (int x = 0; x < iw; ++x)
+                for (int c = 0; c < 3; ++c) px[(size_t(y) * size_t(iw) + size_t(x)) * 4 + size_t(c)] = std::pow(float(light(x, y, c)), 1 / 1.8f);
+        return px;
+    };
+    const auto bands = [](float scale) { return [scale](int x, int, int) { return scale * std::array{1 / 128.f, 1 / 16.f, 0.5f}[size_t(x * 3 / w)]; }; };
+    // Le gain au pixel (x, y), en diaphragmes
+    const auto gain = [](const std::vector<float>& before, const std::vector<float>& after, int iw, int x, int y, int c = 0) {
+        const size_t i = (size_t(y) * size_t(iw) + size_t(x)) * 4 + size_t(c);
+        return 1.8f * std::log2(after[i] / before[i]);
+    };
+    const auto run = [](std::vector<float> px, int iw, int ih, const CameraRaw& p, bool raw = true) {
+        cameraRawDevelop(px, iw, ih, p, {.encodingGamma = 1.8f, .raw = raw});
+        return px;
+    };
+    const auto px = image(w, h, bands(1));
+    {
+        const auto out = run(px, w, h, {.shadows = 100});
+        const float dark = gain(px, out, w, 50, 60), mid = gain(px, out, w, 150, 60), bright = gain(px, out, w, 250, 60);
+        CHECK(dark > 1.8f && dark < 2.3f && mid > 0 && mid < dark && bright < 0.06f);
+        for (int x = 50; x < 150; ++x) CHECK(gain(px, out, w, x, 60) <= dark + 5e-3f && gain(px, out, w, x, 60) >= mid - 5e-3f); // sans halo
+        CHECK(out[3] == 0.5f); // l'alpha reste
+        CHECK(out != run(px, w, h, {.shadows = 100}, false)); // le filtre garde son calcul
+    }
+    {
+        const auto out = run(px, w, h, {.highlights = -100});
+        const float dark = gain(px, out, w, 50, 60), bright = gain(px, out, w, 250, 60);
+        CHECK(dark < 0 && dark > -0.15f && bright < -0.8f && bright > -1.3f);
+    }
+    // L'exposition n'y change rien
+    for (const CameraRaw& p : {CameraRaw{.shadows = 100}, CameraRaw{.highlights = 40, .shadows = -60, .texture = -40, .clarity = 50}}) {
+        const auto low = image(w, h, bands(0.25f));
+        const auto a = run(px, w, h, p), b = run(low, w, h, p);
+        for (int x : {20, 99, 101, 150, 201, 280}) CHECK(std::abs(gain(px, a, w, x, 60) - gain(low, b, w, x, 60)) < 5e-3f);
+    }
+    // Clarté et Texture : l'amplitude d'un détail
+    const auto swing = [&](int iw, int ih, float amp, float period, const CameraRaw& p) {
+        const auto detail = image(iw, ih, [&](int x, int, int) { return std::exp2(-2.5f + amp * std::sin(float(x) * 6.2831853f / period)); });
+        const auto out = run(detail, iw, ih, p);
+        const auto range = [&](const std::vector<float>& v) {
+            float lo = 100, hi = -100;
+            for (int x = iw / 4; x < 3 * iw / 4; ++x) {
+                const float l = 1.8f * std::log2(v[(size_t(ih / 2) * size_t(iw) + size_t(x)) * 4]);
+                lo = std::min(lo, l), hi = std::max(hi, l);
+            }
+            return hi - lo;
+        };
+        return range(out) / range(detail);
+    };
+    const float up = swing(1232, 200, 0.25f, 40, {.clarity = 100}), down = swing(1232, 200, 0.25f, 40, {.clarity = -100});
+    CHECK(up > 1.5f && up < 3.5f && down < 0.8f && down > 0.1f);
+    const float fine = swing(2464, 160, 0.1f, 6, {.texture = 100}), coarse = swing(2464, 160, 0.1f, 600, {.texture = 100});
+    CHECK(fine > 1.15f && coarse < 1.05f && fine > coarse + 0.1f);
+    // Voile : le ciel voilé garde sa couleur, le sol s'assombrit ; à l'inverse, un voile uni
+    const std::array<std::array<float, 3>, 2> haze{{{0.55f, 0.6f, 0.7f}, {0.12f, 0.08f, 0.03f}}};
+    const auto hazy = image(400, 300, [&](int, int y, int c) { return haze[y < 150 ? 0 : 1][size_t(c)]; });
+    const auto clear = run(hazy, 400, 300, {.dehaze = 100}), veiled = run(hazy, 400, 300, {.dehaze = -100});
+    const auto light = [](const std::vector<float>& v, int x, int y, int c) { return std::pow(v[(size_t(y) * 400 + size_t(x)) * 4 + size_t(c)], 1.8f); };
+    for (int c = 0; c < 3; ++c) CHECK(std::abs(light(clear, 200, 40, c) - haze[0][size_t(c)]) < 0.02f && light(veiled, 200, 260, c) > haze[1][size_t(c)]);
+    CHECK(light(clear, 200, 260, 2) < 0.03f && light(clear, 200, 260, 0) <= 0.121f);
+}
+
+// La courbe des tons d'une photo est défaite avant les réglages et refaite après. Valeurs de référence : retone de PhotoCraft
+// (crates/raw/src/tone.rs), aux points (5, 5), (48, 30), (80, 50) et (20, 60) de cette image
+static void testRawToneCurve468()
+{
+    using namespace img;
+    constexpr int w = 96, h = 64;
+    const ToneKnots knots{{0, 0}, {.1, .06}, {.3, .34}, {.5, .66}, {.75, .9}, {1, 1}};
+    std::vector<float> px;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            for (int c = 0; c < 3; ++c) px.push_back(float(std::min(3000 + x * 500 + y / 16 * 9000 + (x * 7 + y * 13) % 5 * 600 + c * 1500, 65535)) / 65535);
+            px.push_back(1);
+        }
+    struct Row {
+        CameraRaw p;
+        std::array<std::array<float, 3>, 4> wanted;
+    };
+    const Row rows[] = {
+        {{.shadows = 100}, {{{0.2205f, 0.2656f, 0.3117f}, {0.6185f, 0.6381f, 0.6531f}, {1.0000f, 1.0000f, 1.0000f}, {0.6529f, 0.6689f, 0.6936f}}}},
+        {{.highlights = -100}, {{{0.0787f, 0.1007f, 0.1227f}, {0.5162f, 0.5377f, 0.5591f}, {0.9059f, 0.9059f, 0.9059f}, {0.5632f, 0.5865f, 0.6222f}}}},
+        {{.clarity = 100}, {{{0.0738f, 0.0950f, 0.1162f}, {0.5511f, 0.5737f, 0.5964f}, {0.9738f, 0.9738f, 0.9738f}, {0.6294f, 0.6450f, 0.6685f}}}},
+        {{.clarity = -100}, {{{0.0834f, 0.1063f, 0.1291f}, {0.5700f, 0.5932f, 0.6165f}, {1.0000f, 1.0000f, 1.0000f}, {0.6183f, 0.6382f, 0.6613f}}}},
+        {{.texture = 100}, {{{0.0835f, 0.1064f, 0.1292f}, {0.5576f, 0.5805f, 0.6033f}, {1.0000f, 1.0000f, 1.0000f}, {0.6093f, 0.6326f, 0.6555f}}}},
+        {{.dehaze = 100}, {{{0.0369f, 0.0586f, 0.0872f}, {0.2370f, 0.2751f, 0.3124f}, {1.0000f, 1.0000f, 1.0000f}, {0.2711f, 0.3141f, 0.3820f}}}},
+        {{.dehaze = -100}, {{{0.6027f, 0.6099f, 0.6178f}, {0.7526f, 0.7608f, 0.7691f}, {1.0000f, 1.0000f, 1.0000f}, {0.7714f, 0.7806f, 0.7949f}}}},
+        {{.highlights = -70, .shadows = 60, .texture = 50, .clarity = 40, .dehaze = 45}, {{{0.1139f, 0.1513f, 0.1876f}, {0.4505f, 0.4792f, 0.5076f}, {0.9106f, 0.9106f, 0.9106f}, {0.5047f, 0.5362f, 0.5840f}}}},
+    };
+    constexpr std::array<std::array<int, 2>, 4> at{{{5, 5}, {48, 30}, {80, 50}, {20, 60}}};
+    const auto worst = [&](const Row& row, const RawCurve& curve) {
+        auto out = px;
+        cameraRawDevelop(out, w, h, row.p, {.encodingGamma = 1.8f, .rawCurve = curve, .raw = true});
+        float d = 0;
+        for (size_t i = 0; i < 4; ++i)
+            for (size_t c = 0; c < 3; ++c) d = std::max(d, std::abs(out[size_t(at[i][1] * w + at[i][0]) * 4 + c] - row.wanted[i][c]) * 255);
+        return d;
+    };
+    const auto curve = std::make_shared<const ToneKnots>(knots);
+    for (const Row& row : rows) CHECK(worst(row, curve) < 0.1f);
+    CHECK(worst(rows[0], nullptr) > 2 && worst(rows[5], nullptr) > 5); // sans elle, d'autres tons
+    for (double v : {0., .001, .05, .2, .7, 1.}) CHECK(std::abs(toneCurveInverse(knots, toneCurve(knots, v)) - v) < 1e-9);
+    // Une valeur qui n'est pas un nombre ne casse rien
+    px[0] = std::numeric_limits<float>::quiet_NaN();
+    auto out = px;
+    rawTone(out, w, h, {.shadows = 100, .dehaze = 50}, &knots);
+    CHECK(std::ranges::none_of(out, [](float v) { return std::isnan(v); }));
 }
 
 static void testCameraRaw()
@@ -18049,6 +18199,30 @@ static void testFilters()
     for (int y = 0; y < 4; ++y)
         for (int x = 11; x < 40; ++x) trail += wd[(y * 40 + x) * 4];
     CHECK(trail > 0);
+    // Bourrasque : des traînées unies de 10 à 50 pixels, ou aucune ; Vent s'estompe (PhotoCraft #32457)
+    {
+        const int w = 64, h = 96;
+        for (const auto [light, dark] : {std::pair{1.f, 0.f}, std::pair{128 / 255.f, 112 / 255.f}}) {
+            FloatImage base = flat(w, h, dark, dark, dark);
+            for (int y = 0; y < h; ++y)
+                for (int c = 0; c < 3; ++c) base[static_cast<size_t>(y * w * 4 + c)] = light;
+            FloatImage blast = base, wind = base;
+            img::wind(blast, w, h, 0, 0, img::WindMethod::Blast, false, 7);
+            img::wind(wind, w, h, 0, 0, img::WindMethod::Wind, false, 7);
+            std::set<int> lengths;
+            bool faded = false;
+            for (int y = 0; y < h; ++y) {
+                const auto value = [&](const FloatImage& p, int x) { return p[static_cast<size_t>((y * w + x) * 4)]; };
+                int n = 0;
+                while (n + 1 < w && value(blast, n + 1) == light) ++n;
+                for (int x = n + 1; x < w; ++x) CHECK(value(blast, x) == dark);
+                lengths.insert(n);
+                faded |= value(wind, 1) != light && value(wind, 1) != dark;
+            }
+            CHECK((lengths == std::set<int>{0, 10, 20, 30, 40, 50}));
+            CHECK(faded);
+        }
+    }
     // Désentrelacement : la ligne 2 (paire) prend la moyenne des lignes 1 et 3
     FloatImage di = flat(1, 3, 0, 0, 0);
     di[0] = 1;
@@ -19313,6 +19487,56 @@ static void testBevelContourRange()
         if (c.style == inner)
             for (const int y : {70, 74, 225, 229}) CHECK(px[static_cast<size_t>(y) * 4] == 128); // rien hors de la forme
     }
+}
+
+// Biseau ciselé d'une barre oblique lissée : chaque facette garde un seul ton le long du bord, sans les raies de l'escalier des
+// pixels (PhotoCraft #1926)
+static void testChiselEdges()
+{
+    using namespace img;
+    constexpr int kSide = 220;
+    for (const BevelTechnique technique : {BevelTechnique::ChiselHard, BevelTechnique::ChiselSoft})
+        for (const BevelStyle style : {BevelStyle::InnerBevel, BevelStyle::OuterBevel})
+            for (const double degrees : {0., 30., 45., 60., 75., 120., 150.}) {
+                const double sn = std::sin(degrees * std::numbers::pi / 180), cs = std::cos(degrees * std::numbers::pi / 180), mid = kSide / 2.0;
+                Document d(kSide, kSide);
+                d.addLayer("Fond");
+                d.layer(0).pixels.fillRect({0, 0, kSide, kSide}, {128, 128, 128, 255});
+                d.addLayer("Barre");
+                std::vector<uint8_t> px(size_t{kSide} * kSide * 4);
+                for (int y = 0; y < kSide; ++y)
+                    for (int x = 0; x < kSide; ++x) {
+                        int hit = 0; // couverture de la barre, longue de 150 et large de 24
+                        for (int j = 0; j < 16; ++j)
+                            for (int i = 0; i < 16; ++i) {
+                                const double u = x + (i + .5) / 16 - mid, v = y + (j + .5) / 16 - mid;
+                                hit += std::abs(u * cs + v * sn) <= 75 && std::abs(v * cs - u * sn) <= 12;
+                            }
+                        const auto a = static_cast<uint8_t>(std::lround(hit * 255 / 256.0)), c = static_cast<uint8_t>(std::lround(a * 128 / 255.0));
+                        std::copy_n(std::array<uint8_t, 4>{c, c, c, a}.data(), 4, &px[(size_t(y) * kSide + size_t(x)) * 4]);
+                    }
+                d.layer(1).pixels.writeRect({0, 0, kSide, kSide}, px.data(), kSide * 4);
+                Effect e = defaultEffect(FxKind::BevelEmboss);
+                e.style = style, e.technique = technique, e.depth = 2.2f, e.size = 8, e.soften = 0;
+                e.blend = e.shadowBlend = BlendMode::Normal, e.opacity = e.shadowOpacity = 1, e.color = {1, 1, 1}, e.shadowColor = {0, 0, 0};
+                d.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{.items = {e}});
+                d.composite({0, 0, kSide, kSide}, px.data(), kSide * 4);
+                const int side = style == BevelStyle::InnerBevel ? -1 : 1;
+                for (const int from : {3, 4, 5, 6})
+                    for (const int edge : {-1, 1}) {
+                        const double off = edge * (12 + side * from);
+                        double sum = 0, squares = 0;
+                        int n = 0;
+                        for (int k = -60; k <= 60; ++k, ++n) {
+                            const int x = static_cast<int>(mid + k * .5 * cs - off * sn), y = static_cast<int>(mid + k * .5 * sn + off * cs);
+                            const double v = px[(size_t(y) * kSide + size_t(x)) * 4];
+                            sum += v, squares += v * v;
+                        }
+                        const double ripple = std::sqrt(std::max(0., squares / n - sum / n * (sum / n)));
+                        if (ripple > 6) std::printf("ciseau %d, style %d, %.0f°, %g px : %.1f\n", int(technique), int(style), degrees, off, ripple);
+                        CHECK(ripple <= 6);
+                    }
+            }
 }
 
 // Cartes des effets refaites autour des seuls pixels que change un trait : l'image du calcul entier, quand le trait grandit ou
@@ -24104,6 +24328,119 @@ static void testCameraRows()
     CHECK(exposure("0.4") == "0.4 s" && exposure("0.5") == "1/2 s" && exposure("2") == "2 s" && exposure("0").empty() && exposure("-1/0").empty());
     for (size_t n = 0; n < t.size(); ++n) readCamera(std::span(t).first(n), {});
     CHECK(readCamera({}, "<exif:FNumber>0/0</exif:FNumber>") == CameraRows{});
+}
+
+// Un RAW garde ses données de prise de vue même sans la forme d'un TIFF : RW2, ORF, RAF et CR3 (PhotoCraft #7791)
+static void testRawContainersExif462()
+{
+    using Bytes = std::vector<uint8_t>;
+    const auto word = [](Bytes& b, uint32_t v, int n) {
+        for (int i = 0; i < n; ++i) b.push_back(uint8_t(v >> 8 * i));
+    };
+    // Un répertoire de textes et d'entiers, à l'adresse at, ses valeurs derrière lui
+    struct Entry { uint32_t tag; std::string text; uint32_t value = 0; };
+    const auto directory = [&](Bytes& b, const std::vector<Entry>& entries) {
+        word(b, uint32_t(entries.size()), 2);
+        size_t far = b.size() + entries.size() * 12 + 4;
+        Bytes after;
+        for (const Entry& e : entries) {
+            word(b, e.tag, 2), word(b, e.text.empty() ? 4 : 2, 2), word(b, e.text.empty() ? 1 : uint32_t(e.text.size() + 1), 4);
+            word(b, e.text.empty() ? e.value : uint32_t(far + after.size()), 4);
+            if (e.text.empty()) continue;
+            after.insert(after.end(), e.text.begin(), e.text.end());
+            after.push_back(0);
+        }
+        word(b, 0, 4);
+        b.insert(b.end(), after.begin(), after.end());
+    };
+    const std::vector<Entry> main{{271, "Marque"}, {272, "Modele"}}, photo{{0x9003, "2024:02:17 12:40:19"}, {0xA434, "Objectif"}};
+    const auto start = [&](uint32_t kind) {
+        Bytes b{'I', 'I'};
+        word(b, kind, 2), word(b, 8, 4);
+        return b;
+    };
+    const auto whole = [&](uint32_t kind) {
+        Bytes sized = start(kind);
+        auto linked = main;
+        linked.push_back({34665, "", 1});
+        directory(sized, linked);
+        linked.back().value = uint32_t(sized.size());
+        Bytes b = start(kind);
+        directory(b, linked);
+        directory(b, photo);
+        b.resize(b.size() + 100);
+        return b;
+    };
+    const auto rows = [](const Bytes& file) {
+        const MetadataBlocks m = metadataBlocks(file);
+        const CameraRows r = readCamera(m.exif, m.xmp);
+        CHECK(exifFields(m.exif).photo.size() == 2); // un vrai bloc TIFF, qui s'écrit dans une copie
+        return r[0] == "Marque" && r[1] == "Modele" && r[3] == "Objectif" && r[10] == "2024-02-17 12:40:19";
+    };
+    for (const uint32_t kind : {0x55u, 0x4F52u, 0x5352u}) CHECK(rows(whole(kind)));
+    const auto big = [](Bytes& b, size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) b[at + size_t(i)] = uint8_t(v >> (24 - 8 * i));
+    };
+    // RAF : le JPEG est annoncé dans l'en-tête
+    const Bytes tiff = whole(42);
+    Bytes raf(200);
+    std::memcpy(raf.data(), "FUJIFILMCCD-RAW", 15);
+    const size_t len = tiff.size() + 8;
+    for (const int v : {0xFF, 0xD8, 0xFF, 0xE1, int(len >> 8), int(len & 255), int('E'), int('x'), int('i'), int('f'), 0, 0}) raf.push_back(uint8_t(v));
+    raf.insert(raf.end(), tiff.begin(), tiff.end());
+    raf.push_back(0xFF), raf.push_back(0xD9);
+    big(raf, 84, 200), big(raf, 88, uint32_t(raf.size() - 200));
+    CHECK(rows(raf));
+    // CR3 : des boîtes, un TIFF par répertoire
+    const auto box = [&](const char* name, const Bytes& body) {
+        Bytes b(4);
+        b.insert(b.end(), name, name + 4);
+        b.insert(b.end(), body.begin(), body.end());
+        big(b, 0, uint32_t(b.size()));
+        return b;
+    };
+    const auto join = [](Bytes a, const Bytes& b) {
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
+    };
+    Bytes one = start(42), two = start(42);
+    directory(one, main), directory(two, photo);
+    const Bytes canon{0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48};
+    const Bytes cr3 = join(box("ftyp", {'c', 'r', 'x', ' ', 0, 0, 0, 1, 'c', 'r', 'x', ' '}), box("moov", box("uuid", join(join(canon, box("CMT1", one)), box("CMT2", two)))));
+    CHECK(rows(cr3));
+    // Le paquet XMP : la balise 700 d'un RW2 ou d'un ORF, sinon le JPEG que l'appareil y a mis ; celui d'un RAF ; une boîte d'un CR3
+    const std::string packet = "<x:xmpmeta>note</x:xmpmeta>";
+    const Bytes xmp(packet.begin(), packet.end());
+    const auto tagged = [&](uint32_t kind, uint32_t tag, const std::string& value) {
+        Bytes sized = start(kind);
+        std::vector<Entry> linked{{271, "Marque"}, {tag, value}, {34665, "", 1}};
+        directory(sized, linked);
+        linked.back().value = uint32_t(sized.size());
+        Bytes b = start(kind);
+        directory(b, linked), directory(b, photo);
+        b.resize(b.size() + 100);
+        return b;
+    };
+    const std::string head("http://ns.adobe.com/xap/1.0/", 29); // zéro final compris
+    std::string jpeg("\xFF\xD8\xFF\xE1", 4);
+    jpeg += char(0), jpeg += char(2 + head.size() + packet.size()), jpeg += head + packet + "\xFF\xD9";
+    Bytes rafWithXmp = raf;
+    rafWithXmp.insert(rafWithXmp.end() - 2, jpeg.begin() + 2, jpeg.end() - 2);
+    big(rafWithXmp, 88, uint32_t(rafWithXmp.size() - 200));
+    const Bytes id{0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC};
+    const Bytes cr3WithXmp = join(cr3, box("uuid", join(id, xmp)));
+    const auto same = [&](const Bytes& file) {
+        const MetadataBlocks m = metadataBlocks(file);
+        return m.xmp.substr(0, packet.size()) == packet && m.xmp.size() <= packet.size() + 1 && !m.exif.empty();
+    };
+    CHECK(same(tagged(0x55, 700, packet)));
+    CHECK(same(tagged(0x4F52, 700, packet)));
+    CHECK(same(tagged(0x55, 0x2E, jpeg)));
+    CHECK(same(rafWithXmp));
+    CHECK(same(cr3WithXmp));
+    CHECK(metadataBlocks(cr3).xmp.empty() && metadataBlocks(raf).xmp.empty() && metadataBlocks(whole(0x55)).xmp.empty());
+    for (const Bytes& file : {raf, cr3, whole(0x55), rafWithXmp, cr3WithXmp, tagged(0x55, 0x2E, jpeg)})
+        for (size_t n = 0; n < file.size(); ++n) metadataBlocks(std::span(file).first(n));
 }
 
 // Données audio et vidéo (PhotoCraft, file_info_media_tests.rs) : lues sous tout préfixe, modifiées sans toucher au reste du paquet
@@ -33891,6 +34228,12 @@ static void testVariables()
         // Adapter, centré : 20 × 20 au milieu du cadre 40 × 20
         CHECK(contentBounds(d.layer(px)) == (Rect{30, 10, 20, 20}));
         CHECK(d.layer(px).pixelAt(40, 20) == (Rgba8{0, 0, 255, 255}));
+        // Une variable répétée : la première valeur, et un fichier absent de la seconde ne gêne pas
+        Document e = doc;
+        DataSet twice = set;
+        twice.values.push_back({"Titre", VarKind::Text, true, "Doublon"});
+        twice.values.push_back({"Img", VarKind::Pixels, true, "absent.png"});
+        CHECK(applyDataSet(e, v, twice, load, changed, bad) == ApplyResult::Applied && e.layer(tx).text->text == "Nouveau");
     }
     // Un texte de plusieurs paragraphes : tous prennent les réglages du premier (PhotoCraft #2742)
     {
@@ -35625,6 +35968,54 @@ static void testFilterReach()
     }
 }
 
+// Nouveautés de PhotoCraft du 30 décembre
+static void testZoomSketchAndOwnInks()
+{
+    using namespace img;
+    // Zoom : la traînée d'un point va vers le centre et vers le dehors, jusqu'à un cinquième du rayon à 100 (#30121)
+    {
+        const int w = 101, h = 101, mid = 50;
+        const auto streak = [&](float amount) {
+            FloatImage px(static_cast<size_t>(w * h) * 4, 0.f);
+            for (size_t i = 3; i < px.size(); i += 4) px[i] = 1;
+            px[static_cast<size_t>(mid * w + mid + 30) * 4] = 1;
+            radialBlur(px, w, h, {0, 0, w, h}, amount, RadialMethod::Zoom, 2, 0.5f, 0.5f);
+            return px;
+        };
+        const auto lit = [&](const FloatImage& px, int dx) { return px[static_cast<size_t>(mid * w + mid + dx) * 4] > 1e-4f; };
+        const FloatImage all = streak(100), half = streak(50);
+        CHECK(lit(all, 26) && lit(all, 30) && lit(all, 36) && !lit(all, 23) && !lit(all, 40));
+        CHECK(lit(half, 28) && lit(half, 32) && !lit(half, 25) && !lit(half, 35));
+    }
+    // Esquisse : le ton est la moyenne des couches ; rouge, vert et bleu de même moyenne donnent le même dessin (#28778)
+    for (const char* id : {"graphicPen", "tornEdges"}) {
+        const int at = gallery::find(id);
+        CHECK(at >= 0);
+        const auto drawn = [&](std::array<float, 3> c) {
+            FloatImage px(48 * 48 * 4, 1.f);
+            for (size_t i = 0; i < px.size(); i += 4) std::copy(c.begin(), c.end(), px.begin() + static_cast<std::ptrdiff_t>(i));
+            gallery::apply({gallery::makeEffect(at)}, px, 48, 48, 0, 0, {0, 0, 48, 48}, SampleType::F32);
+            return px;
+        };
+        const FloatImage gray = drawn({0.5f, 0.5f, 0.5f});
+        CHECK(drawn({1, 0.5f, 0}) == gray && drawn({0, 0.5f, 1}) == gray && drawn({0.5f, 1, 0}) == gray);
+        CHECK(drawn({1, 1, 1}) != drawn({0, 0, 0}));
+    }
+    // Un document CMJN éprouvé dans son propre profil n'a rien de non imprimable ; dans un autre, l'écart se calcule (#30836)
+    {
+        DocumentColor c;
+        c.format.mode = ColorMode::Cmyk;
+        c.profile = workingProfile(ColorMode::Cmyk);
+        const auto own = gamutDelta(c, {});
+        CHECK(own && own({0, 0, 1}) == 0 && own({0, 1, 0}) == 0);
+        ProofSetup screen;
+        screen.kind = ProofKind::InternetSrgb;
+        CHECK(gamutDelta(c, screen));
+        const auto rgb = gamutDelta({}, {});
+        CHECK(rgb && rgb({0, 0, 1}) > kGamutThreshold);
+    }
+}
+
 static void testDisplace()
 {
     // Carte grise moyenne : rien ne bouge ; carte rouge pleine à 100 % : chaque pixel lit 127 px à droite, (255 − 128)
@@ -35652,6 +36043,18 @@ static void testDisplace()
         px = orig;
         img::displace(px, w, h, {0, 0, w, h}, 100, 100, true, false, red, 2, 2);
         CHECK(std::abs(px[(2 * w + 200) * 4] - orig[static_cast<size_t>(2 * w + from) * 4]) < 1e-4f);
+    }
+    // Carte étirée de 208 à 416 cases : le pixel 224 tombe sur la case 112 et ne lit qu'elle, même sur une image réduite (#27274)
+    for (const bool vertical : {false, true}) {
+        const int n = 416, mn = 208;
+        img::FloatImage ramp(static_cast<size_t>(n) * 4, 1.0f), cells(static_cast<size_t>(mn) * 4, 128 / 255.0f);
+        for (int i = 0; i < n; ++i) ramp[static_cast<size_t>(i) * 4] = static_cast<float>(i) / n;
+        for (size_t c = 0; c < 4; ++c) cells[112 * 4 + c] = 1;
+        const auto at = [&](const img::FloatImage& p, int i) { return p[static_cast<size_t>(i) * 4]; };
+        const img::FloatImage before = ramp;
+        img::displace(ramp, vertical ? 1 : n, vertical ? n : 1, {0, 0, vertical ? 1 : n, vertical ? n : 1}, vertical ? 0 : 100, vertical ? 100 : 0, true, false, cells,
+                      vertical ? 1 : mn, vertical ? mn : 1);
+        CHECK(std::abs(at(ramp, 224) - at(before, 351)) < 1e-4f && std::abs(at(ramp, 222) - at(before, 222)) < 1e-4f && std::abs(at(ramp, 226) - at(before, 226)) < 1e-4f);
     }
     // Reboucler : entre la dernière colonne et la première, la dernière seule (#27275)
     for (const bool vertical : {false, true}) {
@@ -41766,6 +42169,43 @@ static void testJp2Files()
     f.alpha = true;
     f.px = {71, 0};
     CHECK(decodeJp2(encodeJp2(f, 100, error), back, error) && back.px == f.px);
+
+    // Une grande image se lit et s'écrit par morceaux, sans couture
+    CHECK(f.allocate(4111, 4500, {ColorMode::Grayscale, SampleType::U8}));
+    f.alpha = false;
+    f.icc = IccProfile::builtin("sgray")->bytes();
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        const size_t x = i % 4111, y = i / 4111;
+        f.at(i)[0] = uint8_t(x / 20 + (x * y >> 9) % 40 + y / 90);
+        f.at(i)[1] = 255;
+    }
+    int asked = 0;
+    const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                               asked = std::max(asked, n);
+                               return bandsOf(f).rows(y, n, out);
+                           }};
+    const auto file = encodeJp2Bands(source, 100, error);
+    CHECK(asked == kFlatBand && file == encodeJp2(f, 100, error));
+    int next = 0;
+    bool same = true;
+    const FlatSink to{[&](const FlatImage& h) { return h.width == 4111 && h.height == 4500 && h.icc == f.icc && !h.alpha; },
+                      [&](const FlatImage& band) {
+                          same = same && std::equal(band.px.begin(), band.px.end(), f.at(size_t(next) * 4111));
+                          next += band.height;
+                          return true;
+                      }};
+    CHECK(decodeJp2(file, to, error) && same && next == 4500);
+    CHECK(!decodeJp2(std::span(file).first(file.size() / 2), to, error));
+    // Un calcul abandonné s'arrête entre deux morceaux
+    const std::atomic<bool> stop{true};
+    bool stopped = false;
+    try {
+        const CancelScope scope(&stop);
+        decodeJp2(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) { return true; }}, error);
+    } catch (const Cancelled&) {
+        stopped = true;
+    }
+    CHECK(stopped);
 }
 
 static void testJxlFiles()
@@ -41872,6 +42312,45 @@ static void testJxlBands()
         };
         CHECK(thrown([&] { encodeJxlBands(FlatBands{f.described(), [](int, int, FlatImage&) -> bool { throw Cancelled{}; }}, 80, error); }));
         CHECK(thrown([&] { decodeJxl(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) -> bool { throw Cancelled{}; }}, error); }));
+    }
+}
+
+// Avec perte, dans l'espace de libjxl : lu par morceaux, fidèle, et le profil revient ; un profil que libjxl ne sait pas décrire est
+// gardé tel quel
+static void testJxlLossy()
+{
+    FlatImage f;
+    CHECK(f.allocate(2100, 4200, {ColorMode::Rgb, SampleType::U8}));
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        const double x = double(i % 2100), y = double(i / 2100);
+        uint8_t* p = f.at(i);
+        p[0] = uint8_t(128 + 100 * std::sin(x / 37) * std::cos(y / 53));
+        p[1] = uint8_t(128 + 90 * std::sin((x + y) / 71));
+        p[2] = uint8_t(128 + 110 * std::cos(x / 91 - y / 43));
+        p[3] = 255;
+    }
+    f.icc = IccProfile::builtin("display-p3")->bytes();
+    int asked = 0;
+    const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                               asked = std::max(asked, n);
+                               return bandsOf(f).rows(y, n, out);
+                           }};
+    std::string error;
+    FlatImage back;
+    const auto file = encodeJxlBands(source, 95, error);
+    CHECK(decodeJxl(file, back, error) && back.px.size() == f.px.size() && back.icc == f.icc && asked < 4200);
+    if (back.px.size() == f.px.size()) {
+        double off = 0;
+        for (size_t i = 0; i < f.px.size(); ++i) off += std::abs(int(f.px[i]) - int(back.px[i]));
+        CHECK(off / double(f.pixels() * 3) < 1.5);
+    }
+    // Un gris à table de courbe (gain de point), et un gris simple
+    for (const char* id : {"dot-gain-10-approx", "gray-gamma-2.2"}) {
+        FlatImage gray;
+        CHECK(gray.allocate(40, 30, {ColorMode::Grayscale, SampleType::U8}));
+        for (size_t i = 0; i < gray.pixels(); ++i) gray.at(i)[0] = uint8_t(60 + i % 40), gray.at(i)[1] = 255;
+        gray.icc = IccProfile::builtin(id)->bytes();
+        CHECK(decodeJxl(encodeJxl(gray, 95, error), back, error) && back.icc == gray.icc && std::abs(int(back.at(620)[0]) - int(gray.at(620)[0])) <= 3);
     }
 }
 
@@ -49644,6 +50123,47 @@ static void testSmartWarpFilters()
         CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& sm) { sm.filters = {{.command = kPuppetFilter, .values = {puppetValue(wide)}}}; }));
         CHECK(samePixels(d.layer(0), flat));
     }
+}
+
+// Un objet dynamique sans pixel garde son masque filtrant dans un PSD, avec ou sans mode d'empilement
+static void testPsdEmptySmartFilterMask()
+{
+    for (const bool stacked : {false, true})
+        for (const PixelFormat format : {PixelFormat{}, PixelFormat{ColorMode::Cmyk, SampleType::U16}}) {
+            const auto into = [&](Document& doc) {
+                if (format == PixelFormat{}) return;
+                CHECK(convertDepth(doc, format.sample, false, "", "") && convertMode(doc, format.mode, false, ""));
+            };
+            Document c(40, 40);
+            c.addLayer("Vide");
+            into(c);
+            Document d(120, 90);
+            d.addLayer("Objet");
+            into(d);
+            d.layer(0) = smartLayerFromDocument(c, "Vide", "a.imagine", homographyOf({1, 0, 0, 1, 10, 10}));
+            CHECK(contentBounds(d.layer(0)).empty());
+            CHECK(editSmartFilters(d.layer(0), d.bounds(), [&](SmartObject& sm) {
+                sm.filters = {{.command = "filter.blur.gaussianBlur", .values = {"b:1", "s:3.5"}}};
+                LayerMask m(255);
+                m.pixels.fillRect({20, 10, 30, 40}, {0, 0, 0, 255});
+                fitCoverage(m.pixels, format.sample);
+                sm.filterMask = std::move(m);
+                if (stacked) sm.stackMode = StackStat::Mean;
+            }));
+            std::vector<std::string> notes;
+            std::string error;
+            const auto bytes = writePsd(d, error, &notes);
+            CHECK(!bytes.empty());
+            Document back(1, 1);
+            CHECK(readPsd(bytes, back, error));
+            const auto& sm = back.layer(0).smart;
+            CHECK(sm && sm->filters.size() == 1 && sm->filterMask);
+            if (!sm || !sm->filterMask) continue;
+            const LayerMask& m = *sm->filterMask;
+            const auto at = [&](int x, int y) { return m.value(x - m.x, y - m.y); };
+            CHECK(at(30, 20) == 0 && at(49, 49) == 0 && at(19, 20) == 255 && at(100, 80) == 255);
+            CHECK(contentBounds(back.layer(0)).empty());
+        }
 }
 
 // Les mêmes dans un PSD, comme PhotoCraft (perspective_warp_map.rs, puppet_map.rs)
@@ -58018,7 +58538,8 @@ static void testColor()
 
 // ---------------------------------------------------------------- Image › Mode, comparé à PhotoCraft
 // tests/fixtures/modes.txt : sorties de PhotoCraft (photocraft-engine-core) sur la même petite image. Une ligne de titre
-// (nom, mode, bits, profil, nombre de calques), puis les octets en hexadécimal.
+// (nom, mode, bits, profil, nombre de calques), puis les octets en hexadécimal. Couleurs indexées : refaites avec PhotoCraft
+// 0af470162c (quantize.rs et le corps de image.mode.indexedColor)
 struct ModeCase {
     std::vector<std::string> head;
     std::string body;
@@ -58099,17 +58620,10 @@ static bool sameAsCase(const Document& d, const std::string& name, float tol, bo
     if (worst > tol) std::printf("  %s : écart de %.5f (%.2f/255) au pixel %zu, couche %zu : %g au lieu de %g\n", name.c_str(), worst, worst * 255, at / static_cast<size_t>(n), at % static_cast<size_t>(n), got[at], readSample(want.data(), f.sample, static_cast<int>(at)));
     return worst <= tol;
 }
-// sorted : les premières couleurs, imposées, sont rangées du blanc au noir depuis ces relevés (PhotoCraft #29055)
-// matte : l'entrée transparente, blanche dans ces relevés, a depuis la couleur du cache (PhotoCraft #29063)
-static bool sameTable(const Document& d, const std::string& name, size_t sorted = 0, std::optional<Rgb8> matte = {})
+static bool sameTable(const Document& d, const std::string& name)
 {
     const ModeCase& c = modeCases().at(name + ".table");
-    std::vector<uint8_t> want = hexBytes(c.body);
-    std::vector<Rgb8> head;
-    for (size_t i = 0; i < sorted; ++i) head.push_back({want[i * 3], want[i * 3 + 1], want[i * 3 + 2]});
-    std::ranges::sort(head, std::greater<>());
-    for (size_t i = 0; i < sorted; ++i) std::ranges::copy(head[i], want.begin() + static_cast<std::ptrdiff_t>(i * 3));
-    if (matte) std::ranges::copy(*matte, want.begin() + 3 * std::stoi(c.head[2]));
+    const std::vector<uint8_t> want = hexBytes(c.body);
     std::vector<uint8_t> got;
     for (const auto& v : d.color.table->colors) got.insert(got.end(), v.begin(), v.end());
     const bool ok = got == want && c.head[2] == std::to_string(d.color.table->transparent);
@@ -58220,23 +58734,13 @@ static void testColorModes()
             o.palette = pal, o.colors = colors, o.forced = forced, o.dither = dither, o.transparency = colors != 40;
             CHECK(convertToIndexed(d, o, "Index", "Fond"));
             const std::string name = std::string("indexed.") + pn + "." + n;
-            // Ces relevés laissaient les pixels opaques prendre l'entrée transparente, qui comptait aussi dans le pas du tramage : avec
-            // les couleurs imposées sans blanc en tête, la recherche des entrées s'y compare avec elle, et la commande sans elle (#29063)
-            const int none = d.color.table->transparent;
-            if (none >= 0 && forced != ForcedColors::BlackWhite) {
+            // Aucun pixel opaque ne prend l'entrée transparente (PhotoCraft #29063)
+            if (const int none = d.color.table->transparent; none >= 0) {
                 CHECK((d.color.table->colors[static_cast<size_t>(none)] == Rgb8{255, 255, 255}));
-                const Document from = modeDocument(nullptr, true);
-                std::vector<RgbaF> px(static_cast<size_t>(kModeW * kModeH));
-                readNative(from.layer(0).pixels, from.color, from.bounds(), px.data()->data());
-                quantize(px, kModeW, d.color.table->colors, dither, o.amount, none);
-                Document before = d;
-                writeNative(before.layer(0).pixels, before.color, before.bounds(), px.data()->data());
-                CHECK(sameAsCase(before, name, 0));
                 for (int y = 0; y < kModeH; ++y)
                     for (int x = 0; x < kModeW; ++x) CHECK(d.color.indices->at(x, y) != none);
-            } else CHECK(sameAsCase(d, name, 0));
-            const bool computed = pal == PaletteKind::Selective || pal == PaletteKind::Perceptual || pal == PaletteKind::Adaptive;
-            CHECK(sameTable(d, name, computed && forced == ForcedColors::Primaries ? 8 : 0));
+            }
+            CHECK(sameAsCase(d, name, 0) && sameTable(d, name));
         }
     {
         Document d = modeDocument();
@@ -58244,7 +58748,7 @@ static void testColorModes()
         IndexedOptions o;
         o.colors = 32, o.amount = 1, o.matte = std::array<float, 3>{0x33 / 255.f, 0x66 / 255.f, 0x99 / 255.f};
         CHECK(convertToIndexed(d, o, "Index", "Fond"));
-        CHECK(sameAsCase(d, "indexed.matte", 0) && sameTable(d, "indexed.matte", 0, Rgb8{0x33, 0x66, 0x99}));
+        CHECK(sameAsCase(d, "indexed.matte", 0) && sameTable(d, "indexed.matte"));
         // Les couleurs imposées, du blanc au noir en tête de la table (#29055)
         for (const PaletteKind kind : {PaletteKind::Exact, PaletteKind::Perceptual, PaletteKind::Selective, PaletteKind::Adaptive})
             for (const ForcedColors forced : {ForcedColors::Primaries, ForcedColors::Web}) {
@@ -60902,7 +61406,7 @@ static void testEllipseEdge()
     X(testFlatImageFiles) \
     X(testHeifFiles) X(testHeifGrids) \
     X(testJp2Files) \
-    X(testJxlFiles) X(testJxlBands) \
+    X(testJxlFiles) X(testJxlBands) X(testJxlLossy) \
     X(testLayeredTiff) \
     X(testIntelBlocks) \
     X(testIntelUnknownBlocks) \
@@ -60959,6 +61463,7 @@ static void testEllipseEdge()
     X(testExactSmartObjects) \
     X(testExactStacks) \
     X(testDisplace) \
+    X(testZoomSketchAndOwnInks) \
     X(testSelectionOnlySteps) \
     X(testHistoryAmend) \
     X(testPaths) \
@@ -61078,8 +61583,11 @@ static void testEllipseEdge()
     X(testDngCorrections451) \
     X(testSmartBlurRuns451) \
     X(testRawHighlights456) \
+    X(testRawHighlightsXTrans462) \
     X(testFieldBlurLevels456) \
     X(testCameraLook) \
+    X(testRawTone462) \
+    X(testRawToneCurve468) \
     X(testCameraRaw) \
     X(testRasterCodecs) \
     X(testPrintLayout) \
@@ -61087,6 +61595,7 @@ static void testEllipseEdge()
     X(testXmpPacket) \
     X(testMediaInfo) \
     X(testCameraRows) \
+    X(testRawContainersExif462) \
     X(testPngText) \
     X(testLayerCss) \
     X(testDuplicateAndGroup) \
@@ -61293,6 +61802,7 @@ static void testEllipseEdge()
     X(testStyleWhilePainting) \
     X(testSharedEffectMaps) \
     X(testBevelContourRange) \
+    X(testChiselEdges) \
     X(testEffectMapsUpdate) \
     X(testHeal) \
     X(testHealBlendModes) \
@@ -61317,6 +61827,7 @@ static void testEllipseEdge()
     X(testSmartFilterFollowsMove) \
     X(testSmartWarpFilters) \
     X(testSmartWarpPsd) \
+    X(testPsdEmptySmartFilterMask) \
     X(testSmartInkContents) \
     X(testFilterFactory) \
     X(testAdjustmentBrush) \
