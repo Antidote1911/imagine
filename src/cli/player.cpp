@@ -184,6 +184,12 @@ QString Player::path() const
     return s ? s->path() : QString();
 }
 
+Stamp Player::known(const QString& path) const
+{
+    const Session* s = window_->currentSession();
+    return s && !s->path().isEmpty() && sameFile(s->path(), path) ? s->fileStamp() : Stamp();
+}
+
 const std::vector<MainWindow::CommandInfo>& Player::commands() { return commands_; }
 bool Player::knows(const QString& id) { return index_.contains(id) || id == QLatin1String(img::kActionPhotoshopStep) || id == QLatin1String(img::kActionStopCommand); }
 const MainWindow::CommandInfo* Player::command(const QString& id)

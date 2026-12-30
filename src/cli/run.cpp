@@ -152,9 +152,10 @@ struct Context {
 void openInto(Context& c, const QString& path)
 {
     QStringList notes;
+    const Stamp read = Session::fileStampOf(path);
     img::Document doc = open(path, notes);
     c.warnings.say(notes);
-    c.player.window().addDocument(std::move(doc), path);
+    c.player.window().addDocument(std::move(doc), path)->session()->setFileStamp(read);
 }
 
 Value described(Context& c)
@@ -242,7 +243,7 @@ std::optional<Value> direct(Context& c, const QString& id, const Value& params)
             if (!c.input.isEmpty()) refuseOverwriting(c.args, c.input, path);
             if (saveAs && !c.args.has("allow-loss") && !keepsAll(*doc, path, p.string("format")))
                 throw Error{text(QT_TRANSLATE_NOOP("cli", "le format « %1 » ne garde pas tout ce document : employez file.saveACopy, ou ajoutez --allow-loss")).arg(writeSuffix(path, p.string("format")))};
-            c.warnings.say(save(*doc, path, p.string("format"), c.args));
+            c.warnings.say(save(*doc, path, p.string("format"), c.args, nullptr, c.player.known(path)));
             if (saveAs) w.currentSession()->markSaved(path);
         } else {
             if (!QFileInfo(path).isFile()) throw Error{text(QT_TRANSLATE_NOOP("cli", "« %1 » n'est pas un fichier")).arg(QDir::toNativeSeparators(path))};
@@ -403,7 +404,7 @@ void runCommands(const Args& args)
     if (output.isEmpty()) return;
     const img::Document* doc = player.document();
     if (!doc) throw Error{text(QT_TRANSLATE_NOOP("cli", "aucun document à enregistrer"))};
-    QStringList notes = save(*doc, output, args.value("format"), args);
+    QStringList notes = save(*doc, output, args.value("format"), args, nullptr, player.known(output));
     // Choisir le JPEG dit déjà que la compression perd des détails
     if (writeSuffix(output, args.value("format")) == QLatin1String("jpg")) notes.removeAll(lossyNotice());
     warnings.say(notes);

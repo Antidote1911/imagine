@@ -44657,6 +44657,10 @@ Data points must be set before measurements can be recorded.</translation>
         <source>les résultats gardés dépassent 8 Mio ; la commande de cette ligne est faite, et son résultat est écrit ci-dessus</source>
         <translation>the saved results exceed 8 MiB; the command on this line completed, and its result is printed above</translation>
     </message>
+    <message>
+        <source>une autre application a modifié ce fichier entre-temps : sa version est gardée</source>
+        <translation>another app changed this file in the meantime: its version is kept</translation>
+    </message>
 </context>
 <context>
     <name>OpenRaster</name>

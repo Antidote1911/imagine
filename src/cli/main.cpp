@@ -5,6 +5,7 @@
 #include "files.h"
 #include "i18n.h"
 #include "info.h"
+#include "session.h"
 
 #include <QApplication>
 #include <QDesktopServices>
@@ -34,10 +35,11 @@ void convert(const Args& args)
     const PdfPages pages = pdfPages(args);
     Warnings warnings;
     QStringList notes;
+    const Stamp read = Session::fileStampOf(input);
     const img::Document doc = open(input, notes, pages);
     warnings.say(notes);
     warnings.say(missingFontWarnings(doc));
-    warnings.say(save(doc, output, args.value("format"), args));
+    warnings.say(save(doc, output, args.value("format"), args, nullptr, sameFile(input, output) ? read : Stamp()));
 }
 
 void info(const Args& args)
