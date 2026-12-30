@@ -142,6 +142,28 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Créer un tracé consomme la sélection dans la même étape (PhotoCraft #31561)
+    void workPathTakesSelection()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(200, 200, true)->session();
+        s->combineSelection(img::Mask::rect(200, 200, {20, 20, 60, 60}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        const int before = s->history().index();
+        QSignalSpy changed(s, &Session::selectionChanged);
+        QVERIFY(s->workPathFromSelection(1));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->history().label(before + 1), QStringLiteral("Créer un tracé"));
+        QVERIFY(!s->doc().hasSelection() && changed.count() > 0);
+        QCOMPARE(s->paths().size(), size_t(1));
+        QVERIFY(!s->workPathFromSelection(1)); // plus rien à tracer
+        s->undo();
+        QVERIFY(s->doc().hasSelection() && s->doc().selection().at(50, 50) == 255 && s->paths().empty());
+        s->redo();
+        QVERIFY(!s->doc().hasSelection() && s->paths().size() == 1);
+        s->reselect();
+        QVERIFY(s->doc().hasSelection() && s->doc().selection().at(50, 50) == 255);
+        s->setUnsaved(false);
+    }
 
 
 

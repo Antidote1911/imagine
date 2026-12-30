@@ -7083,7 +7083,11 @@ bool Session::workPathFromSelection(double tolerance)
         }
     doc_.paths.push_back({tr("Tracé de travail").toStdString(), std::move(p), true});
     doc_.activePath = static_cast<int>(doc_.paths.size()) - 1;
-    pathEdited(tr("Créer un tracé de travail"), true, false);
+    // Le tracé remplace la sélection, dans la même étape (PhotoCraft #31561)
+    lastSelection_ = doc_.selection();
+    doc_.setSelection({});
+    emit selectionChanged();
+    pathEdited(tr("Créer un tracé"), true, false);
     return true;
 }
 

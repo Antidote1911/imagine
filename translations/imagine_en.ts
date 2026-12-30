@@ -31220,6 +31220,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>Session</name>
     <message>
+        <source>Créer un tracé</source>
+        <translation>Make Path</translation>
+    </message>
+    <message>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : Imagine ne peut pas le rendre une fois activé.</source>
         <translation>The “%1” smart filter is not supported, so Imagine cannot render it when enabled.</translation>
     </message>

@@ -2124,7 +2124,7 @@ private slots:
         panel->findChild<QToolButton*>(QStringLiteral("pathFromSelection"))->click();
         QCOMPARE(s->paths().size(), size_t(2));
         QVERIFY(s->paths()[1].work && s->paths()[1].path.subpaths.size() == 1);
-        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Créer un tracé de travail"));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Créer un tracé"));
         // Ctrl + Entrée avec un outil de tracé : le tracé devient la sélection
         s->deselect();
         QTest::keyClick(canvas, Qt::Key_Return, Qt::ControlModifier);
