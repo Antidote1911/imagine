@@ -4,6 +4,7 @@
 
 #include "adjustdialogs.h"
 #include "filterdialogs.h"
+#include "patternpicker.h"
 #include "core/colormanage.h"
 
 // Peinture et réglages, lot 476
@@ -124,6 +125,26 @@ private slots:
                 s.undo();
                 QVERIFY(sameValues(s.doc().layer(0), before.layer(0)) && sameValues(*s.doc().layer(0).mask, *before.layer(0).mask));
             }
+    }
+
+    // Info-bulle d'un motif : le mode est donné pour tous, RVB compris
+    void everyPatternTipNamesItsMode476()
+    {
+        PatternPicker picker;
+        const auto& groups = PatternLibrary::instance().groups();
+        QVERIFY(!groups.empty());
+        QCOMPARE(picker.topLevelItemCount(), static_cast<int>(groups.size()));
+        int plain = 0;
+        for (size_t g = 0; g < groups.size(); ++g)
+            for (size_t i = 0; i < groups[g].items.size(); ++i) {
+                const img::Pattern& p = groups[g].items[i];
+                const QString tip = picker.topLevelItem(static_cast<int>(g))->child(static_cast<int>(i))->toolTip(0);
+                QVERIFY2(tip.contains(QStringLiteral("pixels, mode ")), qPrintable(tip));
+                if (p.table || p.exact) continue;
+                ++plain;
+                QCOMPARE(tip, QStringLiteral("%1 (%2 × %3 pixels, mode RVB)").arg(QString::fromStdString(p.name)).arg(p.width).arg(p.height));
+            }
+        QVERIFY(plain > 0);
     }
 };
 

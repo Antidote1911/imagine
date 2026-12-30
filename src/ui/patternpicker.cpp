@@ -78,9 +78,9 @@ void PatternPicker::rebuild()
             const img::Pattern& p = groups[g].items[i];
             auto* item = new QTreeWidgetItem(group, {QString::fromStdString(p.name)});
             item->setIcon(0, patternIcon(p, iconSize()));
-            // Le mode du document d'où il vient, quand le motif le garde
-            const QString mode = p.table ? colorui::modeName(img::ColorMode::Indexed) : p.exact ? colorui::modeName(p.exact->plane.pixels.color()->format.mode) : QString();
-            item->setToolTip(0, item->text(0) + QLatin1Char(' ') + (mode.isEmpty() ? tr("(%1 × %2 pixels)").arg(p.width).arg(p.height) : tr("(%1 × %2 pixels, mode %3)").arg(p.width).arg(p.height).arg(mode)));
+            // Le mode du document d'où il vient ; sans table ni valeurs à lui, un motif est en RVB 8 bits (Pattern::exact)
+            const QString mode = colorui::modeName(p.table ? img::ColorMode::Indexed : p.exact ? p.exact->plane.pixels.color()->format.mode : img::ColorMode::Rgb);
+            item->setToolTip(0, item->text(0) + QLatin1Char(' ') + tr("(%1 × %2 pixels, mode %3)").arg(p.width).arg(p.height).arg(mode));
             item->setData(0, Qt::UserRole, QPoint(static_cast<int>(g), static_cast<int>(i)));
             const auto id = QByteArray::fromStdString(p.id);
             item->setData(0, Qt::UserRole + 1, id);

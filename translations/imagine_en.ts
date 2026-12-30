@@ -22336,10 +22336,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PatternPicker</name>
     <message>
-        <source>(%1 × %2 pixels)</source>
-        <translation>(%1 × %2 pixels)</translation>
-    </message>
-    <message>
         <source>(%1 × %2 pixels, mode %3)</source>
         <translation>(%1 × %2 pixels, %3 mode)</translation>
     </message>
