@@ -1252,6 +1252,39 @@ static void testRawHighlights456()
     }
 }
 
+// Les mêmes règles pour une mosaïque X-Trans ; la méthode Malvar–He–Cutler laisse l'écrêtage de LibRaw (PhotoCraft #16532)
+static void testRawHighlightsXTrans462()
+{
+    const auto shot = [](std::array<double, 3> in) {
+        return bayerDng({}, {}, {[=](unsigned x, unsigned y) {
+            const bool disc = (x - 64.) * (x - 64.) + (y - 48.) * (y - 48.) < 400;
+            return unsigned((disc ? in : std::array<double, 3>{.2, .4, .2})[xtransColor(x, y)] * 65535 + .5);
+        }, {.5, 1, .5}, -2, true});
+    };
+    // La moyenne d'une tuile de la mosaïque
+    const auto at = [](const std::vector<uint8_t>& dng, RawDemosaic method, int x0, int y0) {
+        FlatImage image;
+        std::string error;
+        std::array<double, 3> v{};
+        if (!decodeRaw(dng, image, method, error)) return v;
+        for (int y = y0; y < y0 + 6; ++y)
+            for (int x = x0; x < x0 + 6; ++x)
+                for (int c = 0; c < 3; ++c) v[size_t(c)] += std::pow(readSample(image.at(size_t(y) * size_t(image.width) + size_t(x)), SampleType::U16, c), 1.8) / 36;
+        return v;
+    };
+    const auto spread = [](const std::array<double, 3>& v) { return (std::ranges::max(v) - std::ranges::min(v)) / std::ranges::max(v); };
+    for (const RawDemosaic method : {RawDemosaic::Ahd, RawDemosaic::Bilinear}) {
+        const auto plain = at(shot({.35, .7, .35}), method, 61, 45), green = at(shot({.6, 1, .6}), method, 61, 45), all = at(shot({1, 1, 1}), method, 61, 45);
+        CHECK(spread(plain) < .02);
+        CHECK(spread(green) < .04 && std::abs(std::ranges::max(green) - .3) < .015);
+        CHECK(spread(all) < .02 && std::abs(all[1] - .5) < .01);
+        const auto far = at(shot({.6, 1, .6}), method, 8, 8), same = at(shot({.35, .7, .35}), method, 8, 8);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::abs(far[c] - same[c]) < .0005);
+    }
+    const auto mhc = at(shot({.6, 1, .6}), RawDemosaic::Mhc, 61, 45);
+    CHECK(mhc[1] > .2 && mhc[1] < .26);
+}
+
 // Trois épingles du même flou : un seul niveau, le résultat exact d'une épingle (PhotoCraft #22245)
 static void testFieldBlurLevels456()
 {
@@ -60174,6 +60207,7 @@ static void testEllipseEdge()
     X(testDngCorrections451) \
     X(testSmartBlurRuns451) \
     X(testRawHighlights456) \
+    X(testRawHighlightsXTrans462) \
     X(testFieldBlurLevels456) \
     X(testCameraLook) \
     X(testCameraRaw) \
