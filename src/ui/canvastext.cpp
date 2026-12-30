@@ -1177,7 +1177,10 @@ void CanvasWidget::textEdited()
     textLayout_ = layoutText(text_->t);
     refreshSpelling();
     text_->stepped = true;
-    if (text_->layer >= 0) session_->setLayerText(text_->layer, text_->t);
+    if (text_->layer >= 0) {
+        const KnownTextLayout known(text_->t, *textLayout_); // le calque se dessine d'après elle
+        session_->setLayerText(text_->layer, text_->t);
+    }
     caretOn_ = true;
     showTextOptions();
     emit textCaretMoved();
@@ -2316,7 +2319,12 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
         if (warp) point = bentPoint(*warp, point);
         return p.worldTransform().map(point);
     };
-    std::vector<std::pair<QRectF, QPainterPath>> waves; // chacune et la place de son trait
+    struct Wave {
+        QRectF reach; // la place de son trait
+        QPainterPath path;
+        int words = 1;
+    };
+    std::vector<Wave> waves;
     int firstLine = 0;
     for (const auto& error : text_->errors) {
         if ((error.start < hi && lo < error.end) || (error.start <= caret && caret <= error.end)) continue;
@@ -2343,13 +2351,17 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
                 spellWave(wave, QLineF(previous, next), rect());
                 previous = next;
             }
-            // Une vague à part, sauf si elle touche une autre : Qt trace un tracé en un temps qui grandit avec le carré de ce qu'une
-            // rangée traverse, un quart de seconde pour un long texte
+            // Une vague à part, ou avec celle d'avant si elles se touchent : Qt trace un tracé en un temps qui grandit avec le carré de
+            // ce qu'une rangée traverse. Seize au plus : en petits caractères toutes se touchent, et une longue page prenait 0,7 s
             if (wave.isEmpty()) continue;
             const QRectF reach = wave.controlPointRect().adjusted(-2.5, -2.5, 2.5, 2.5);
-            const auto near = std::ranges::find_if(waves, [&](const auto& w) { return w.first.intersects(reach); });
-            if (near == waves.end()) waves.emplace_back(reach, std::move(wave));
-            else near->first |= reach, near->second.addPath(wave);
+            if (waves.empty() || waves.back().words >= 16 || !waves.back().reach.intersects(reach)) {
+                waves.push_back({reach, std::move(wave)});
+            } else {
+                Wave& last = waves.back();
+                last.reach |= reach, ++last.words;
+                last.path.addPath(wave);
+            }
         }
     }
     if (waves.empty()) return;
@@ -2357,7 +2369,7 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
     p.resetTransform();
     p.setRenderHint(QPainter::Antialiasing);
     for (const QPen& pen : {QPen(QColor(255, 255, 255, 210), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin), QPen(QColor(215, 30, 45), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)})
-        for (const auto& [reach, wave] : waves) p.strokePath(wave, pen);
+        for (const Wave& w : waves) p.strokePath(w.path, pen);
     p.restore();
 }
 

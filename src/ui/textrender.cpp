@@ -160,6 +160,12 @@ bool turnsInColumn(const QString& ch)
 
 int nextCharacter(const QString& s, int i)
 {
+    // Entre deux lettres latines, kana ou idéogrammes, la coupure est sûre ; QTextBoundaryFinder relit tout le texte à chaque appel
+    const auto alone = [](QChar c) {
+        const char16_t u = c.unicode();
+        return (u >= 0x20 && u < 0x300) || (u >= 0x3001 && u < 0x302a) || (u >= 0x3041 && u < 0x3097) || (u >= 0x309b && u < 0x3100) || (u >= 0x4e00 && u < 0xa000);
+    };
+    if (i >= 0 && i + 1 < s.size() && alone(s[i]) && alone(s[i + 1])) return i + 1;
     QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme, s);
     f.setPosition(i);
     const int n = static_cast<int>(f.toNextBoundary());
@@ -1179,13 +1185,17 @@ public:
         if (!from_.isValid() || from_ != font) {
             from_ = large_ = font;
             large_.setPixelSize(kSize);
+            known_.clear();
         }
-        return QTransform::fromScale(1 / k, 1 / k).map(large_.pathForGlyph(glyph));
+        const auto [it, fresh] = known_.try_emplace(glyph);
+        if (fresh) it->second = QTransform::fromScale(1 / k, 1 / k).map(large_.pathForGlyph(glyph));
+        return it->second;
     }
 
 private:
     static constexpr double kSize = 4096;
     QRawFont from_, large_;
+    std::map<quint32, QPainterPath> known_; // une lettre revient : son contour se relit lentement
 };
 
 // Police d'un caractère vertical : Qt y mettrait un trait par caractère, en travers de la colonne
@@ -3707,6 +3717,17 @@ std::optional<double> blockExtent(const img::TextContent& t, const img::DynamicT
 
 static void findLocalForms(TextLayoutInfo& info);
 
+static thread_local const KnownTextLayout* knownLayout = nullptr;
+
+KnownTextLayout::KnownTextLayout(const img::TextContent& t, const TextLayoutInfo& info) : text_(t), info_(info), before_(std::exchange(knownLayout, this)) {}
+KnownTextLayout::~KnownTextLayout() { knownLayout = before_; }
+
+const TextLayoutInfo* KnownTextLayout::of(const img::TextContent& t)
+{
+    // Les arrêts de tabulation ne comptent pas dans l'égalité des textes, mais dans leur mise en page
+    return knownLayout && knownLayout->text_.tabs.every == t.tabs.every && knownLayout->text_ == t ? &knownLayout->info_ : nullptr;
+}
+
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
 {
     if (const auto frame = blockFrame(t)) {
@@ -4023,7 +4044,9 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
         if (over) *over = much;
         return much;
     };
-    const auto info = layoutText(t);
+    const TextLayoutInfo* info = KnownTextLayout::of(t);
+    const std::unique_ptr<TextLayoutInfo> made = info ? nullptr : layoutText(t);
+    if (!info) info = made.get();
     if ((info->text.isEmpty() && t.lists.empty()) || vanished(*info)) return {};
     const QImage::Format format = deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA8888_Premultiplied;
     const auto shape = [&](QImage& im) { deep ? applyCoverage16(im, t.antialias) : applyCoverage(im, t.antialias); };

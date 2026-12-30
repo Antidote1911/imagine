@@ -154,6 +154,21 @@ private:
 };
 std::optional<TypeWarpBox> typeWarpBox(const img::TextContent& t);
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t);
+// Le temps de vivre, donne à renderTextLayer() la mise en page de t, déjà faite dans ce fil : la même n'est pas refaite. t et info
+// doivent lui survivre
+class KnownTextLayout {
+public:
+    KnownTextLayout(const img::TextContent& t, const TextLayoutInfo& info);
+    ~KnownTextLayout();
+    KnownTextLayout(const KnownTextLayout&) = delete;
+    KnownTextLayout& operator=(const KnownTextLayout&) = delete;
+    static const TextLayoutInfo* of(const img::TextContent& t);
+
+private:
+    const img::TextContent& text_;
+    const TextLayoutInfo& info_;
+    const KnownTextLayout* before_;
+};
 // Texte dynamique, disposition Bloc : la place que prennent les lignes en travers (hauteur, ou largeur en vertical) avec les
 // intervalles de dynamic, quand elles gardent leurs mots et remplissent le cadre ; rien pour un texte ordinaire
 std::optional<double> blockExtent(const img::TextContent& t, const img::DynamicText& dynamic);

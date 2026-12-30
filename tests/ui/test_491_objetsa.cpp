@@ -137,6 +137,18 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // La fin d'un caractère se trouve sans relire tout le texte quand les deux voisins sont des lettres seules ; pareille partout
+    void nextCharacterShortWay491()
+    {
+        const QString s = QStringLiteral("Aé e\u0301\r\nœ1\u00ad\u200dか\u3099がガ。漢字\ufe00吾 👨\u200d👩\u200d👧 🇫🇷ß\u0600a\u0b95\u0bbfカ\u309aー");
+        for (int i = 0; i < s.size(); ++i) {
+            QTextBoundaryFinder f(QTextBoundaryFinder::Grapheme, s);
+            f.setPosition(i);
+            const int n = static_cast<int>(f.toNextBoundary());
+            QCOMPARE(nextCharacter(s, i), n > i ? n : std::min(i + 1, static_cast<int>(s.size())));
+        }
+    }
+
     // Avec une approche, les arrêts de tabulation tombaient un tiers trop loin ; avec un Tsume, la tabulation n'avait pas de largeur
     void tabStopsWithSpacing491()
     {
@@ -155,6 +167,63 @@ private slots:
                     QVERIFY2(std::abs(to - stop) < 0.6, qPrintable(QStringLiteral("cas %1, tous les %2 : %3 -> %4").arg(kind).arg(every).arg(from).arg(to)));
                 }
             }
+    }
+
+    // Le calque se dessine d'après la mise en page que la saisie vient de faire : le même qu'en la refaisant
+    void typedLayoutSharedWithLayer491()
+    {
+        img::TextContent t = content("Un\tdeux ffi\ntrois, quatre", 40);
+        t.tsume = 0.4f;
+        t.box = true, t.boxW = 400, t.boxH = 300;
+        const auto drawn = [](const img::TextContent& one) {
+            img::Layer l;
+            l.text = std::make_shared<const img::TextContent>(one);
+            renderTextLayer(l);
+            return read(l, {0, 0, 600, 600});
+        };
+        const auto alone = drawn(t);
+        const auto info = layoutText(t);
+        img::TextContent wide = t, other = t;
+        wide.tabs.every = 90;
+        other.text += "!";
+        const auto wideAlone = drawn(wide), otherAlone = drawn(other);
+        QVERIFY(alone != wideAlone);
+        QVERIFY(alone != otherAlone);
+        {
+            const KnownTextLayout known(t, *info);
+            QCOMPARE(KnownTextLayout::of(t), info.get());
+            QVERIFY(!KnownTextLayout::of(wide) && !KnownTextLayout::of(other)); // des arrêts de tabulation différents aussi
+            QVERIFY(drawn(t) == alone && drawn(wide) == wideAlone && drawn(other) == otherAlone);
+        }
+        QVERIFY(!KnownTextLayout::of(t));
+    }
+
+    // En petits caractères, les vagues de l'orthographe se touchent toutes : une page mal orthographiée se peignait en 0,7 s
+    void manyMisspelledWords491()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w, 1400, 1400);
+        QVERIFY(c);
+        std::string text;
+        for (int i = 0; i < 5000; ++i) text += "xqz" + std::string(1, char('a' + i % 26)) + (i % 60 == 59 ? "\n" : " ");
+        img::TextContent t = content(text, 6, {1, 0, 0, 1, 40, 40});
+        t.box = true, t.boxW = 1300, t.boxH = 1300;
+        QVERIFY(c->editTextLayer(addText(c->session(), t)));
+        QTest::keyClick(c, Qt::Key_Left);
+        QApplication::processEvents();
+        const auto grabbed = [&](bool spelling) {
+            w.tools().textPrefs.spelling = spelling;
+            QElapsedTimer e;
+            e.start();
+            const QImage im = c->grab().toImage();
+            return std::pair(im, e.nsecsElapsed() / 1e6);
+        };
+        const auto [plain, before] = grabbed(false);
+        const auto [waved, after] = grabbed(true);
+        if (plain == waved) QSKIP("Aucun dictionnaire français");
+        QVERIFY2(after - before < 400, qPrintable(QStringLiteral("%1 ms au lieu de %2").arg(after).arg(before)));
+        c->commitText();
+        c->session()->setUnsaved(false);
     }
 
     // Vu à l'écran, à 1,5 : trop large pour la fenêtre, la barre d'options disparaissait en entier. Celle de chaque outil défile
