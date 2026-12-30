@@ -1,6 +1,7 @@
 #include "camerarawview.h"
 #include "camerarawdialog.h"
 #include "icons.h"
+#include "screenzoom.h"
 #include "core/colormanage.h"
 #include "core/geometry.h"
 
@@ -617,7 +618,7 @@ void CameraRawPreview::paintEvent(QPaintEvent*)
     for (int y = int(visible.top()); y < visible.bottom(); y += 8)
         for (int x = int(visible.left()); x < visible.right(); x += 8)
             p.fillRect(x, y, 8, 8, ((x / 8 + y / 8) & 1) ? QColor(204, 204, 204) : Qt::white);
-    p.setRenderHint(QPainter::SmoothPixmapTransform, zoom() < 1 || (!refined() && size_ != proxySize_));
+    p.setRenderHint(QPainter::SmoothPixmapTransform, screenzoom::smooth(zoom()) || (!refined() && size_ != proxySize_));
     p.drawImage(dest, shown().rgb);
     if (!overlay_.isNull()) p.drawImage(dest, overlay_);
     const auto& crop = dialog_->crop();

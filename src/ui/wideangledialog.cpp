@@ -1,4 +1,5 @@
 #include "wideangledialog.h"
+#include "screenzoom.h"
 #include "lensprofile.h"
 
 #include "icons.h"
@@ -117,7 +118,7 @@ protected:
             for (int x = static_cast<int>(target.left()); x < target.right(); x += c)
                 p.fillRect(x, y, c, c, ((x / c + y / c) & 1) ? QColor(204, 204, 204) : Qt::white);
         p.restore();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, scale_ < 1);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, screenzoom::smooth(screenzoom::shown(scale_, *this)));
         p.drawImage(target, dlg_->image());
         // Les contraintes : la courbe que la ligne de la scène fait sur l'image, ses extrémités
         p.setRenderHint(QPainter::Antialiasing);

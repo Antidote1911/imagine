@@ -1,6 +1,7 @@
 #include "lensdialog.h"
 #include "lensprofile.h"
 #include "lenssearch.h"
+#include "screenzoom.h"
 #include "angledial.h"
 #include <QFileDialog>
 #include <QFileInfo>
@@ -185,7 +186,7 @@ protected:
             for (int x = static_cast<int>(target.left()); x < target.right(); x += c)
                 p.fillRect(x, y, c, c, ((x / c + y / c) & 1) ? QColor(204, 204, 204) : Qt::white);
         p.restore();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, scale_ < 1);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, screenzoom::smooth(screenzoom::shown(scale_, *this)));
         p.drawImage(target, dlg_->image());
         // Grille : pas en pixels du document, décalée par l'outil Déplacement de la grille
         if (dlg_->showGrid()) {
