@@ -646,6 +646,13 @@ static void joinGeminates(TextLayoutInfo& info)
     }
 }
 
+QString exportedText(QString drawn)
+{
+    drawn.replace(QChar(0x140) + QString(kGeminateRoom), QStringLiteral("l·"));
+    drawn.replace(QChar(0x13F) + QString(kGeminateRoom), QStringLiteral("L·"));
+    return drawn;
+}
+
 QString drawnDigits(const TextLayoutInfo& info)
 {
     QString out = info.text;
@@ -2329,7 +2336,7 @@ std::vector<img::SvgTextLine> textLines(const img::TextContent& t)
         QString text = info->text.mid(l.start, l.end - l.start);
         if (l.marker) text.prepend(l.marker->text + QChar(0x2007));
         if (l.hyphen) text += l.hyphen->text;
-        out.push_back({text.toStdString(), x, y});
+        out.push_back({exportedText(text).toStdString(), x, y});
     }
     return out;
 }

@@ -50,6 +50,8 @@ bool fontHasFeature(const img::CharStyle& s, const char* tag);
 // tout le texte d'une mise en page tel qu'il est dessiné ; la première lettre est-elle d'une écriture de droite à gauche ?
 QChar styledDigit(QChar ch, img::CharStyle::Digits d, int context = 0);
 QString drawnDigits(const TextLayoutInfo& info);
+// Le texte dessiné tel qu'il s'exporte : « l·l » comme il est tapé
+QString exportedText(QString drawn);
 bool startsRightToLeft(QStringView text);
 
 // Mise en page dans l'espace du texte (avant la matrice du calque)

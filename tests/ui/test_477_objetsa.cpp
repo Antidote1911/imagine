@@ -116,6 +116,8 @@ private slots:
             QVERIFY2(own->lines[0].carets.back() < plain->lines[0].carets.back() - 1, qPrintable(family));
             QVERIFY(std::abs(own->lines[0].carets.back() - joined->lines[0].carets.back()) < 0.01);
             QCOMPARE(own->lines[0].carets.size(), size_t(6)); // un point d'insertion par caractère tapé
+            QCOMPARE(QString::fromStdString(textLines(t).at(0).text), text); // copié en SVG tel que tapé
+            QCOMPARE(exportedText(QStringLiteral("AĿ\u200CLA ŀa")), QStringLiteral("AL·LA ŀa"));
             img::TextContent wide = t, wideJoined = textIn(family, QStringLiteral("aŀla"), "");
             wide.tracking = wideJoined.tracking = 200;
             QVERIFY(std::abs(layoutText(wide)->lines[0].carets.back() - layoutText(wideJoined)->lines[0].carets.back()) < 0.01);
