@@ -502,6 +502,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sa valeur, avec une alerte (#14842, #14854). Essais ajoutés : effet d'un filtre non pris en charge gardé dans l'aperçu d'une
       transformation (#15448), appui au loin (#23555), dépôt d'effets sur un calque verrouillé (#26024), Copier le SVG (#18300),
       sauts dans l'historique entre deux modes de couleur et en Multicouche.
+- Contrôle avant publication de la 0.49.0 : 2755 essais ui et 608 essais de `core_test`. AddressSanitizer et UBSan : 3557 essais, un
+  plantage trouvé et corrigé, puis 116 essais choisis autour de la correction, sans erreur. ThreadSanitizer : 28 essais du cœur choisis
+  pour la dernière série, sans conflit.
 
 ### Version 0.48.0
 
