@@ -841,8 +841,28 @@ std::vector<double> previewTimes(const std::vector<std::array<float, 2>>& points
 
 Rect BrushStroke::finish()
 {
+    if (aimFirst_) {
+        const bool apart = std::exchange(mirrorApart_, false); // la copie d'un tracé finit aussi
+        const Rect dirty = eachPass([this](size_t) { return first_ ? flushed(stepFirst()) : Rect{}; });
+        mirrorApart_ = apart;
+        return dirty;
+    }
     if (!s_.square) return {};
     return eachPass([this](size_t) { return steppedX_ == x_ && steppedY_ == y_ ? Rect{} : flushed(step(x_, y_, p_)); });
+}
+
+void BrushStroke::aimFirst()
+{
+    const ShapeDynamics& sd = s_.shapeDynamics;
+    aimFirst_ = sd.enabled && (sd.angle.control == BrushControl::Direction || sd.angle.control == BrushControl::InitialDirection) && !s_.buildUp && !s_.square;
+}
+
+Rect BrushStroke::stepFirst()
+{
+    const std::optional<First> first = std::exchange(first_, std::nullopt);
+    if (!first) return {};
+    pen_ = first->pen;
+    return step(first->x, first->y, first->pressure);
 }
 
 // Ce que les réglages décident pour tout le trait
@@ -942,7 +962,9 @@ Rect BrushStroke::start(float x, float y, float pressure, const PenPose& pen)
     pen_ = penLast_ = pen;
     next_ = stepFor(pressure);
     if (pixelGrid()) cell_ = {gridCell(x, gridOffset(s_.size)), gridCell(y, gridOffset(s_.size)), pressure};
-    Rect dirty = step(x, y, pressure);
+    Rect dirty;
+    if (aimFirst_) first_ = First{x, y, pressure, pen};
+    else dirty = step(x, y, pressure);
     // Aérographe : deux tampons au premier point, un simple clic s'accumule comme dans Photoshop (règle de PhotoCraft)
     if (s_.buildUp) dirty = dirty.united(step(x, y, pressure));
     if (dual_) {
@@ -981,6 +1003,7 @@ Rect BrushStroke::advance(float x, float y, float pressure, const PenPose& pen)
     Rect dirty;
     if (dist > 0) {
         setDirection(dx, dy);
+        dirty = stepFirst();
         float pos = next_;
         const bool timed = !s_.spacingEnabled && !s_.square && speed_.segment(pen.ms, dist, [&](float t) {
             pen_ = penLast_.toward(pen, t);
@@ -990,7 +1013,7 @@ Rect BrushStroke::advance(float x, float y, float pressure, const PenPose& pen)
             cell_.reset(); // le trait avance sans pas de pixel : le segment suivant repart de zéro
             pos = dist + next_;
         } else if (pixelGrid()) {
-            dirty = gridTo(x, y, pressure);
+            dirty = dirty.united(gridTo(x, y, pressure));
             pos = dist + next_;
         }
         while (pos <= dist) {

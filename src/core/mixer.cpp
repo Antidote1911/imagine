@@ -329,7 +329,21 @@ Rect MixerStroke::begin(float x, float y, float pressure, PenPose pen)
     walked_ = 0;
     travelled_ = 0;
     hasLast_ = false;
+    const ShapeDynamics& sd = brush_.shapeDynamics;
+    if (sd.enabled && (sd.angle.control == BrushControl::Direction || sd.angle.control == BrushControl::InitialDirection) && !brush_.buildUp) {
+        first_ = First{x, y, pressure, pen};
+        spacing_ = dabs_.stepFor(pressure);
+        return {};
+    }
     return step(x, y, pressure, 0);
+}
+
+Rect MixerStroke::finish()
+{
+    const std::optional<First> first = std::exchange(first_, std::nullopt);
+    if (!first) return {};
+    dabs_.setPen(first->pen);
+    return step(first->x, first->y, first->pressure, 0);
 }
 
 Rect MixerStroke::lineTo(float x, float y, float pressure, PenPose pen)
@@ -340,6 +354,7 @@ Rect MixerStroke::lineTo(float x, float y, float pressure, PenPose pen)
     Rect changed{};
     if (len >= 1e-6f) {
         dabs_.setDirection(dx, dy);
+        changed = finish();
         float consumed = 0;
         while (carry_ + (len - consumed) >= spacing_) {
             consumed += spacing_ - carry_;

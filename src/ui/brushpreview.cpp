@@ -26,6 +26,7 @@ void PaintPlan::dress(img::BrushStroke& stroke, const img::Rect* reach) const
     if (!copies.empty()) stroke.setMirrors(copies);
     if (source) stroke.setSource(source(reach), replace);
     if (dabs) dabs(stroke);
+    stroke.aimFirst();
 }
 
 bool PaintPlan::same(const PaintPlan& o) const
@@ -117,7 +118,8 @@ static img::Rect paint(img::Plane& target, const img::Document& doc, const Job& 
         std::optional<img::Plane> seen;
         if (plan.seesAll) seen = img::mergedPart(*job.document, reach);
         img::MixerStroke stroke(target, seen ? &*seen : nullptr, plan.brush, plan.mixer, load, all, doc.selection(), plan.keepAlpha);
-        return lay(stroke, job);
+        const img::Rect laid = lay(stroke, job);
+        return laid.united(stroke.finish());
     }
     if (plan.kind == PaintPlan::Kind::Art) {
         img::ArtHistoryStroke stroke(target, *plan.artSource, plan.art, all, doc.selection(), plan.keepAlpha);

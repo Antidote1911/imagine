@@ -2680,6 +2680,11 @@ std::optional<QLineF> CanvasWidget::linePreview() const
     return line;
 }
 
+void CanvasWidget::holdAlt(bool held)
+{
+    if (std::exchange(altHeld_, held) != held && shiftHeld_ && strokeEnd_ && tools_->painting()) update();
+}
+
 void CanvasWidget::holdShift(bool held)
 {
     if (shiftHeld_ == held) return;
@@ -6053,6 +6058,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         drag_ = Drag::Paint;
         session_->beginLiveFilterMask();
         showPaintChange(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_));
+        if (stroke_->holdsFirst()) showTail();
         if (brush.buildUp) airTimer_.start();
         return;
     }
@@ -6098,6 +6104,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         mixerWaits_ = b.size > kMixerPreviewSize;
         session_->notifyPixels(toQRect(mixerStep([x = static_cast<float>(docPos.x()), y = static_cast<float>(docPos.y()), p = static_cast<float>(pressure),
                                                   pose = pose_](img::MixerStroke& m) { return m.begin(x, y, p, pose); })));
+        if (mixer_->holdsFirst()) showTail();
         if (b.buildUp) airTimer_.start();
         if (!tools_->mixerSymmetryWarned && activeSymmetry()) showSymmetryAlert();
         return;
@@ -6165,6 +6172,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     drag_ = Drag::Paint;
     session_->beginLiveFilterMask();
     session_->notifyPixels(toQRect(eachStroke([&](img::BrushStroke& s) { return s.begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose_); })));
+    if (stroke_->holdsFirst()) showTail();
     if (buildUp) airTimer_.start();
 }
 
@@ -6592,6 +6600,7 @@ void CanvasWidget::finishPaint(bool commit)
         img::Rect late;
         for (const auto& step : std::exchange(mixerLate_, {}))
             late = late.united(step(*mixer_));
+        late = late.united(mixer_->finish());
         if (!late.empty()) session_->notifyPixels(toQRect(late));
         mixer_.reset();
         mixerSample_.reset();
@@ -6737,12 +6746,15 @@ void CanvasWidget::showTail()
     tailTimer_.stop();
     dropTail();
     // La Densité, la Goutte d'eau et les autres retouches n'en montrent pas, comme dans PhotoCraft
-    if ((!stroke_ && !mixer_) || !smoother_ || retouch_ || art_ || heal_ || mixerWaits_) return;
+    const bool held = stroke_ ? stroke_->holdsFirst() : mixer_ && mixer_->holdsFirst(); // le premier tampon attend sa direction
+    if ((!stroke_ && !mixer_) || (!smoother_ && !held) || retouch_ || art_ || heal_ || mixerWaits_) return;
     img::Plane* target = session_->paintTarget();
     if (!target) return;
-    img::StrokeSmoother rest = *smoother_;
     std::vector<img::SmoothPoint> out;
-    rest.finish(out);
+    if (smoother_) {
+        img::StrokeSmoother rest = *smoother_;
+        rest.finish(out);
+    }
     std::vector<img::SmoothPoint> mirrored;
     if (mirrorSmoother_) {
         img::StrokeSmoother other = *mirrorSmoother_;
@@ -6756,6 +6768,7 @@ void CanvasWidget::showTail()
         const img::MixerState load = tools_->mixerState;
         img::MixerStroke copy = *mixer_;
         for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, pacedPose(q)));
+        tail_ = tail_.united(copy.finish());
         tools_->mixerState = load;
     } else {
         const auto follow = [&](img::BrushStroke copy) {
