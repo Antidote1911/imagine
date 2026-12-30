@@ -44088,7 +44088,7 @@ static void testPsdStrict()
         d.layer(0).pixels.fillRect(d.bounds(), {120, 80, 40, 255});
         d.layer(0).background = true;
         using Kind = Adjustment::Kind;
-        for (int k = 0; k <= static_cast<int>(Kind::Light); ++k) {
+        for (int k = 0; k <= static_cast<int>(Kind::CameraRaw); ++k) {
             if (k == static_cast<int>(Kind::Desaturate) || k == static_cast<int>(Kind::ReplaceColor)) continue;
             const int i = d.addLayer("Réglage " + std::to_string(k));
             d.layer(i).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = static_cast<Kind>(k)});
@@ -44662,8 +44662,11 @@ static void testPsdNativeTones()
             CHECK(std::abs(v[ink ? 3 : 1] - (ink && kind != K::ChannelMixer ? 0.8f : 0.2f)) < 0.001f);
         }
     }
-    for (K kind : {K::Light, K::ClarityDehaze, K::Grain}) {
+    for (K kind : {K::Light, K::ClarityDehaze, K::Grain, K::CameraRaw}) {
         Adjustment a{.kind = kind};
+        CameraRaw raw;
+        raw.exposure = 1.25f, raw.hslSat[3] = -40, raw.pointCurve = {{0, 5}, {255, 250}};
+        if (kind == K::CameraRaw) a.develop = std::make_shared<const CameraRaw>(raw);
         a.grainAmount = 27;
         a.highlights = -31;
         a.clarity = 42;
@@ -46066,6 +46069,90 @@ static void testDevelopLayerTiles()
     Document around = developScene(64, 64, c);
     around.layer(0).background = true;
     CHECK(lutReadsNeighbours(around, LutScope::All) && bakeLut(around, 5, LutScope::All).empty());
+}
+
+// Le document et le fichier : tous les réglages reviennent ; la version 13 est réservée aux documents qui ont ce calque, eux-mêmes,
+// dans un état de l'historique ou dans un objet dynamique. Une version antérieure les refuse sans les dire endommagés
+static void testDevelopLayerFile()
+{
+    using namespace img;
+    const auto version = [](const std::vector<uint8_t>& file) { return file.size() < 12 ? 0u : file[8] | file[9] << 8 | file[10] << 16 | static_cast<unsigned>(file[11]) << 24; };
+    CameraRaw p;
+    for (const CrField& f : crFields(p)) *f.value = f.min + (f.max - f.min) * .3f;
+    p.encodingGamma = 0;
+    p.pointCurve = {{0, 10}, {90, 120}, {255, 250}};
+    p.pointCurveBlue = {{0, 0}, {255, 200}};
+    p.vignetteStyle = CrVignetteStyle::ColorPriority;
+    const Document d = developScene(60, 40, p);
+    const std::vector<uint8_t> file = encodeDocument(d);
+    CHECK(version(file) == 13);
+    Document back(1, 1);
+    std::string error;
+    CHECK(decodeDocument(file.data(), file.size(), back, error) && back.layerCount() == 2 && back.layer(1).adjustment);
+    if (back.layerCount() == 2 && back.layer(1).adjustment && back.layer(1).adjustment->develop) {
+        CHECK(*back.layer(1).adjustment->develop == p && back.layer(1).adjustment->grainSeed == 11);
+        CHECK(encodeDocument(back) == file);
+    }
+    // Sans ce calque : les octets d'avant, version comprise. L'empreinte est celle qu'écrivait la 0.48.0
+    Document plain = d;
+    plain.removeLayer(1);
+    plain.setActive(0);
+    Document never(60, 40);
+    never.addLayer("Image");
+    never.layer(0).pixels = d.layer(0).pixels;
+    CHECK(version(encodeDocument(plain)) == 1 && encodeDocument(plain) == encodeDocument(never));
+    uint64_t print = 14695981039346656037u;
+    for (int k = 0; k <= static_cast<int>(Adjustment::Kind::Light); ++k)
+        for (const uint8_t b : encodeAdjustment(Adjustment{.kind = static_cast<Adjustment::Kind>(k)})) print = (print ^ b) * 1099511628211u;
+    CHECK(print == 15843917974910762730u);
+    if (print != 15843917974910762730u) std::fprintf(stderr, "  empreinte des réglages : %llu\n", static_cast<unsigned long long>(print));
+    // Dans un objet dynamique, puis dans un objet de cet objet
+    Document object = d;
+    for (int k = 0; k < 2; ++k) {
+        object.setLayerSelected(0, true), object.setLayerSelected(object.layerCount() - 1, true);
+        CHECK(convertToSmartObject(object) && object.layerCount() == 1);
+        CHECK(version(encodeDocument(object)) == 13);
+        object.addLayer("Dessus");
+    }
+    // Dans un seul état de l'historique, une branche ou un instantané
+    for (const int where : {0, 1, 2}) {
+        History h;
+        h.setStored(true);
+        Document now = never;
+        h.reset(now, "Ouvrir");
+        if (where == 2) {
+            now = d;
+            CHECK(h.newSnapshot(now, "Développé") == 1);
+        } else h.push(d, "Développement");
+        now = never;
+        if (where == 1) CHECK(h.jumpTo(0, now));
+        now.layer(0).pixels.fillRect({0, 0, 5, 5}, {1, 2, 3, 255});
+        h.push(now, "Peinture");
+        std::vector<uint8_t> kept;
+        CHECK(encodeDocument(now, h.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 13);
+        Document read(1, 1);
+        CHECK(decodeDocument(memorySource(kept), read, error) && read.layerCount() == 1);
+        const auto place = findHistory(memorySource(kept));
+        StoredHistory stored;
+        CHECK(place && decodeHistory(memorySource(kept), *place, read, stored, uint64_t{1} << 40, error));
+        History without;
+        without.setStored(true);
+        without.reset(now, "Ouvrir");
+        CHECK(encodeDocument(now, without.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 9);
+    }
+    // Un fichier d'ailleurs : une valeur hors bornes est ramenée à la plus proche, un texte illisible est refusé
+    Adjustment wild{.kind = Adjustment::Kind::CameraRaw};
+    CameraRaw out;
+    out.grainAmount = 20, out.grainSize = -400, out.exposure = 90;
+    wild.develop = std::make_shared<const CameraRaw>(out);
+    std::vector<uint8_t> bytes = encodeAdjustment(wild);
+    const auto tamed = decodeAdjustment(bytes.data(), bytes.size());
+    CHECK(tamed && tamed->develop && tamed->develop->grainSize == 0 && tamed->develop->exposure == 5);
+    const std::string_view text = "exposure";
+    const auto at = std::search(bytes.begin(), bytes.end(), text.begin(), text.end());
+    CHECK(at != bytes.end());
+    if (at != bytes.end()) *at = 'z';
+    CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
 }
 
 static void testStoredHistory()
@@ -60854,6 +60941,7 @@ static void testEllipseEdge()
     X(testGrainLayer) \
     X(testDevelopLayer) \
     X(testDevelopLayerTiles) \
+    X(testDevelopLayerFile) \
     X(testFilterLayers) \
     X(testSpecialLayerFill) \
     X(testShapeStroke) \

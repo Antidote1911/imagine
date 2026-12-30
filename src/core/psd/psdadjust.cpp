@@ -341,7 +341,7 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
     if (key == "imAd") {
         if (data.empty()) return std::nullopt;
         auto native = decodeAdjustment(data.data(), data.size());
-        if (native && (native->kind == Kind::Light || native->kind == Kind::ClarityDehaze || native->kind == Kind::Grain)) return native;
+        if (native && (native->kind == Kind::Light || native->kind == Kind::ClarityDehaze || native->kind == Kind::Grain || native->kind == Kind::CameraRaw)) return native;
         return std::nullopt;
     }
     if (key == "nvrt") return a;
@@ -806,6 +806,7 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
     }
     case Kind::Light:
     case Kind::ClarityDehaze:
+    case Kind::CameraRaw:
     case Kind::Grain: return {{"8BIM", "imAd", share(encodeAdjustment(a))}};
     case Kind::Desaturate:
     case Kind::ReplaceColor: break; // jamais des calques
