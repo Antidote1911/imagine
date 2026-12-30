@@ -93,6 +93,7 @@ struct Preferences {
     int pdfFirstPage = 0, pdfLastPage = 0;
     // Écriture des PSD et PSB : 0 toujours, 1 jamais, 2 demander (PhotoCraft n'a pas de question : comme toujours)
     int imagePreviews = 0, maximizePsd = 0;
+    bool backgroundSave = true; // un long enregistrement se fait dans un autre fil ; sinon la fenêtre l'attend
     bool lowercaseExtension = true; // Extension de fichier : Minuscules, sinon Majuscules
     // « Ignorer les métadonnées de rotation » : un JPEG, un PNG et un WebP fixe s'ouvrent tels que leurs pixels sont rangés
     bool ignoreRotation = false;

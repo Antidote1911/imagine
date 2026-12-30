@@ -657,7 +657,14 @@ private:
     bool lateSaves_ = false;                         // une commande de l'utilisateur, qui n'attend pas le fichier
     std::vector<std::function<void()>> afterSaves_;
     QWidget* saveProgress_ = nullptr;                // barre d'état : le nom, et Annuler
-    void watchSave();                                // attendre pour fermer : la fenêtre vit, et l'écriture peut s'annuler
+    // Attendre la fin de l'écriture, sous une boîte : la fenêtre vit. Annuler arrête l'écriture ou, pendant Tout enregistrer, ce qui
+    // la suit : le document en cours se finit
+    enum class Watch { Closing, Step, SaveAll };
+    void watchSave(Watch why = Watch::Closing);
+    int saveAllAt_ = 0, saveAllCount_ = 0;           // Tout enregistrer : le document en cours, sur combien
+    bool saveAllStopped_ = false;
+    bool batching_ = false;                          // un traitement par lots
+    bool stepSaveStopped_ = false, batchSaveStopped_ = false; // Annuler pendant l'enregistrement d'une action, d'un lot : ils s'arrêtent
     bool askReplaceChanged(const QString& path, bool own); // faux : garder le fichier de l'autre application
     std::optional<std::pair<qint64, QDateTime>> agreed_; // Enregistrer : la version du fichier que l'utilisateur accepte de remplacer
     bool saveAsCancelled_ = false;                   // Annuler dans la boîte Enregistrer sous

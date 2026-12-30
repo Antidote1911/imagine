@@ -461,6 +461,7 @@ Preferences Preferences::load()
     p.recoveryMinutes = nearestRecoveryMinutes(s.value(QStringLiteral("prefs/recoveryMinutes"), p.recoveryMinutes).toInt());
     p.recoverOnLaunch = s.value(QStringLiteral("prefs/recoverOnLaunch"), p.recoverOnLaunch).toBool();
     p.lowercaseExtension = s.value(QStringLiteral("prefs/lowercaseExtension"), p.lowercaseExtension).toBool();
+    p.backgroundSave = s.value(QStringLiteral("prefs/backgroundSave"), p.backgroundSave).toBool();
     p.maximizePsd = std::clamp(s.value(QStringLiteral("prefs/maximizePsd"), p.maximizePsd).toInt(), 0, 2);
     p.pdfFirstPage = std::max(0, s.value(QStringLiteral("prefs/pdfFirstPage"), p.pdfFirstPage).toInt());
     p.pdfLastPage = std::max(0, s.value(QStringLiteral("prefs/pdfLastPage"), p.pdfLastPage).toInt());
@@ -637,6 +638,7 @@ QVariantMap Preferences::values() const
     out.insert(QStringLiteral("prefs/imagePreviews"), imagePreviews);
     out.insert(QStringLiteral("prefs/maximizePsd"), maximizePsd);
     out.insert(QStringLiteral("prefs/lowercaseExtension"), lowercaseExtension);
+    out.insert(QStringLiteral("prefs/backgroundSave"), backgroundSave);
     out.insert(QStringLiteral("prefs/autoRecovery"), autoRecovery);
     out.insert(QStringLiteral("prefs/recoveryMinutes"), recoveryMinutes);
     out.insert(QStringLiteral("prefs/recoverOnLaunch"), recoverOnLaunch);
@@ -1384,6 +1386,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     extension->addItems({QCoreApplication::translate("Preferences", "Minuscules"), QCoreApplication::translate("Preferences", "Majuscules")});
     extension->setCurrentIndex(prefs.lowercaseExtension ? 0 : 1);
     files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), extension);
+    auto* background = check(QCoreApplication::translate("Preferences", "Enregistrer en arrière-plan"), prefs.backgroundSave);
+    background->setObjectName(QStringLiteral("prefsBackgroundSave"));
+    background->setToolTip(QCoreApplication::translate("Preferences", "Continuer à travailler pendant qu'un grand document s'enregistre. Sinon, la fenêtre attend la fin."));
+    files->addRow(background);
     auto* recovery = check(QCoreApplication::translate("Preferences", "Enregistrer automatiquement les informations de récupération toutes les"), prefs.autoRecovery);
     recovery->setObjectName(QStringLiteral("prefsAutoRecovery"));
     auto* recoveryEvery = new QComboBox;
@@ -2601,6 +2607,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.lutFolder = lutFolder->text();
     prefs.imagePreviews = previews->currentIndex();
     prefs.maximizePsd = maximize->currentIndex();
+    prefs.backgroundSave = background->isChecked();
     prefs.lowercaseExtension = extension->currentIndex() == 0;
     prefs.autoRecovery = recovery->isChecked();
     prefs.recoveryMinutes = recoveryEvery->currentData().toInt();
