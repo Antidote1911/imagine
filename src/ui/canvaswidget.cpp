@@ -14319,10 +14319,17 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         const double a = std::round(std::atan2(dy, dx) / (M_PI / 4)) * (M_PI / 4);
         return img::PathPoint{origin.x + len * std::cos(a), origin.y + len * std::sin(a)};
     };
+    // Un point du tracé se pose sur les repères et la grille, pas sur les calques ni les bords du document (PhotoCraft #19821) ;
+    // de même le bout d'une tangente avec l'outil Conversion de point (PhotoCraft #33382)
+    const auto toGuides = [&](img::PathPoint q) {
+        if (mods & Qt::ControlModifier) return q;
+        const auto x = snapValue(q.x, true, SnapGuides | SnapGrid, {{q.y, q.y}}), y = snapValue(q.y, false, SnapGuides | SnapGrid, {{q.x, q.x}});
+        return img::PathPoint{x.value_or(q.x), y.value_or(q.y)};
+    };
     // Maj, les tangentes tirées d'un point avec l'outil Conversion de point (PhotoCraft #12739)
     const auto pulled = [&](img::PathPoint origin, img::PathPoint q) {
         if (tools_->tool != Tool::ConvertPoint) return constrain(origin, q);
-        return mods & Qt::ShiftModifier ? img::lockPulledHandle(origin, q) : q;
+        return mods & Qt::ShiftModifier ? img::lockPulledHandle(origin, q) : toGuides(q);
     };
     if (pathClosing_) {
         // La fermeture : la tangente d'arrivée à l'opposé du pointeur ; la sortie ne tourne que sur un point lisse, et Alt la fige
@@ -14356,6 +14363,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         // Maj, la tangente seule : la bande de 45° la plus proche, en gardant le x du pointeur (PhotoCraft)
         if ((mods & Qt::AltModifier) || tools_->tool == Tool::ConvertPoint) {
             if (mods & Qt::ShiftModifier) moved = img::lockHandle(k.anchor, moved);
+            else if (tools_->tool == Tool::ConvertPoint) moved = toGuides(moved);
         } else {
             moved = constrain(k.anchor, moved);
         }
@@ -14367,6 +14375,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             const double ml = std::hypot(dx, dy);
             if (ml > 1e-9) other = {k.anchor.x - dx / ml * l, k.anchor.y - dy / ml * l};
         }
+    } else if (pathGrab_.part == 4 && !straightSegment(pathStart_, pathGrab_.sub, pathGrab_.knot)) {
+        // Un segment courbe se plie, ses ancrages restent ; « Contraindre » ne vaut que sans touche (PhotoCraft #13214)
+        constexpr auto keys = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier;
+        s = pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)];
+        img::dragSegment(s, static_cast<size_t>(pathGrab_.knot), pathGrab_.t, delta.x(), delta.y(),
+                         tools_->tool == Tool::DirectSelection && tools_->constrainPathDragging && !((mods | pressMods_) & keys));
     } else {
         // Maj, à l'appui ou en route : la course des ancrages reste sur le multiple de 45° le plus proche (PhotoCraft #5475)
         const bool locked = pathGrab_.part == 0 && tools_->tool != Tool::CurvaturePen && (mods & Qt::ShiftModifier);
@@ -14375,21 +14389,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             const QPointF along(std::cos(a), std::sin(a));
             delta = along * QPointF::dotProduct(delta, along);
         }
-    } else if (pathGrab_.part == 4 && !straightSegment(pathStart_, pathGrab_.sub, pathGrab_.knot)) {
-        // Un segment courbe se plie, ses ancrages restent ; « Contraindre » ne vaut que sans touche (PhotoCraft #13214)
-        constexpr auto keys = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier;
-        s = pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)];
-        img::dragSegment(s, static_cast<size_t>(pathGrab_.knot), pathGrab_.t, delta.x(), delta.y(),
-                         tools_->tool == Tool::DirectSelection && tools_->constrainPathDragging && !((mods | pressMods_) & keys));
-        // L'ancrage saisi avec la Sélection directe se pose sur les repères et la grille, pas sur les calques ni les bords du
-        // document (PhotoCraft #19821)
         if (pathGrab_.part == 0 && !locked && tools_->tool == Tool::DirectSelection && !(mods & Qt::ControlModifier) &&
             pathGrab_.sub < static_cast<int>(pathStart_.subpaths.size()) &&
             pathGrab_.knot < static_cast<int>(pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) {
             const img::PathPoint from = pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)].knots[static_cast<size_t>(pathGrab_.knot)].anchor;
-            const double tx = from.x + delta.x(), ty = from.y + delta.y();
-            if (const auto x = snapValue(tx, true, SnapGuides | SnapGrid, {{ty, ty}})) delta.setX(*x - from.x);
-            if (const auto y = snapValue(ty, false, SnapGuides | SnapGrid, {{tx, tx}})) delta.setY(*y - from.y);
+            const img::PathPoint to = toGuides({from.x + delta.x(), from.y + delta.y()});
+            delta = {to.x - from.x, to.y - from.y};
         }
         // Ancrages choisis, segment ou sous-tracés : tout ce qui est choisi se déplace
         for (const auto& [si, ki] : pathSel_) {
