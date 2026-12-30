@@ -33196,6 +33196,46 @@ static void testExtrude()
     const auto at = [&](const img::FloatImage& im, int x, int y) { return im[static_cast<size_t>(y * w + x) * 4]; };
     CHECK(at(pyr, 15, 3) > at(pyr, 15, 27)); // face haute plus claire que face basse dans la case 0..30
     CHECK(at(pyr, 3, 15) > at(pyr, 27, 15));
+    // Clarté des quatre faces mesurée sur un gris 128 à 30 de profondeur, à toute taille de case (PhotoCraft #29799)
+    for (const float size : {16.f, 32.f}) {
+        img::FloatImage grey(64 * 64 * 4, 128 / 255.f);
+        for (size_t i = 3; i < grey.size(); i += 4) grey[i] = 1;
+        img::extrude(grey, 64, 64, {.pyramids = true, .size = size, .depth = 30, .levelBased = true});
+        const auto level = [&](float x, float y) { return grey[static_cast<size_t>(static_cast<int>(y) * 64 + static_cast<int>(x)) * 4] * 255; };
+        const float mid = size / 2;
+        CHECK(std::abs(level(mid, 1) - 149) <= 2 && std::abs(level(1, mid) - 111) <= 2 && std::abs(level(size - 2, mid) - 102) <= 2 &&
+              std::abs(level(mid, size - 2) - 95) <= 2);
+    }
+    // La pointe s'écarte du centre de l'image, de 5 pixels pour une profondeur de 10 à 80 pixels du centre, de 10 pour 20 ; à 255,
+    // les faces restent distinctes, jamais noires, et la case voisine ne change pas
+    {
+        const int n = 256;
+        const auto corner = [&](float depth, float value) {
+            img::FloatImage p(static_cast<size_t>(n * n) * 4, 0);
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x) {
+                    float* o = &p[static_cast<size_t>(y * n + x) * 4];
+                    if (x >= 192 && x < 224 && y >= 192 && y < 224) o[0] = o[1] = o[2] = value;
+                    o[3] = 1;
+                }
+            img::extrude(p, n, n, {.pyramids = true, .size = 32, .depth = depth, .levelBased = true});
+            return p;
+        };
+        const auto value = [&](const img::FloatImage& p, int x, int y) { return p[static_cast<size_t>(y * n + x) * 4]; };
+        const auto tip = [&](float depth) { // le long de la diagonale, la face du haut ou de la gauche s'arrête à la pointe
+            const img::FloatImage p = corner(depth, 1);
+            const float far = value(p, 222, 207); // la face droite
+            int x = 193;
+            while (x < 223 && std::abs(value(p, x, x) - far) > 0.02f && value(p, x, x) != value(p, 208, 222)) ++x;
+            return x - 208;
+        };
+        CHECK(std::abs(tip(10) - 5) <= 2 && std::abs(tip(20) - 10) <= 2);
+        const img::FloatImage high = corner(255, 0.5f);
+        std::set<int> levels;
+        for (int y = 192; y < 224; ++y)
+            for (int x = 192; x < 224; ++x) levels.insert(static_cast<int>(std::lround(value(high, x, y) * 255)));
+        CHECK(levels.size() == 4 && *levels.begin() > 0 && value(high, 191, 200) == 0 && value(high, 224, 223) == 0);
+    }
     img::FloatImage blk = px;
     img::ExtrudeSpec b;
     b.solidFront = true;
