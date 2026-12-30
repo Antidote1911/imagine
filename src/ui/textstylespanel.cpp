@@ -839,6 +839,11 @@ void TextStylesPanel::buildOptions()
     connect(tracking, &QDoubleSpinBox::valueChanged, this, [=](double v) { setChars(C::Tracking, [&](img::CharStyle& c) { c.tracking = static_cast<int>(v); }); });
     character(tr("Approche :"), "Tracking", tracking, {.fields = C::Tracking}, [=] { tracking->setValue(chars().tracking); });
 
+    auto* tsume = spin(0, 100, false);
+    tsume->setSuffix(QStringLiteral(" %"));
+    connect(tsume, &QDoubleSpinBox::valueChanged, this, [=](double v) { setChars(C::Tsume, [&](img::CharStyle& c) { c.tsume = static_cast<float>(v / 100); }); });
+    character(tr("Tsume :"), "Tsume", tsume, {.fields = C::Tsume}, [=] { tsume->setValue(std::round(chars().tsume * 100)); });
+
     if (!paragraph_) grid = pages[1];
     auto* shift = spin(-1296, 1296, true);
     connect(shift, &QDoubleSpinBox::valueChanged, this, [=] { setChars(C::Shift, [&](img::CharStyle& c) { c.baselineShift = length(shift); }); });

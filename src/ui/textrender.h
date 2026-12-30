@@ -112,6 +112,7 @@ struct TextLayoutInfo {
         QRectF cell;
         int start = 0, length = 1;
         bool turned = false; // caractère romain tourné le long de la colonne (CharStyle::RotateRoman)
+        double shift = 0;    // écart du dessin à sa case, le long de la colonne (Tsume)
     };
     std::vector<Glyph> glyphs;
     std::vector<Glyph> shownGlyphs() const; // ceux des colonnes affichées

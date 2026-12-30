@@ -506,6 +506,7 @@ private:
     void syncColorPair();
     void setTextAntialias(img::TextContent::AntiAlias aa);
     void chooseDigits(img::CharStyle::Digits digits); // Texte › Options de langue
+    void chooseLanguageFeatures(int kind); // par défaut, d'Asie orientale (le champ Tsume du panneau Caractère) ou du Moyen-Orient
     void applyTextOptions(const QString& label = {}); // les réglages choisis (ToolState::text), au texte ciblé
     enum class TextConversion { Point, Paragraph, Toggle };
     void convertText(TextConversion conversion);

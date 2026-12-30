@@ -1727,6 +1727,10 @@
         <source>%1 de l'ensemble « %2 »</source>
         <translation>%1 of set “%2”</translation>
     </message>
+    <message>
+        <source>Tsume : %1 %</source>
+        <translation>Tsume: %1%</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -5335,6 +5339,14 @@
     <message>
         <source>Définir l&apos;axe « %1 » de la police variable</source>
         <translation>Set the “%1” axis of the variable font</translation>
+    </message>
+    <message>
+        <source>Tsume :</source>
+        <translation>Tsume:</translation>
+    </message>
+    <message>
+        <source>Définir le tsume des caractères sélectionnés</source>
+        <translation>Set the tsume for the selected characters</translation>
     </message>
 </context>
 <context>
@@ -34527,6 +34539,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Renommer le style</source>
         <translation>Rename Style</translation>
+    </message>
+    <message>
+        <source>Tsume :</source>
+        <translation>Tsume:</translation>
     </message>
 </context>
 <context>
