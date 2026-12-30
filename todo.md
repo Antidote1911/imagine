@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, sélections et vues, série 455 (`test_484_objetsb.cpp`) : Définir une
+      sélection garde
+      le contour progressif et le lissage (#29272) ; une ellipse, une rangée ou une colonne avertit quand rien n'est sélectionné à
+      plus
+      de 50 % (#33069).
 - [x] Cylindre sur un texte (#28577) et Tsume (#32330), série 454 (`test_483_objetsa.cpp`) : panneau Caractère, styles, actions,
       PSD et
       `.imagine`. Transformer la sélection se déforme au-dessus d'un calque lié à l'arrière-plan (#28320).
