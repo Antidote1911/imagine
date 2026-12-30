@@ -47,7 +47,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] JPEG XL avec perte : distance divisée par deux, plus fidèle que l'ancien mode pour un fichier 2,6 fois plus léger, série
       450.
 - [ ] OpenRaster : Imagine peut enregistrer un fichier qu'il refuse de rouvrir, au-delà de 134 Mpx de calques en tout (lot 478).
-- [ ] Version précédente lit encore le fichier dans le fil de la fenêtre (lot 478).
+- [ ] Ouvrir et Version précédente lisent encore le fichier dans le fil de la fenêtre, qui se fige sur un grand document (lot
+      478).
 - [ ] Préréglages et actions abîmés (`.atn`, `.abr`, `.asl`, `.grd`, `.pat`, `.csh`) : à essayer comme les images (lot 478).
 - [x] Frappe dans un long texte en gros corps sur 12 000 × 9 000 : 1,5 s par touche, puis environ 0,1 s, série 450. Un texte
       tourné peut différer de l'ancien dessin de 4 sur 255 au plus, sur quelques pixels de bord.
