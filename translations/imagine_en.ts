@@ -25821,8 +25821,8 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>This PhotoCraft curves file is invalid.</translation>
     </message>
     <message>
-        <source>Ce fichier de courbes est trop gros : %1 octets, pour %2 octets au plus.</source>
-        <translation>This curves file is too large: %1 bytes; the limit is %2 bytes.</translation>
+        <source>Ce fichier de paramètres est trop gros : %1 octets, pour %2 octets au plus.</source>
+        <translation>This preset file is too large: %1 bytes; the limit is %2 bytes.</translation>
     </message>
     <message>
         <source>Les courbes du fichier ne correspondent pas aux couches disponibles.</source>

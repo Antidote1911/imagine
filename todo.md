@@ -59,7 +59,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Hautes lumières écrêtées d'un RAW Bayer reconstruites (#16532), série 446 (`testRawHighlights456`). Vu sur trois vraies photos.
 - [ ] Hautes lumières RAW : ni méthode MHC, ni capteurs X-Trans.
 - [ ] Outil Suppression et validation du Remplissage d'après le contenu : encore calculés dans le fil de l'interface.
-- [ ] `.acv`, `.alv` ou `.hdt` trop gros : refusé sans nommer la limite (#22061).
+- [x] `.acv`, `.alv`, `.ahu`, `.blw` ou `.hdt` trop gros : le message donne la taille du fichier et la limite (#22061), série 447.
 - [ ] Corrections d'un DNG : à essayer avec le fichier d'un vrai appareil.
 - [x] `.imagine` avec son historique écrit à part ; une commande Fichier s'arrête si un script d'enregistrement a fermé son
       document, série 443 (`test_446_objetsb.cpp`, `testWritingStoredHistoryWhileEditing`).

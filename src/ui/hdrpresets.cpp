@@ -3,6 +3,7 @@
 #include "curveeditor.h"
 #include "icons.h"
 #include "presetguard.h"
+#include "tonalpresetrow.h"
 
 #include <QCoreApplication>
 #include <QCheckBox>
@@ -145,6 +146,7 @@ void bind(const Controls& controls, std::function<img::HdrPreset()> current, std
             QMessageBox::warning(names, load->text(), file.errorString());
             return;
         }
+        if (presetTooLarge(names, load->text(), file, img::kMaxHdtBytes)) return;
         const auto bytes = file.read(img::kMaxHdtBytes + 1);
         if (!decode(bytes)) {
             QMessageBox::warning(names, load->text(), invalid);

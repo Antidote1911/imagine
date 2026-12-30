@@ -335,12 +335,7 @@ void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> cur
         const bool acv = path.endsWith(QLatin1String(".acv"), Qt::CaseInsensitive);
         const bool amp = path.endsWith(QLatin1String(".amp"), Qt::CaseInsensitive);
         const qint64 limit = amp ? qint64(img::kMaxAmpBytes) : acv ? qint64(img::kMaxAcvBytes) : kMaxBytes;
-        if (file.size() > limit) { // la taille et la limite, en octets : arrondies, elles se confondraient (PhotoCraft #19829)
-            const QLocale here;
-            QMessageBox::warning(row, load->text(),
-                                 QObject::tr("Ce fichier de courbes est trop gros : %1 octets, pour %2 octets au plus.").arg(here.toString(file.size()), here.toString(limit)));
-            return;
-        }
+        if (presetTooLarge(row, load->text(), file, limit)) return;
         const QByteArray bytes = file.read(limit + 1);
         const auto preset = acv || amp ? fromPhotoshop(bytes, name, space, mask, amp) : decode(bytes, name);
         if (!preset) {

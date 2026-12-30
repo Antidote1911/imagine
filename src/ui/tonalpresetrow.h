@@ -4,8 +4,11 @@
 #include "icons.h"
 
 #include <QComboBox>
+#include <QFile>
 #include <QHBoxLayout>
+#include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
 #include <QToolButton>
 
 struct TonalPresetRow {
@@ -13,6 +16,17 @@ struct TonalPresetRow {
     QToolButton* gear;
     QAction *save, *load, *remove;
 };
+
+// Vrai si le fichier dépasse limit, après l'avoir dit : la taille et la limite, en octets ; arrondies, elles se confondraient
+// (PhotoCraft #19829)
+inline bool presetTooLarge(QWidget* parent, const QString& title, const QFile& file, qint64 limit)
+{
+    if (file.size() <= limit) return false;
+    const QLocale here;
+    QMessageBox::warning(parent, title,
+                         QObject::tr("Ce fichier de paramètres est trop gros : %1 octets, pour %2 octets au plus.").arg(here.toString(file.size()), here.toString(limit)));
+    return true;
+}
 
 inline TonalPresetRow makeTonalPresetRow(QWidget* row, const QString& prefix, const QString& title)
 {

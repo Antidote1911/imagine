@@ -153,6 +153,7 @@ void populate(QWidget* row, Current current, Apply apply, const Items& items, co
             QMessageBox::warning(row, load->text(), file.errorString());
             return;
         }
+        if (presetTooLarge(row, load->text(), file, fmt.maxBytes)) return;
         const auto data = file.read(fmt.maxBytes + 1);
         const auto value = fmt.decode(data);
         if (!value) {

@@ -4,6 +4,9 @@
 #include "brushsettingspanel.h"
 #include "camerarawdialog.h"
 #include "contentawarefilldialog.h"
+#include "core/acv.h"
+#include "core/alv.h"
+#include "core/hdt.h"
 #include "fieldcalc.h"
 #include "kys.h"
 #include "scaledslider.h"
@@ -169,14 +172,11 @@ private slots:
         QCOMPARE(spin->value(), 100);
     }
 
-    // Un fichier de courbes refusé pour sa taille dit cette taille et la limite (PhotoCraft #19829)
+    // Un fichier de paramètres refusé pour sa taille dit cette taille et la limite (PhotoCraft #19829)
     void curveFilesNameTheirLimit()
     {
         QTemporaryDir dir;
-        const auto path = dir.filePath(QStringLiteral("Gros.pcrv"));
-        QFile big(path);
-        QVERIFY(big.open(QIODevice::WriteOnly) && big.resize((1 << 20) + 5));
-        big.close();
+        QString path;
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
@@ -193,17 +193,35 @@ private slots:
                 QMetaObject::invokeMethod(files, "accept", Qt::QueuedConnection);
             }
         });
-        QTimer::singleShot(0, &w, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            QVERIFY(dialog);
-            const auto close = qScopeGuard([&] { dialog->reject(); });
-            answers.start(20);
-            dialog->findChild<QAction*>(QStringLiteral("curvePresetLoad"))->trigger();
-            answers.stop();
-            QCOMPARE(dialog->findChild<QComboBox*>(QStringLiteral("curvePreset"))->currentIndex(), 0);
-        });
-        w.command(QStringLiteral("image.adjustments.curves"))->trigger();
-        QVERIFY2(told.contains(QLocale().toString((1 << 20) + 5)) && told.contains(QLocale().toString(1 << 20)), qPrintable(told));
+        struct File {
+            const char *command, *button, *names, *suffix;
+            qint64 limit;
+        };
+        for (const File& f : {File{"image.adjustments.curves", "curvePresetLoad", "curvePreset", "pcrv", 1 << 20},
+                              File{"image.adjustments.curves", "curvePresetLoad", "curvePreset", "acv", qint64(img::kMaxAcvBytes)},
+                              File{"image.adjustments.levels", "levelsPresetLoad", "levelsPreset", "alv", qint64(img::kMaxAlvBytes)},
+                              File{"image.adjustments.hdrToning", "hdrPresetLoad", "hdrPresets", "hdt", img::kMaxHdtBytes}}) {
+            path = dir.filePath(QStringLiteral("Gros.") + QLatin1String(f.suffix));
+            QFile big(path);
+            QVERIFY(big.open(QIODevice::WriteOnly) && big.resize(f.limit + 5));
+            big.close();
+            told.clear();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                const auto close = qScopeGuard([&] { dialog->reject(); });
+                auto* names = dialog->findChild<QComboBox*>(QLatin1String(f.names));
+                auto* load = dialog->findChild<QAction*>(QLatin1String(f.button));
+                QVERIFY(names && load);
+                const int chosen = names->currentIndex(), count = names->count();
+                answers.start(20);
+                load->trigger();
+                answers.stop();
+                QVERIFY(names->currentIndex() == chosen && names->count() == count);
+            });
+            w.command(QLatin1String(f.command))->trigger();
+            QVERIFY2(told.contains(QLocale().toString(f.limit + 5)) && told.contains(QLocale().toString(f.limit)), qPrintable(told));
+        }
         QString why;
         QVERIFY(!loadCameraRawXmp(QByteArray(4 * 1024 * 1024 + 1, ' '), {}, nullptr, &why));
         QVERIFY2(why.contains(QStringLiteral("4 Mio")), qPrintable(why));
