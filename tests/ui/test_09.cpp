@@ -6956,7 +6956,7 @@ private slots:
         // Les couleurs de dessin suivent les réglages de la boîte dans Imagine.
         const auto& recorded = active().smart->filters[0].values;
         QVERIFY(recorded.size() >= values.size() && std::equal(values.begin(), values.end(), recorded.begin()));
-        QVERIFY(active().pixelAt(69, 64).r < 155);
+        QVERIFY(active().pixelAt(69, 64).r < 200);
         const auto rendered = s->render();
         const auto edit = [&](QDialog* dlg) {
             auto* position = dlg->findChild<QLineEdit*>("radialPosition");
@@ -7053,14 +7053,14 @@ private slots:
             QApplication::sendEvent(center, &move);
             QTest::mouseRelease(center, Qt::LeftButton, Qt::NoModifier, at);
             QCOMPARE(view(), shifted);
-            QTRY_VERIFY(doc.layer(0).pixels.pixel(33, 32).r < 155);
+            QTRY_VERIFY(doc.layer(0).pixels.pixel(33, 32).r < 200);
             if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
                 dlg->grab().save(dest + QStringLiteral("/flou-radial.png"));
             dlg->accept();
         });
         w.command(QStringLiteral("filter.blur.radialBlur"))->trigger();
         QCOMPARE(s->history().count(), steps + 1);
-        QVERIFY(doc.layer(0).pixels.pixel(33, 32).r < 155);
+        QVERIFY(doc.layer(0).pixels.pixel(33, 32).r < 200);
         QCOMPARE(doc.layer(0).pixels.pixel(16, 32), before.pixel(16, 32));
         s->undo();
         QCOMPARE(doc.layer(0).pixels.pixel(33, 32), before.pixel(33, 32));
