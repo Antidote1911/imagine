@@ -25669,6 +25669,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier la courbe</source>
+        <translation>Click and drag in the image to modify the curve</translation>
+    </message>
+    <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier la saturation, ou la teinte avec Ctrl</source>
+        <translation>Click and drag in the image to modify saturation, or hue with Ctrl</translation>
+    </message>
+    <message>
+        <source>Cliquer et faire glisser dans l&apos;image pour modifier un curseur</source>
+        <translation>Click and drag in the image to modify a slider</translation>
+    </message>
+    <message>
         <source>Commande</source>
         <translation>Command</translation>
     </message>

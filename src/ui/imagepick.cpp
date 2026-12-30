@@ -143,12 +143,13 @@ private:
 
 class Overlay : public PickSurface {
 public:
-    Overlay(QWidget* owner, Pick picked, std::function<void()> ended)
+    Overlay(QWidget* owner, Pick picked, std::function<void()> ended, std::function<void(QPoint, Qt::KeyboardModifiers)> dragged)
         : PickSurface(owner, (embedded() ? Qt::Window | Qt::WindowDoesNotAcceptFocus : Qt::WindowFlags(Qt::Popup)) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
-          picked_(std::move(picked)), ended_(std::move(ended)), embedded_(embedded())
+          picked_(std::move(picked)), ended_(std::move(ended)), dragged_(std::move(dragged)), embedded_(embedded())
     {
         setAttribute(Qt::WA_DeleteOnClose);
-        startPipette(this);
+        if (dragged_) setCursor(Qt::PointingHandCursor);
+        else startPipette(this);
         if (embedded_) {
             setAttribute(Qt::WA_ShowWithoutActivating);
             embed(this, owner);
@@ -174,7 +175,16 @@ public:
             close();
             return;
         }
-        if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) picked_(*p, mods);
+        held_ = false;
+        if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) {
+            held_ = true;
+            from_ = global;
+            picked_(*p, mods);
+        }
+    }
+    void dragTo(QPoint global, Qt::KeyboardModifiers mods)
+    {
+        if (held_ && dragged_) dragged_(global - from_, mods);
     }
 
 protected:
@@ -204,6 +214,11 @@ protected:
         if (e->button() == Qt::LeftButton) pickAt(e->globalPosition().toPoint(), e->modifiers());
         else close();
     }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (e->buttons() & Qt::LeftButton) dragTo(e->globalPosition().toPoint(), e->modifiers());
+    }
+    void mouseReleaseEvent(QMouseEvent*) override { held_ = false; }
     void closeEvent(QCloseEvent* e) override
     {
         end();
@@ -218,7 +233,9 @@ protected:
 private:
     Pick picked_;
     std::function<void()> ended_;
-    bool embedded_ = false;
+    std::function<void(QPoint, Qt::KeyboardModifiers)> dragged_;
+    QPoint from_;
+    bool embedded_ = false, held_ = false;
 };
 
 QPointer<Overlay>& current()
@@ -494,14 +511,14 @@ void samplesImage(ColorPickerDialog& picker)
 
 int sampleSize() { return source().sampleSize ? std::max(1, source().sampleSize()) : 1; }
 
-void start(QWidget* owner, Pick picked, std::function<void()> ended)
+void start(QWidget* owner, Pick picked, std::function<void()> ended, std::function<void(QPoint, Qt::KeyboardModifiers)> dragged)
 {
     stop();
     if (!source().viewRect || source().viewRect().isEmpty()) {
         if (ended) ended();
         return;
     }
-    auto* o = new Overlay(owner, std::move(picked), std::move(ended));
+    auto* o = new Overlay(owner, std::move(picked), std::move(ended), std::move(dragged));
     current() = o;
     o->show();
 }
@@ -516,9 +533,14 @@ void setEmbedded(bool on) { forcedEmbedded = on; }
 
 bool active() { return current() && current()->isVisible(); } // fermée, elle disparaît un peu plus tard
 
-void clickAt(QPoint global, Qt::KeyboardModifiers mods)
+void clickAt(QPoint global, Qt::KeyboardModifiers mods, QPoint dragged)
 {
-    if (Overlay* o = current()) o->pickAt(global, mods);
+    Overlay* o = current();
+    if (!o) return;
+    o->pickAt(global, mods);
+    if (dragged.isNull()) return;
+    o->dragTo(global + dragged / 2, mods);
+    o->dragTo(global + dragged, mods);
 }
 
 } // namespace imagepick

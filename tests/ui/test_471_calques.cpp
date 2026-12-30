@@ -2,7 +2,9 @@
 
 #include "../../src/ui/actionrecorder.h"
 #include "../../src/ui/actionspanel.h"
+#include "../../src/ui/adjustdialogs.h"
 #include "../../src/ui/clipsvg.h"
+#include "../../src/ui/imagepick.h"
 #include "../../src/ui/propertiespanel.h"
 
 // Réinitialiser d'un calque Courbes ou Mélangeur de couches hors du RVB, lot 471
@@ -285,6 +287,90 @@ private slots:
         expectBox(w, &said);
         actions->playSteps({steps[0]});
         QVERIFY2(said.contains(QStringLiteral("ne contient plus de dessin vectoriel")), qPrintable(said));
+        s->setUnsaved(false);
+    }
+
+    // Chaque calque de réglage à pipettes, depuis Propriétés : un clic sur l'image change le réglage. Et « Cliquer et faire glisser dans
+    // l'image » de Courbes, Teinte/Saturation et Noir et blanc, un état de l'historique par glisser
+    void adjustmentsOnImage()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        Session* s = canvas->session();
+        s->doc().activeLayer()->pixels.fillRect({0, 0, 30, 40}, {180, 60, 40, 255});
+        s->doc().activeLayer()->pixels.fillRect({30, 0, 30, 40}, {40, 90, 190, 255});
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Remplir"));
+        const auto screenAt = [&](int x, int y) {
+            const QPointF c = canvas->fromDoc({x + 0.5, y + 0.5});
+            return canvas->mapToGlobal(QPoint(int(std::floor(c.x())), int(std::floor(c.y()))));
+        };
+        const auto add = [&](const char* kind) {
+            s->setActiveLayer(s->doc().layerCount() - 1);
+            QTimer::singleShot(20, &w, [] { if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept(); });
+            w.command(QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(kind))->trigger();
+            QTest::qWait(60);
+            return w.propertiesPanel()->adjustmentEditor();
+        };
+        const auto value = [&] { return *s->doc().activeLayer()->adjustment; };
+        const auto encoded = [&] { return img::encodeAdjustment(value()); };
+        for (const auto& [kind, buttons] : std::initializer_list<std::pair<const char*, std::vector<const char*>>>{
+                 {"levels", {"pickGray", "pickBlack", "pickWhite"}}, {"curves", {"pickGray", "pickBlack", "pickWhite"}},
+                 {"vibrance", {"whiteBalance"}}, {"hueSaturation", {"huePick0", "huePick1", "huePick2"}}}) {
+            AdjustDialog* editor = add(kind);
+            QVERIFY2(editor, kind);
+            for (const char* name : buttons) {
+                auto* b = editor->findChild<QToolButton*>(QLatin1String(name));
+                QVERIFY2(b && b->isEnabled(), name);
+                const auto before = encoded();
+                b->click();
+                QVERIFY2(imagepick::active(), name);
+                imagepick::clickAt(screenAt(QLatin1String(name) == QLatin1String("huePick1") || QLatin1String(name) == QLatin1String("pickWhite") ? 45 : 10, 10));
+                QTRY_VERIFY2(encoded() != before, name);
+                imagepick::stop();
+                QVERIFY(!b->isChecked());
+            }
+            s->removeLayer(); // le suivant prélève les couleurs d'origine
+        }
+
+        const auto drag = [&](AdjustDialog* editor, int x, QPoint by, Qt::KeyboardModifiers mods = {}) {
+            auto* b = editor->findChild<QToolButton*>(QStringLiteral("adjustOnImage"));
+            QVERIFY(b);
+            b->click();
+            QVERIFY(imagepick::active() && b->isChecked());
+            imagepick::clickAt(screenAt(x, 10), mods, by);
+            imagepick::stop();
+            QVERIFY(!b->isChecked());
+            QTest::qWait(700); // la retouche s'inscrit
+        };
+        // Courbes : un point au ton cliqué, qui suit le pointeur vers le haut
+        AdjustDialog* editor = add("curves");
+        int states = s->history().count();
+        drag(editor, 10, {0, -30});
+        QCOMPARE(s->history().count(), states + 1);
+        img::CurvePoints curve = value().curveMaster.empty() ? value().curveChannels[0] : value().curveMaster;
+        QCOMPARE(curve.size(), size_t(3));
+        QCOMPARE(qRound((curve[1].second - curve[1].first) * 255), 30);
+        // Teinte/Saturation : la famille de la couleur, sa saturation, et sa teinte avec Ctrl
+        s->removeLayer();
+        editor = add("hueSaturation");
+        states = s->history().count();
+        drag(editor, 45, {-40, 3});
+        QCOMPARE(value().ranges[4].saturation, -40.f);
+        QCOMPARE(value().saturation, 0.f);
+        drag(editor, 10, {25, 0}, Qt::ControlModifier);
+        QCOMPARE(value().ranges[0].hue, 25.f);
+        QCOMPARE(value().ranges[0].saturation, 0.f);
+        QCOMPARE(s->history().count(), states + 2);
+        // Noir et blanc : le curseur de la couleur
+        s->removeLayer();
+        editor = add("blackWhite");
+        const auto weights = value().bwWeights;
+        drag(editor, 45, {35, 0});
+        for (int i = 0; i < 6; ++i) QCOMPARE(value().bwWeights[size_t(i)], weights[size_t(i)] + (i == 4 ? 35.f : 0.f));
         s->setUnsaved(false);
     }
 
