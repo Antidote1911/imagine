@@ -119,7 +119,7 @@ protected:
                 background_ = gl_ ? QPixmap::fromImage(gl_->grabFramebuffer()) : view_->grab();
                 grabbing_ = false;
             }
-            painter.drawPixmap(0, 0, background_);
+            painter.drawPixmap(gl_ ? gl_->pos() : QPoint(), background_); // la vue OpenGL peut déborder du canevas
         } else {
             // Certains gestionnaires de fenêtres ne donnent pas les clics aux pixels vides.
             painter.setCompositionMode(QPainter::CompositionMode_Source);
