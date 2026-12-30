@@ -2196,8 +2196,8 @@ void OptionsBar::pathOptionsRows(QFormLayout* form)
         emit changed();
     };
     connect(color, &QToolButton::clicked, this, [this, color, setColor] {
-        const QColor initial = tools_->pathColor.isValid() ? tools_->pathColor : QColor(Qt::black);
-        const QColor picked = ColorPickerDialog::getColor(initial, this, color->toolTip());
+        // Sans couleur choisie, celle que montre la pastille (PhotoCraft #13233)
+        const QColor picked = ColorPickerDialog::getColor(theme::pathColor(tools_->pathColor), this, color->toolTip());
         if (picked.isValid()) setColor(picked);
     });
     connect(reset, &QToolButton::clicked, this, [setColor] { setColor({}); });
@@ -3079,11 +3079,12 @@ QWidget* OptionsBar::shapePage(Tool tool)
         form->addRow(tr("Largeur :"), page.arrowWidth = spin(QStringLiteral("arrowWidth"), 1, 5000, tr(" px")));
         form->addRow(tr("Longueur :"), page.arrowLength = spin(QStringLiteral("arrowLength"), 1, 5000, tr(" px")));
         form->addRow(tr("Concavité :"), page.arrowConcavity = spin(QStringLiteral("arrowConcavity"), -50, 50, tr(" %")));
-    } else if (tool == Tool::Rectangle) {
+    } else if (tool == Tool::Rectangle || tool == Tool::EllipseShape) {
         page.constraint = new QButtonGroup(box);
+        const auto own = [tool](const char* name) -> QString { return QLatin1String(tool == Tool::Rectangle ? "rect" : "ellipse") + QLatin1String(name + 4); };
         const auto choice = [&](int id, const QString& label, const char* name, QDoubleSpinBox** width, QDoubleSpinBox** height, double max, int decimals) {
             auto* radio = new QRadioButton(label);
-            radio->setObjectName(QLatin1String(name));
+            radio->setObjectName(own(name));
             page.constraint->addButton(radio, id);
             if (!width) {
                 form->addRow(radio);
@@ -3093,7 +3094,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
             auto* sl = new QHBoxLayout(sides);
             sl->setContentsMargins(0, 0, 0, 0);
             for (auto [field, text, side] : {std::tuple(width, tr("L :"), "Width"), std::tuple(height, tr("H :"), "Height")}) {
-                *field = spin(QLatin1String(name) + QLatin1String(side), 0, max, decimals ? QString() : tr(" px"));
+                *field = spin(own(name) + QLatin1String(side), 0, max, decimals ? QString() : tr(" px"));
                 (*field)->setDecimals(decimals);
                 sl->addWidget(new QLabel(text));
                 sl->addWidget(*field);
@@ -3101,11 +3102,11 @@ QWidget* OptionsBar::shapePage(Tool tool)
             form->addRow(radio, sides);
         };
         choice(0, tr("Sans contrainte"), "rectUnconstrained", nullptr, nullptr, 0, 0);
-        choice(1, tr("Carré"), "rectSquare", nullptr, nullptr, 0, 0);
+        choice(1, tool == Tool::Rectangle ? tr("Carré") : tr("Cercle (tracé du diamètre ou du rayon)"), "rectSquare", nullptr, nullptr, 0, 0);
         choice(2, tr("Taille fixe"), "rectFixed", &page.fixedWidth, &page.fixedHeight, 300000, 0);
         choice(3, tr("Proportionnel"), "rectRatio", &page.ratioWidth, &page.ratioHeight, 99999, 3);
         page.fromCenter = new QCheckBox(tr("À partir du centre"));
-        page.fromCenter->setObjectName(QStringLiteral("rectFromCenter"));
+        page.fromCenter->setObjectName(own("rectFromCenter"));
         form->addRow(page.fromCenter);
         connect(page.constraint, &QButtonGroup::idClicked, this, [this] { readShapePages(); });
         connect(page.fromCenter, &QCheckBox::toggled, this, [this] { readShapePages(); });
@@ -3213,12 +3214,13 @@ void OptionsBar::readShapePages()
         if (p.starIndent) s.starIndent = p.starIndent->value();
         if (p.weight) s.weight = p.weight->value();
         if (p.constraint) {
-            s.constraint = static_cast<ToolState::ShapeSettings::Constraint>(std::max(0, p.constraint->checkedId()));
-            s.fixedWidth = p.fixedWidth->value();
-            s.fixedHeight = p.fixedHeight->value();
-            s.ratioWidth = p.ratioWidth->value();
-            s.ratioHeight = p.ratioHeight->value();
-            s.fromCenter = p.fromCenter->isChecked();
+            ToolState::ShapeGear& g = s.gear(p.tool);
+            g.constraint = static_cast<ToolState::ShapeGear::Constraint>(std::max(0, p.constraint->checkedId()));
+            g.fixedWidth = p.fixedWidth->value();
+            g.fixedHeight = p.fixedHeight->value();
+            g.ratioWidth = p.ratioWidth->value();
+            g.ratioHeight = p.ratioHeight->value();
+            g.fromCenter = p.fromCenter->isChecked();
         }
         if (p.arrowStart) {
             s.arrowStart = p.arrowStart->isChecked();
@@ -7142,15 +7144,16 @@ void OptionsBar::refresh()
             p.weight->setValue(s.weight);
         }
         if (p.constraint) {
-            p.constraint->button(s.constraint)->setChecked(true);
-            const std::pair<QDoubleSpinBox*, double> fields[4] = {{p.fixedWidth, s.fixedWidth}, {p.fixedHeight, s.fixedHeight}, {p.ratioWidth, s.ratioWidth}, {p.ratioHeight, s.ratioHeight}};
+            const ToolState::ShapeGear& g = s.gear(p.tool);
+            p.constraint->button(g.constraint)->setChecked(true);
+            const std::pair<QDoubleSpinBox*, double> fields[4] = {{p.fixedWidth, g.fixedWidth}, {p.fixedHeight, g.fixedHeight}, {p.ratioWidth, g.ratioWidth}, {p.ratioHeight, g.ratioHeight}};
             for (const auto& [field, value] : fields) {
                 const QSignalBlocker b(field);
                 field->setValue(value);
-                field->setEnabled(s.constraint == (field == p.fixedWidth || field == p.fixedHeight ? ToolState::ShapeSettings::FixedSize : ToolState::ShapeSettings::Proportional));
+                field->setEnabled(g.constraint == (field == p.fixedWidth || field == p.fixedHeight ? ToolState::ShapeSettings::FixedSize : ToolState::ShapeSettings::Proportional));
             }
             const QSignalBlocker b(p.fromCenter);
-            p.fromCenter->setChecked(s.fromCenter);
+            p.fromCenter->setChecked(g.fromCenter);
         }
         if (p.arrowStart) {
             const QSignalBlocker c1(p.arrowStart), c2(p.arrowEnd), c3(p.arrowWidth), c4(p.arrowLength), c5(p.arrowConcavity);

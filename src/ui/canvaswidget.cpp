@@ -14703,15 +14703,16 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
     const Tool tool = frame ? ToolState::frameShapeTool(tools_->frame.shape) : tools_->tool == Tool::Artboard ? Tool::Rectangle : tools_->tool;
     const ToolState::ShapeSettings settings = frame ? tools_->frameShapeSettings() : tools_->tool == Tool::Artboard ? ToolState::ShapeSettings{} : tools_->shape;
     using Shape = ToolState::ShapeSettings;
-    const bool constrained = tools_->tool == Tool::Rectangle;
-    const bool square = shift != (constrained && settings.constraint == Shape::Square), center = alt != (constrained && settings.fromCenter);
+    const bool constrained = tools_->tool == Tool::Rectangle || tools_->tool == Tool::EllipseShape;
+    const ToolState::ShapeGear& gear = settings.gear(tool);
+    const bool square = shift != (constrained && gear.constraint == Shape::Square), center = alt != (constrained && gear.fromCenter);
     double w = b.x() - a.x(), h = b.y() - a.y(), x = a.x(), y = a.y();
-    const bool kept = square || (constrained && ((settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) ||
-                                                 (settings.constraint == Shape::Proportional && settings.ratioWidth > 0 && settings.ratioHeight > 0)));
-    if (constrained && settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) {
+    const bool kept = square || (constrained && ((gear.constraint == Shape::FixedSize && gear.fixedWidth > 0 && gear.fixedHeight > 0) ||
+                                                 (gear.constraint == Shape::Proportional && gear.ratioWidth > 0 && gear.ratioHeight > 0)));
+    if (constrained && gear.constraint == Shape::FixedSize && gear.fixedWidth > 0 && gear.fixedHeight > 0) {
         // Taille fixe : le coin suit le pointeur (ou le centre, à partir du centre)
-        w = settings.fixedWidth;
-        h = settings.fixedHeight;
+        w = gear.fixedWidth;
+        h = gear.fixedHeight;
         x = center ? b.x() - w / 2 : b.x();
         y = center ? b.y() - h / 2 : b.y();
     } else {
@@ -14720,10 +14721,10 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
             w = std::copysign(side, w);
             h = std::copysign(side, h);
         }
-        if (constrained && settings.constraint == Shape::Proportional && settings.ratioWidth > 0 && settings.ratioHeight > 0) {
-            const double k = std::min(std::abs(w) / settings.ratioWidth, std::abs(h) / settings.ratioHeight);
-            w = std::copysign(settings.ratioWidth * k, w);
-            h = std::copysign(settings.ratioHeight * k, h);
+        if (constrained && gear.constraint == Shape::Proportional && gear.ratioWidth > 0 && gear.ratioHeight > 0) {
+            const double k = std::min(std::abs(w) / gear.ratioWidth, std::abs(h) / gear.ratioHeight);
+            w = std::copysign(gear.ratioWidth * k, w);
+            h = std::copysign(gear.ratioHeight * k, h);
         }
         if (center) {
             x -= w;

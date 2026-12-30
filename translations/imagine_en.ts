@@ -19112,6 +19112,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Cercle (tracé du diamètre ou du rayon)</source>
+        <translation>Circle (draw diameter or radius)</translation>
+    </message>
+    <message>
         <source>Appliquer à l&apos;objet</source>
         <translation>Apply to Object</translation>
     </message>
