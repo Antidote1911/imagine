@@ -67,7 +67,8 @@ bool Input::open(QString& error)
 
 img::FileSource Input::source()
 {
-    return {static_cast<uint64_t>(file.size()), [this](uint64_t at, std::span<uint8_t> out) {
+    return {static_cast<uint64_t>(file.size()), [this, cancel = img::detail::cancelFlag](uint64_t at, std::span<uint8_t> out) {
+                if (cancel && *cancel) return false; // une lecture arrêtée, d'un fil qui peut ne pas connaître l'arrêt
                 const std::lock_guard lock(mutex_);
                 const auto size = static_cast<qint64>(out.size());
                 if (file.seek(static_cast<qint64>(at)) && file.read(reinterpret_cast<char*>(out.data()), size) == size) return true;

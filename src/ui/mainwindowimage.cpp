@@ -1158,7 +1158,8 @@ bool MainWindow::loadHdrSources(const QStringList& paths, std::vector<HdrSourceI
         img::Document doc;
         QString why;
         if (!readDocument(path, doc, {}, &why)) {
-            error = tr("« %1 » n'a pas pu être lu :\n%2").arg(QFileInfo(path).fileName(), why);
+            if (readStopped_) error.clear();
+            else error = tr("« %1 » n'a pas pu être lu :\n%2").arg(QFileInfo(path).fileName(), why);
             return false;
         }
         HdrSourceImage s;
@@ -1347,6 +1348,7 @@ void MainWindow::mergeToHdrPro()
         const bool loaded = loadHdrSources(paths, sources, error);
         QApplication::restoreOverrideCursor();
         if (loaded) break;
+        if (error.isEmpty()) return; // Annuler
         QMessageBox::warning(this, tr("Fusion HDR Pro"), error);
         // Toutes lues, mais de tailles différentes : la boîte revient avec la même liste (PhotoCraft #22453)
         if (!asks || sources.size() != static_cast<size_t>(paths.size())) return;

@@ -190,7 +190,10 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     // Un document Affinity se lit dans un autre fil : une longue lecture montre une boîte, qui l'arrête
     std::unique_ptr<QProgressDialog> waiting;
     const QString reading = tr("Lecture de « %1 »…").arg(QFileInfo(path).fileName());
-    if (stopped && rawio::isRawFile(path)) stopped = nullptr; // le développement a sa propre attente
+    readStopped_ = false;
+    // Toute lecture se fait hors du fil de la fenêtre, qui répond ; sans fenêtre à l'écran, directement
+    if (!stopped && isVisible() && QThread::currentThread() == thread()) stopped = &readStopped_;
+    if (rawio::isRawFile(path)) stopped = nullptr; // le développement a sa propre attente
     std::optional<bool> layered;
     if (stopped) {
         // L'arrêt demandé se lit dans ce fil-là ; false : la mémoire a manqué, ou annulé
@@ -208,6 +211,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     const bool cancelled = stopped ? *stopped : waiting && waiting->wasCanceled();
     waiting.reset();
     QApplication::restoreOverrideCursor();
+    readStopped_ = cancelled;
     if (layered) {
         if (cancelled) { // par l'utilisateur : pas de message
             if (failure) *failure = tr("lecture annulée");
@@ -232,6 +236,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     if (stopped) read = awaitAside(reading, image, *stopped, error) && read;
     else image();
     if (stopped && *stopped) {
+        readStopped_ = true;
         if (failure) *failure = tr("lecture annulée");
         return false;
     }
@@ -269,8 +274,7 @@ bool MainWindow::readPdfData(const QString& path, const QByteArray& bytes, img::
     wait.setWindowModality(Qt::WindowModal);
     wait.setMinimumDuration(500);
     img::PdfImportResult r;
-    if (img::isPostScript(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()))) {
-        // Le programme d'un EPS peut tourner quelques secondes sans rien peindre : dans son fil, l'interface et Annuler répondent
+    { // dans son fil : une page lourde ou le programme d'un EPS peut tourner longtemps sans rien peindre, et Annuler répond
         std::atomic<float> done = 0;
         std::atomic<bool> stop = false;
         QElapsedTimer since;
@@ -288,12 +292,10 @@ bool MainWindow::readPdfData(const QString& path, const QByteArray& bytes, img::
             stop = stop || wait.wasCanceled();
         }
         r = job.get();
-    } else r = documentio::readPages(bytes, options, [&wait](float t) {
-        wait.setValue(std::min(99, static_cast<int>(t * 100)));
-        return !wait.wasCanceled();
-    });
+    }
     wait.reset();
     if (r.cancelled) {
+        readStopped_ = true;
         if (failure) *failure = QString::fromStdString(r.error);
         return false; // annulé par l'utilisateur : pas de message
     }
@@ -1658,6 +1660,7 @@ bool MainWindow::importNotes(const QString& given)
     const bool read = !pdf.isEmpty() ? img::readPdfNotes(reinterpret_cast<const uint8_t*>(pdf.constData()), static_cast<size_t>(pdf.size()), source.notes, height)
                                      : readDocument(path, source, {}, &failure);
     if (pdf.isEmpty()) height = source.height();
+    if (!read && pdf.isEmpty() && readStopped_) return false;
     if (!read || source.notes.empty()) {
         QMessageBox::information(this, tr("Importer des annotations"), tr("Aucune annotation n'a été importée."));
         return false;

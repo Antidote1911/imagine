@@ -2321,7 +2321,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  QApplication::setOverrideCursor(Qt::WaitCursor);
                  const bool ok = photomerge(*choice, error, &warning);
                  QApplication::restoreOverrideCursor();
-                 if (!ok || !warning.isEmpty()) QMessageBox::warning(this, tr("Photomerge"), ok ? warning : error);
+                 if (const QString& said = ok ? warning : error; !said.isEmpty()) QMessageBox::warning(this, tr("Photomerge"), said);
              },
                                                          false});
     h.insert(QStringLiteral("file.automate.mergeToHdrPro"), {[this] { mergeToHdrPro(); }, false});

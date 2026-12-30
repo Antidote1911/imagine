@@ -51,9 +51,10 @@ bool MainWindow::loadFootage(Session* s, const QString& path, const QString& tit
     const auto host = s->doc().color.format.plainRgb8() ? nullptr : std::make_shared<const img::DocumentColor>(s->doc().color);
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString error;
+    readStopped_ = false;
     const bool ok = footage::load(path, host, [this](const QString& file, img::Document& doc, QString* why) { return readDocument(file, doc, {}, why); }, out, error);
     QApplication::restoreOverrideCursor();
-    if (!ok) QMessageBox::warning(this, title, error);
+    if (!ok && !readStopped_) QMessageBox::warning(this, title, error);
     return ok;
 }
 
