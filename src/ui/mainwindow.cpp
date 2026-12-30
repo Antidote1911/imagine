@@ -10,6 +10,7 @@
 #include "brushespanel.h"
 #include "brushsettingspanel.h"
 #include "canvaswidget.h"
+#include "fullwindow.h"
 #include "channeldialogs.h"
 #include "channelspanel.h"
 #include "characterpanel.h"
@@ -346,7 +347,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     // Barre d'état comme au bas d'une fenêtre de document de Photoshop : zoom, puis informations
     zoomField_ = new QLineEdit;
     zoomField_->setObjectName(QStringLiteral("statusZoom"));
-    zoomField_->setFixedWidth(68);
+    zoomField_->setFixedWidth(std::max(68, zoomField_->fontMetrics().horizontalAdvance(fullwindow::percent(CanvasWidget::maxZoom())) + 20)); // « 3 200,00 % »
     zoomField_->setFrame(false);
     zoomField_->setStyleSheet(QStringLiteral("QLineEdit { background: transparent; }"));
     connect(zoomField_, &QLineEdit::editingFinished, this, [this] {
