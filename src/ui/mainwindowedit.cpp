@@ -1015,12 +1015,23 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     case A::Selection: {
         if (!s->pathAt(index)) return;
         PathSelectionChoice c{0, true, img::Mask::Op::Replace};
+        // La boîte et le bouton du panneau reprennent le contour progressif et le lissage de la dernière fois, d'une session à
+        // l'autre ; les autres façons de charger le tracé ni ne les lisent ni ne les changent (PhotoCraft #29272)
+        const QString featherKey = QStringLiteral("pathSelection/feather"), antialiasKey = QStringLiteral("pathSelection/antialias");
+        if (dialog || operation < 0) {
+            const QSettings kept;
+            const double feather = kept.value(featherKey, 0).toDouble();
+            c.feather = std::isfinite(feather) && feather >= 0 && feather <= 250 ? feather : 0;
+            c.antialias = kept.value(antialiasKey, true).toBool();
+        }
         if (dialog) {
-            PathSelectionChoice start = pathSelection_;
-            if (operation >= 0) start.op = static_cast<img::Mask::Op>(operation);
-            const auto chosen = askPathSelection(this, start, s->doc().hasSelection());
+            if (operation >= 0) c.op = static_cast<img::Mask::Op>(operation);
+            const auto chosen = askPathSelection(this, c, s->doc().hasSelection());
             if (!chosen) return;
-            c = pathSelection_ = *chosen;
+            c = *chosen;
+            QSettings kept;
+            kept.setValue(featherKey, c.feather);
+            kept.setValue(antialiasKey, c.antialias);
         }
         // La boîte donne « Modification de la sélection » pour ses quatre opérations (PhotoCraft #29288)
         if (!s->selectionFromPath(index, c.feather, c.antialias, c.op, subs, dialog ? Session::tr("Modification de la sélection") : QString())) return;

@@ -992,7 +992,6 @@ private:
     TextStylesPanel *characterStylesPanel_ = nullptr, *paragraphStylesPanel_ = nullptr;
     PathsPanel* pathsPanel_ = nullptr;
     // Dernières valeurs des boîtes de dialogue des tracés
-    PathSelectionChoice pathSelection_;
     PathFillChoice pathFill_;
     PathStrokeChoice pathStroke_;
     ShapeSizeChoice shapeSize_; // dernière taille de « Créer un rectangle »…
