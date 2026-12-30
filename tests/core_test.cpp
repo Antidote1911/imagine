@@ -19314,6 +19314,56 @@ static void testBevelContourRange()
     }
 }
 
+// Biseau ciselé d'une barre oblique lissée : chaque facette garde un seul ton le long du bord, sans les raies de l'escalier des
+// pixels (PhotoCraft #1926)
+static void testChiselEdges()
+{
+    using namespace img;
+    constexpr int kSide = 220;
+    for (const BevelTechnique technique : {BevelTechnique::ChiselHard, BevelTechnique::ChiselSoft})
+        for (const BevelStyle style : {BevelStyle::InnerBevel, BevelStyle::OuterBevel})
+            for (const double degrees : {0., 30., 45., 60., 75., 120., 150.}) {
+                const double sn = std::sin(degrees * std::numbers::pi / 180), cs = std::cos(degrees * std::numbers::pi / 180), mid = kSide / 2.0;
+                Document d(kSide, kSide);
+                d.addLayer("Fond");
+                d.layer(0).pixels.fillRect({0, 0, kSide, kSide}, {128, 128, 128, 255});
+                d.addLayer("Barre");
+                std::vector<uint8_t> px(size_t{kSide} * kSide * 4);
+                for (int y = 0; y < kSide; ++y)
+                    for (int x = 0; x < kSide; ++x) {
+                        int hit = 0; // couverture de la barre, longue de 150 et large de 24
+                        for (int j = 0; j < 16; ++j)
+                            for (int i = 0; i < 16; ++i) {
+                                const double u = x + (i + .5) / 16 - mid, v = y + (j + .5) / 16 - mid;
+                                hit += std::abs(u * cs + v * sn) <= 75 && std::abs(v * cs - u * sn) <= 12;
+                            }
+                        const auto a = static_cast<uint8_t>(std::lround(hit * 255 / 256.0)), c = static_cast<uint8_t>(std::lround(a * 128 / 255.0));
+                        std::copy_n(std::array<uint8_t, 4>{c, c, c, a}.data(), 4, &px[(size_t(y) * kSide + size_t(x)) * 4]);
+                    }
+                d.layer(1).pixels.writeRect({0, 0, kSide, kSide}, px.data(), kSide * 4);
+                Effect e = defaultEffect(FxKind::BevelEmboss);
+                e.style = style, e.technique = technique, e.depth = 2.2f, e.size = 8, e.soften = 0;
+                e.blend = e.shadowBlend = BlendMode::Normal, e.opacity = e.shadowOpacity = 1, e.color = {1, 1, 1}, e.shadowColor = {0, 0, 0};
+                d.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{.items = {e}});
+                d.composite({0, 0, kSide, kSide}, px.data(), kSide * 4);
+                const int side = style == BevelStyle::InnerBevel ? -1 : 1;
+                for (const int from : {3, 4, 5, 6})
+                    for (const int edge : {-1, 1}) {
+                        const double off = edge * (12 + side * from);
+                        double sum = 0, squares = 0;
+                        int n = 0;
+                        for (int k = -60; k <= 60; ++k, ++n) {
+                            const int x = static_cast<int>(mid + k * .5 * cs - off * sn), y = static_cast<int>(mid + k * .5 * sn + off * cs);
+                            const double v = px[(size_t(y) * kSide + size_t(x)) * 4];
+                            sum += v, squares += v * v;
+                        }
+                        const double ripple = std::sqrt(std::max(0., squares / n - sum / n * (sum / n)));
+                        if (ripple > 6) std::printf("ciseau %d, style %d, %.0f°, %g px : %.1f\n", int(technique), int(style), degrees, off, ripple);
+                        CHECK(ripple <= 6);
+                    }
+            }
+}
+
 // Cartes des effets refaites autour des seuls pixels que change un trait : l'image du calcul entier, quand le trait grandit ou
 // rétrécit le calque, change ses bords francs en bords lissés, ou laisse autour de lui des valeurs trop faibles pour son cadre
 static void testEffectMapsUpdate()
@@ -60750,6 +60800,7 @@ static void testEllipseEdge()
     X(testStyleWhilePainting) \
     X(testSharedEffectMaps) \
     X(testBevelContourRange) \
+    X(testChiselEdges) \
     X(testEffectMapsUpdate) \
     X(testHeal) \
     X(testHealBlendModes) \
