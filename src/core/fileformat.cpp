@@ -233,6 +233,7 @@ public:
     explicit Reader(const FileSource& s) : source_(&s), end_(s.size), ahead_(1 << 12) {}
 
     HistoryReader* history = nullptr; // d'un état de l'historique ; ses parties l'ont aussi
+    uint32_t groups = kMaxGroups;     // groupes l'un dans l'autre, de même
 
     bool ok() const { return ok_; }
     uint64_t left() const { return end_ - pos_; }
@@ -2579,7 +2580,7 @@ bool readDocument(Reader r, Document& doc, std::string& error)
                 l.frame = l.group && (flags & 16);
                 l.selected = flags & 32;
                 const uint32_t depth = c.u32();
-                if (depth > kMaxGroups) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
+                if (depth > r.groups) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
                 l.depth = static_cast<int>(depth);
                 if (c.left() >= 1) l.fillOpacity = c.u8();
                 if (c.left() >= 1) l.color = std::min<uint8_t>(c.u8(), 11);
@@ -4495,7 +4496,12 @@ bool encodeDocument(const Document& doc, const StorePiece& store, std::vector<ui
 std::vector<uint8_t> deflatePiece(std::span<const uint8_t> raw) { return deflated(raw); }
 
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error) { return readDocument(Reader(data, size), doc, error); }
-bool decodeDocument(const FileSource& source, Document& doc, std::string& error) { return readDocument(Reader(source), doc, error); }
+bool decodeDocument(const FileSource& source, Document& doc, std::string& error, bool copy)
+{
+    Reader r(source);
+    if (copy) r.groups = 1 << 24;
+    return readDocument(std::move(r), doc, error);
+}
 
 bool encodeDocument(const Document& doc, const StoredHistory& history, uint64_t limit, const FileSink& sink, std::span<const uint8_t> thumbnailPng, HistorySaved* saved)
 {

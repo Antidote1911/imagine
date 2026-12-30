@@ -48392,7 +48392,7 @@ static void testCopyFile()
         Bytes file = small.now;
         for (int n = 0; n < 1 + k % 3; ++n) file[k % 2 ? 12288 + next() % (file.size() - 12288) : next() % 80 + (next() % 3) * 4096] ^= static_cast<uint8_t>(1 + next() % 255);
         if (k % 7 == 0) file.resize(next() % file.size());
-        if (openCopy(memorySource(file), stream)) decodeDocument(stream, back, error);
+        if (openCopy(memorySource(file), stream)) decodeDocument(stream, back, error, true);
     }
     Disk foreign{Bytes(20000, 7), {}};
     CHECK(!updateCopy(tiny, note, foreign.file(), hash) && foreign.log.empty());
@@ -48401,6 +48401,11 @@ static void testCopyFile()
 // Le même TIFF d'une image, écrit en BigTIFF : positions et comptes sur huit octets ; les pixels sont annoncés away octets plus loin
 static std::vector<uint8_t> asBigTiff(const std::vector<uint8_t>& from, uint64_t away = 0)
 {
+    // Plus de groupes l'un dans l'autre que n'en garde un enregistrement : la copie de secours se relit entière
+    const Document nested = nestedGroups(1500);
+    Disk far;
+    CHECK(updateCopy(nested, {}, far.file(), hash) && openCopy(memorySource(far.now), stream) && !decodeDocument(stream, back, error));
+    CHECK(decodeDocument(stream, back, error, true) && encodeDocument(back) == encodeDocument(nested) && back.layer(0).depth == 1500);
     const bool big = from[0] == 'M';
     const auto read = [&](size_t at, size_t n) {
         uint64_t v = 0;

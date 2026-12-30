@@ -170,7 +170,8 @@ bool Session::readNative(const QString& path, img::Document& doc, QString& error
     if (!input.open(error)) return false;
     std::string why;
     img::FileSource source = input.source();
-    if (img::isCopyFile(source)) { // une copie de secours
+    const bool copy = img::isCopyFile(source); // de secours
+    if (copy) {
         img::FileSource last;
         if (!img::openCopy(source, last)) {
             error = tr("Cette copie de secours est endommagée.");
@@ -178,7 +179,7 @@ bool Session::readNative(const QString& path, img::Document& doc, QString& error
         }
         source = last;
     }
-    if (img::decodeDocument(source, doc, why)) return true;
+    if (img::decodeDocument(source, doc, why, copy)) return true;
     error = input.failure().isEmpty() ? QString::fromStdString(why) : input.failure();
     return false;
 }
