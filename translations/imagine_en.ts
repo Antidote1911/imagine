@@ -34365,10 +34365,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>No Character Style</translation>
     </message>
     <message>
-        <source>Cliquez pour appliquer, Alt + clic pour effacer les remplacements, double-cliquez pour les options de style</source>
-        <translation>Click to apply, Alt+click to clear overrides, double-click for style options</translation>
-    </message>
-    <message>
         <source>Sélectionnez du texte pour appliquer un style de caractère</source>
         <translation>Select text to apply a character style</translation>
     </message>
