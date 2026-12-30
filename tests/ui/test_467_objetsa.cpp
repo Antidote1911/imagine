@@ -189,6 +189,49 @@ private slots:
             QVERIFY2(off * 100000 < a.size(), qPrintable(QString::number(off)));
         }
     }
+
+    // La langue du panneau Caractère choisit les formes de la police : la cédille du ş devient une virgule en roumain, les places
+    // restent ; le français dessine comme avant
+    void languageForms467()
+    {
+        int seen = 0;
+        for (const QString& family : QFontDatabase::families()) {
+            if (seen == 3) break;
+            if (!QFontDatabase::isSmoothlyScalable(family)) continue;
+            img::TextContent t;
+            t.text = QStringLiteral("aşa ţi Şase").toStdString();
+            t.family = family.toStdString();
+            t.antialias = img::TextContent::AntiAlias::Smooth;
+            t.m = {1, 0, 0, 1, 20, 220};
+            t.size = 40;
+            if (!hasLocalForms(QRawFont::fromFont(textFont(t, t.antialias, false)), "ro") || localForms(QRawFont::fromFont(textFont(t, t.antialias, false)), QStringLiteral("aşa"), 0, 3, "ro").empty()) continue;
+            ++seen;
+            for (const float size : {40.f, 120.f}) {
+                t.size = size;
+                const auto drawn = [&](const char* language) {
+                    img::TextContent one = t;
+                    one.language = language;
+                    img::Layer l;
+                    l.text = std::make_shared<const img::TextContent>(one);
+                    renderTextLayer(l);
+                    return read(l, {0, 0, 1400, 300});
+                };
+                const auto plain = drawn(""), french = drawn("fr"), romanian = drawn("ro");
+                QVERIFY(french == plain);
+                QVERIFY2(romanian != plain, qPrintable(family));
+                img::TextContent other = t;
+                other.language = "ro";
+                const auto a = layoutText(t), b = layoutText(other);
+                QCOMPARE(b->lines[0].carets, a->lines[0].carets);
+                QVERIFY(a->localForms.empty() && !b->localForms.empty());
+                // Le premier mot seul en roumain
+                other.runs = {{0, other}, {4, t}};
+                const auto first = layoutText(other);
+                for (const auto& [at, local] : first->localForms) QCOMPARE(at.first, 1);
+            }
+        }
+        if (!seen) QSKIP("aucune police avec des formes roumaines");
+    }
 };
 
 static const UiTestsIn<UiTest467ObjetsA> registered;

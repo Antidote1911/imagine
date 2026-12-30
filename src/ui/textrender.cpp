@@ -1106,9 +1106,21 @@ Cell inkOf(const TextLayoutInfo& info, const TextLayoutInfo::Line& l, const std:
     return out;
 }
 
+// Les glyphes de la langue de chaque caractère, à la place de ceux de Qt
+QList<quint32> localGlyphs(const TextLayoutInfo& info, const QGlyphRun& run, int offset)
+{
+    QList<quint32> glyphs = run.glyphIndexes();
+    if (info.localForms.empty()) return glyphs;
+    const auto indices = run.stringIndexes();
+    for (qsizetype i = 0; i < std::min(glyphs.size(), indices.size()); ++i)
+        if (const auto it = info.localForms.find({offset + static_cast<int>(indices[i]), glyphs[i]}); it != info.localForms.end()) glyphs[i] = it->second;
+    return glyphs;
+}
+
 // widen : la largeur de ses glyphes ; un accent suit alors celle de sa lettre
 QGlyphRun positionedRun(const TextLayoutInfo& info, QGlyphRun run, int offset, double widen)
 {
+    if (!info.localForms.empty()) run.setGlyphIndexes(localGlyphs(info, run, offset));
     if (info.glyphOffsets.empty()) return run;
     auto positions = run.positions();
     const auto indices = run.stringIndexes();
@@ -2733,7 +2745,7 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
                 whole = whole && !vanished(s.style) && (!before || (lean(*before) == lean(s) && (before->style.color == s.style.color || !sameFormat(*before, s))));
                 before = &s;
             }
-            if (whole && info.glyphOffsets.empty()) {
+            if (whole && info.glyphOffsets.empty() && info.localForms.empty()) {
                 painter.save();
                 painter.setTransform(lean(info.spanAt(from)), true);
                 line.draw(&painter, QPointF(0, 0));
@@ -3276,13 +3288,60 @@ std::optional<double> blockExtent(const img::TextContent& t, const img::DynamicT
     return placeRows(t, b, rows, *frame).second;
 }
 
+static void findLocalForms(TextLayoutInfo& info);
+
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
 {
     if (const auto frame = blockFrame(t)) {
         const BlockText b = measureBlock(t);
-        return placeRows(t, b, b.text.chooseRows(*frame), *frame).first;
+        auto info = placeRows(t, b, b.text.chooseRows(*frame), *frame).first;
+        findLocalForms(*info);
+        return info;
     }
-    return layoutLines(t, t.listMarkers());
+    auto info = layoutLines(t, t.listMarkers());
+    findLocalForms(*info);
+    return info;
+}
+
+// La langue du panneau Caractère choisit des formes : ș et ț en roumain, б en serbe, les idéogrammes de chaque pays. Qt met tout en
+// forme dans la langue du système et n'offre pas d'en changer : les glyphes qu'une autre remplace sont repris ici, à leur place
+// (PhotoCraft donne la langue à sa mise en forme). Le texte vertical, que Qt dessine caractère par caractère, garde les siens
+static void findLocalForms(TextLayoutInfo& info)
+{
+    if (info.vertical) return;
+    std::vector<const Span*> asked; // plages dont la police, ou celles qui la remplacent pour ces langues, a des formes à elles
+    for (const Span& s : info.spans) {
+        const std::string& tag = s.style.language;
+        if (tag.empty() || s.end <= s.start) continue;
+        const bool ideographs = tag.starts_with("zh") || tag.starts_with("ja") || tag.starts_with("ko");
+        if (ideographs || hasLocalForms(QRawFont::fromFont(s.font), tag)) asked.push_back(&s);
+    }
+    if (asked.empty()) return;
+    for (size_t n = 0; n < info.layouts.size(); ++n) {
+        const QString text = info.layouts[n]->text();
+        const int offset = info.layoutStarts[n];
+        const QList<QGlyphRun> runs = runsOf(*info.layouts[n]);
+        for (const Span* s : asked) {
+            const int from = std::max(0, s->start - offset), to = std::min(static_cast<int>(text.size()), s->end - offset);
+            if (from >= to) continue;
+            // Par police et par écriture : la mise en forme prend celle de son premier caractère
+            for (const QGlyphRun& run : runs) {
+                const auto indices = run.stringIndexes();
+                if (indices.isEmpty()) continue;
+                const auto [low, high] = std::ranges::minmax(indices);
+                const int a = std::max(from, static_cast<int>(low)), b = std::min(to, nextCharacter(text, static_cast<int>(high)));
+                for (int i = a; i < b;) {
+                    const auto script = QChar::script(codeAt(text, i));
+                    int e = i;
+                    while (e < b && (QChar::script(codeAt(text, e)) == script || QChar::script(codeAt(text, e)) <= QChar::Script_Common)) e = nextCharacter(text, e);
+                    e = std::max(e, i + 1);
+                    if (script > QChar::Script_Common)
+                        for (const LocalForm& f : localForms(run.rawFont(), text, i, std::min(e, b), s->style.language)) info.localForms[{offset + f.index, f.glyph}] = f.local;
+                    i = e;
+                }
+            }
+        }
+    }
 }
 
 static std::optional<QRectF> typeBox(const TextLayoutInfo& info);

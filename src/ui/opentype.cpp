@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <memory>
@@ -353,6 +355,108 @@ bool fontHasFeature(const img::CharStyle& style, const char* tag)
     if (!style.family.empty() && !QFontDatabase::hasFamily(QString::fromStdString(style.family))) return false;
     QRawFont font = QRawFont::fromFont(textFont(style, img::TextContent::AntiAlias::Smooth, false));
     return font.isValid() && tagsFor(font).contains(hb_tag_from_string(tag, 4));
+}
+
+namespace {
+
+// Une face lue par HarfBuzz et les langues qu'on lui a demandées
+struct ShapedFace {
+    QRawFont raw;
+    std::unique_ptr<hb_face_t, decltype(&hb_face_destroy)> face{nullptr, hb_face_destroy};
+    std::unique_ptr<hb_font_t, decltype(&hb_font_destroy)> font{nullptr, hb_font_destroy};
+    std::map<hb_language_t, bool> own;
+};
+
+ShapedFace& shapedFace(const QRawFont& raw)
+{
+    static std::atomic<int> changes = 0;
+    static const auto connection = QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, [] { ++changes; });
+    thread_local std::map<std::pair<QString, QString>, std::unique_ptr<ShapedFace>> known;
+    thread_local int seen = 0;
+    if (const int now = changes; seen != now || known.size() >= 64) known.clear(), seen = now;
+    std::unique_ptr<ShapedFace>& at = known[{raw.familyName(), raw.styleName()}];
+    if (!at) {
+        at = std::make_unique<ShapedFace>();
+        at->raw = raw;
+        at->face.reset(hb_face_create_for_tables(tableFor, &at->raw, nullptr));
+        at->font.reset(hb_font_create(at->face.get()));
+    }
+    return *at;
+}
+
+hb_language_t languageOf(const std::string& tag)
+{
+    QByteArray name = QByteArray::fromStdString(tag).trimmed().replace('_', '-');
+    return name.isEmpty() ? HB_LANGUAGE_INVALID : hb_language_from_string(name.constData(), -1);
+}
+
+} // namespace
+
+bool hasLocalForms(const QRawFont& font, const std::string& tag)
+{
+    const hb_language_t language = languageOf(tag);
+    if (!language || language == hb_language_get_default() || !font.isValid()) return false;
+    ShapedFace& face = shapedFace(font);
+    const auto [it, fresh] = face.own.try_emplace(language, false);
+    if (!fresh) return it->second;
+    hb_tag_t languages[HB_OT_MAX_TAGS_PER_LANGUAGE], scripts[1];
+    unsigned nl = HB_OT_MAX_TAGS_PER_LANGUAGE, ns = 0;
+    hb_ot_tags_from_script_and_language(HB_SCRIPT_INVALID, language, &ns, scripts, &nl, languages);
+    if (nl == 0) return false;
+    // Une écriture au moins de la face a des règles pour cette langue
+    for (unsigned s = 0; !it->second; ++s) {
+        hb_tag_t script;
+        unsigned n = 1, li;
+        hb_ot_layout_table_get_script_tags(face.face.get(), HB_OT_TAG_GSUB, s, &n, &script);
+        if (n == 0) break;
+        it->second = hb_ot_layout_script_select_language(face.face.get(), HB_OT_TAG_GSUB, s, nl, languages, &li);
+    }
+    return it->second;
+}
+
+std::vector<LocalForm> localForms(const QRawFont& raw, const QString& text, int from, int to, const std::string& tag)
+{
+    std::vector<LocalForm> out;
+    if (from >= to || !hasLocalForms(raw, tag)) return out;
+    ShapedFace& face = shapedFace(raw);
+    using Buffer = std::unique_ptr<hb_buffer_t, decltype(&hb_buffer_destroy)>;
+    const auto shaped = [&](hb_language_t language) {
+        Buffer b(hb_buffer_create(), hb_buffer_destroy);
+        hb_buffer_add_utf16(b.get(), reinterpret_cast<const uint16_t*>(text.utf16()), static_cast<int>(text.size()), static_cast<unsigned>(from), to - from);
+        hb_buffer_set_cluster_level(b.get(), HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
+        hb_buffer_set_language(b.get(), language);
+        hb_buffer_guess_segment_properties(b.get());
+        hb_shape(face.font.get(), b.get(), nullptr, 0);
+        return b;
+    };
+    const Buffer usual = shaped(hb_language_get_default()), local = shaped(languageOf(tag));
+    unsigned n = 0, m = 0;
+    const hb_glyph_info_t* const a = hb_buffer_get_glyph_infos(usual.get(), &n);
+    const hb_glyph_info_t* const b = hb_buffer_get_glyph_infos(local.get(), &m);
+    const hb_glyph_position_t* const pa = hb_buffer_get_glyph_positions(usual.get(), &n);
+    const hb_glyph_position_t* const pb = hb_buffer_get_glyph_positions(local.get(), &m);
+    // Caractère par caractère : là où une ligature ne se fait plus, les glyphes de Qt restent
+    const int em = static_cast<int>(hb_face_get_upem(face.face.get()));
+    for (unsigned i = 0, j = 0; i < n && j < m;) {
+        const auto end = [](const hb_glyph_info_t* g, unsigned k, unsigned count) {
+            unsigned e = k + 1;
+            while (e < count && g[e].cluster == g[k].cluster) ++e;
+            return e;
+        };
+        const bool back = HB_DIRECTION_IS_BACKWARD(hb_buffer_get_direction(usual.get()));
+        if (a[i].cluster != b[j].cluster) { // rejoindre l'autre
+            ((a[i].cluster < b[j].cluster) != back ? i : j)++;
+            continue;
+        }
+        const unsigned ei = end(a, i, n), ej = end(b, j, m);
+        const auto next = [&](const hb_glyph_info_t* g, unsigned e, unsigned count) { return e < count ? static_cast<int64_t>(g[e].cluster) : -1; };
+        if (ei - i == ej - j && next(a, ei, n) == next(b, ej, m))
+            for (unsigned k = 0; k < ei - i; ++k)
+                if (a[i + k].codepoint != b[j + k].codepoint && b[j + k].codepoint != 0 && std::abs(pa[i + k].x_advance - pb[j + k].x_advance) * 20 <= em)
+                    out.push_back({static_cast<int>(a[i].cluster), a[i + k].codepoint, b[j + k].codepoint});
+        i = ei, j = ej;
+    }
+    return out;
 }
 
 bool hasSmallCaps(const QFont& font)
