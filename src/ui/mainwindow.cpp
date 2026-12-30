@@ -292,7 +292,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             [floatingParent](ads::CFloatingDockContainer* f) {
                 // Qt ne dit au gestionnaire de fenêtres X11 à quelle fenêtre elle appartient que pour ce genre de fenêtre : sinon, un
                 // panneau rétabli avec l'espace de travail restait derrière la principale
-                if (QGuiApplication::platformName() == QLatin1String("xcb")) f->setWindowFlag(Qt::Dialog);
+                if (QGuiApplication::platformName() == QLatin1String("xcb")) {
+                    f->setWindowFlag(Qt::Tool); // les raccourcis de la fenêtre principale y répondent aussi
+                    f->setAttribute(Qt::WA_X11NetWmWindowTypeDialog); // KDE cache les fenêtres d'outils quand une autre application est devant
+                }
                 f->installEventFilter(floatingParent);
             });
 

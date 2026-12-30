@@ -10,6 +10,7 @@ namespace screenfit {
 void install(QObject* app);        // surveille toutes les boîtes, à leur ouverture
 QSize room(const QWidget* window); // la place libre de l'écran, sans la barre de titre
 void fit(QDialog* dialog);
+void fitWindow(QWidget* window);   // avant de la montrer : agrandie si sa taille dépasse de l'écran
 
 // Un contenu qui défile s'il est plus haut que l'écran ; tant qu'il tient, sa taille est celle du contenu
 class Scroll final : public QScrollArea {

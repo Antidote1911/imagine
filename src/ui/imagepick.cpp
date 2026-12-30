@@ -453,7 +453,7 @@ void placeBeside(QWidget* dialog, QWidget* view)
     // Les champs cachés depuis la mise en place comptaient encore : la boîte s'ouvrait deux fois trop haute
     for (QWidget* w : dialog->findChildren<QWidget*>()) w->updateGeometry();
     dialog->adjustSize();
-    dialog->resize(dialog->size().boundedTo(screenfit::room(view)));
+    dialog->resize(dialog->size().boundedTo(screenfit::room(dialog)));
     if (view && view->screen()) {
         const QRect screen = view->screen()->availableGeometry();
         const int right = view->window()->frameGeometry().right();

@@ -28,6 +28,15 @@ QSize smallest(const QLayout* l)
     return s;
 }
 
+// Une fenêtre principale plus grande que l'écran (à cheval sur plusieurs) : ses boîtes ont sa place
+QRect beyond(const QWidget* window)
+{
+    const QWidget* parent = window && window->isWindow() && window->parentWidget() ? window->parentWidget()->window() : nullptr;
+    if (!parent || !parent->screen()) return {};
+    const QSize all = parent->screen()->geometry().size();
+    return parent->width() > all.width() || parent->height() > all.height() ? parent->geometry() : QRect();
+}
+
 // La dernière rangée de la boîte, si c'est celle des boutons
 QLayoutItem* takeButtons(QLayout* l)
 {
@@ -78,6 +87,7 @@ void wrap(QDialog* dialog)
 // Une boîte ouverte à cheval sur le bord de l'écran y revient tout entière
 void bringIn(QDialog* dialog)
 {
+    if (!dialog->parentWidget() || !beyond(dialog).isNull()) return;
     const QRect all = dialog->screen()->availableGeometry(), now = dialog->frameGeometry();
     const QPoint at(std::max(all.left(), std::min(now.left(), all.right() + 1 - now.width())), std::max(all.top(), std::min(now.top(), all.bottom() + 1 - now.height())));
     if (dialog->isVisible() && at != now.topLeft()) dialog->move(at);
@@ -101,12 +111,13 @@ public:
 QSize room(const QWidget* window)
 {
     const QScreen* screen = window && window->isWindow() && window->parentWidget() ? window->parentWidget()->screen() : window ? window->screen() : QGuiApplication::primaryScreen();
-    return screen ? screen->availableGeometry().size() - QSize(2 * kFrame, kTitleBar + kFrame) : QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    if (!screen) return QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    return (screen->availableGeometry().size() - QSize(2 * kFrame, kTitleBar + kFrame)).expandedTo(beyond(window).size());
 }
 
 void fit(QDialog* dialog)
 {
-    if (!dialog->layout() || qobject_cast<QMessageBox*>(dialog) || qobject_cast<QFileDialog*>(dialog)) return;
+    if (!dialog->layout() || !dialog->parentWidget() || qobject_cast<QMessageBox*>(dialog) || qobject_cast<QFileDialog*>(dialog)) return;
     const QSize most = room(dialog);
     if (dialog->width() <= most.width() && dialog->height() <= most.height()) return;
     const QSize asked = dialog->size();
@@ -120,6 +131,14 @@ void fit(QDialog* dialog)
     }
     dialog->setMinimumSize(dialog->minimumSize().boundedTo(most));
     dialog->resize((asked + QSize(bar, 0)).boundedTo(most));
+}
+
+void fitWindow(QWidget* window)
+{
+    const QSize most = room(window);
+    if (window->isMaximized() || (window->width() <= most.width() && window->height() <= most.height())) return;
+    window->resize(window->size().boundedTo(most)); // sa taille une fois restaurée
+    window->setWindowState(window->windowState() | Qt::WindowMaximized);
 }
 
 void install(QObject* app) { app->installEventFilter(new Guard(app)); }

@@ -10,6 +10,7 @@
 #include "singleinstance.h"
 #include "theme.h"
 #include "ui/imageio.h"
+#include "ui/screenfit.h"
 
 #include <QIcon>
 #include <QDir>
@@ -233,6 +234,7 @@ int main(int argc, char** argv)
     const auto stop = qScopeGuard([] { diagnostics::stop(); });
     const auto recovered = interactive && diagnostic ? diagnostics::recover() : QStringList{};
     MainWindow window;
+    screenfit::fitWindow(&window);
     window.firstTool();
     window.show();
     const bool scratchKeys = manual && !askReset && launchkeys::ctrlAltHeld(); // lu ici : plus tôt, ce serait le raccourci du bureau qui lance le programme

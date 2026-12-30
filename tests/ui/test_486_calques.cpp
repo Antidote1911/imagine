@@ -4,6 +4,7 @@
 #include "i18n.h"
 #include "mainwindow_p.h"
 #include "optionsbar.h"
+#include "screenfit.h"
 #include "toolbox.h"
 
 #include <QDialogButtonBox>
@@ -220,6 +221,7 @@ private slots:
     {
         const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
         MainWindow w;
+        w.resize(700, 600);
         w.show();
         for (const bool form : {false, true}) {
             QDialog d(&w);
@@ -267,9 +269,28 @@ private slots:
     // Les grandes boîtes d'Imagine : tout tient sur l'écran, les boutons compris
     void largeDialogsStayOnTheScreen()
     {
+        // Un petit écran, mais plus large que le minimum de la fenêtre principale
+        if (qEnvironmentVariableIsEmpty("IMAGINE_PROBE")) {
+            QTemporaryDir dir;
+            const QString path = dir.filePath(QStringLiteral("ecran.json"));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(R"({"screens":[{"name":"petit","x":0,"y":0,"width":1100,"height":760,"logicalDpi":96,"dpr":1}]})");
+            file.close();
+            QProcess again;
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen:configfile=") + path);
+            env.insert(QStringLiteral("IMAGINE_PROBE"), QStringLiteral("1"));
+            again.setProcessEnvironment(env);
+            again.setProcessChannelMode(QProcess::MergedChannels);
+            again.start(QCoreApplication::applicationFilePath(), {QStringLiteral("largeDialogsStayOnTheScreen")});
+            QVERIFY(again.waitForFinished(120000));
+            QVERIFY2(again.exitCode() == 0, again.readAll().constData());
+            return;
+        }
         const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
         MainWindow w;
-        w.resize(780, 700);
+        w.resize(1000, 700);
         w.show();
         w.newDocument(200, 150, false);
         for (const char* id : {"edit.preferences.general", "edit.colorSettings", "file.automate.batch", "filter.blurGallery.fieldBlur", "filter.blurGallery.irisBlur",
@@ -339,6 +360,52 @@ private slots:
             return flyout != nullptr;
         }());
         QVERIFY(w.rect().contains(flyout->geometry()));
+    }
+
+    // Au premier lancement sur un petit écran, la fenêtre s'ouvre agrandie
+    void windowLargerThanTheScreenOpensMaximized()
+    {
+        const QSize screen = QGuiApplication::primaryScreen()->availableGeometry().size();
+        QWidget w;
+        w.resize(500, 400);
+        screenfit::fitWindow(&w);
+        QVERIFY(!w.isMaximized());
+        QCOMPARE(w.size(), QSize(500, 400));
+        w.resize(screen.width() + 100, 400);
+        screenfit::fitWindow(&w);
+        QVERIFY(w.isMaximized());
+        QVERIFY(w.width() <= screen.width());
+    }
+
+    // Un panneau déposé seul au bord des documents a son menu
+    void lonePanelDockedHasItsMenu()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        w.newDocument(100, 80, true);
+        auto* manager = w.findChild<ads::CDockManager*>();
+        ads::CDockAreaWidget* centre = nullptr;
+        for (int i = 0; i < manager->dockAreaCount(); ++i)
+            if (manager->dockArea(i)->isCentralWidgetArea()) centre = manager->dockArea(i);
+        QVERIFY(centre);
+        ads::CDockAreaWidget* area = manager->addDockWidget(ads::BottomDockWidgetArea, manager->findDockWidget(QStringLiteral("color")), centre);
+        auto* menu = area->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"));
+        QTRY_VERIFY(menu && menu->isVisible());
+    }
+
+    // Aucun calque choisi : le titre de l'onglet n'a ni nom vide ni virgule
+    void tabTitleWithoutALayer()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->addLayer();
+        s->deselectLayers();
+        QVERIFY(!s->doc().activeLayer());
+        QTabWidget* tabs = w.findChild<QTabWidget*>();
+        QTRY_VERIFY2(tabs->tabText(0).contains(QStringLiteral("(RVB/8")), qPrintable(tabs->tabText(0)));
+        s->setUnsaved(false);
     }
 };
 

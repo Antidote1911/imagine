@@ -1501,7 +1501,7 @@ private:
     {
         QTimer::singleShot(0, this, [this] {
             ads::CDockWidget* front = area_->currentDockWidget();
-            if (front && area_->titleBar()->isHidden() && area_->dockContainer() && area_->dockContainer()->isFloating() && !icons_(front))
+            if (front && !icons_(front) && area_->titleBar()->isHidden() && area_->dockContainer() && area_->dockContainer()->isFloating())
                 area_->titleBar()->show();
         });
     }

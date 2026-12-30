@@ -2084,7 +2084,7 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
         if (channel.quickMask && color.format.mode == img::ColorMode::Indexed) return tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, named + name, modified);
         return tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, named + name, QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified);
     }
-    return !crop && (several || unnamed) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
+    return !crop && (several || unnamed || !layer) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
                                         : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, crop ? tr("Aperçu du recadrage") : layer ? QString::fromStdString(layer->name) : QString(), target, modified);
 }
 
