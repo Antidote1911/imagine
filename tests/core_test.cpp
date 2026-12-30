@@ -5882,6 +5882,34 @@ static void testAffinityLayers()
         CHECK(kept.ok && kept.doc.color.format.plainRgb8() && kept.doc.layerCount() == 2 && kept.warnings.size() == 1);
     }
 
+    // Un dégradé se mélange dans l'espace du document : du bleu au blanc, le milieu en Lab tire au violet
+    {
+        const Value ramp = object("FilG", {{"Type", choice(0)}, {"Grad", object("Grad", {{"Cols", nodes({node("RGBA", {{"_col", floats({0, 0, 1, 1})}}), node("RGBA", {{"_col", floats({1, 1, 1, 0.5f})}})})},
+                                                                                            {"Posn", records(8, {[] { afx::Bytes b; put(b, 0.f); put(b, 0.5f); return b; }(), [] { afx::Bytes b; put(b, 1.f); put(b, 0.5f); return b; }()})}})}});
+        const auto middle = [&](uint16_t format, size_t& stops) {
+            Page page;
+            page.more = {{"DDRF", choice(format)}};
+            const Fields extra{{"BFFl", objects("FDsc", {{{"FDeF", ramp}, {"FDeX", numbers({16, 0, 0, 0, 16, 0})}}})}};
+            const AffinityResult r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, extra))}, page));
+            const Layer* l = r.ok && r.doc.layerCount() >= 1 ? &r.doc.layer(r.doc.layerCount() - 1) : nullptr;
+            CHECK(l && l->fill && l->fill->opacity.size() == 2 && l->fill->opacityMidpoints.size() == 1);
+            stops = l && l->fill ? l->fill->stops.size() : 0;
+            if (stops) CHECK(std::is_sorted(l->fill->stops.begin(), l->fill->stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; }));
+            if (stops)
+                for (const auto& [t, c] : l->fill->stops)
+                    if (std::abs(t - 0.5f) < 1e-4f) return c;
+            return std::array<float, 3>{};
+        };
+        size_t rgbStops = 0, labStops = 0, inkStops = 0;
+        middle(0, rgbStops);
+        const std::array<float, 3> lab = middle(5, labStops), ink = middle(4, inkStops);
+        CHECK(rgbStops == 2 && labStops > 2 && inkStops > 2);
+        const std::array<float, 3> a = srgbToLab(std::array<float, 3>{0, 0, 1}), b = srgbToLab(std::array<float, 3>{1, 1, 1});
+        const std::array<float, 3> want = labToSrgb(std::array<float, 3>{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2});
+        for (size_t k = 0; k < 3; ++k) CHECK(std::abs(lab[k] - std::clamp(want[k], 0.f, 1.f)) < 0.01f);
+        CHECK(lab[0] > lab[1] + 0.05f && ink[2] < 0.99f);
+    }
+
     // Texte : plages, styles, repères de paragraphe, cadre étiré
     {
         Page page;
@@ -41727,6 +41755,56 @@ static void testJxlFiles()
     }
 }
 
+// Lu et écrit par bandes, un JPEG XL plus haut et plus large que les rectangles de libjxl (2 048) a les pixels de l'image donnée d'un
+// bloc ; un puits ou une source qui refuse arrête tout
+static void testJxlBands()
+{
+    for (const bool alpha : {false, true}) {
+        FlatImage f;
+        CHECK(f.allocate(2100, 4200, {ColorMode::Rgb, SampleType::U8}));
+        f.alpha = alpha;
+        for (size_t i = 0; i < f.pixels(); ++i) {
+            uint8_t* p = f.at(i);
+            const size_t x = i % 2100, y = i / 2100;
+            p[0] = uint8_t(x / 9);
+            p[1] = uint8_t(y / 17);
+            p[2] = uint8_t((x / 50 + y / 70) * 31);
+            p[3] = alpha ? uint8_t(y / 17) : 255;
+        }
+        std::string error;
+        int asked = 0;
+        const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                                   asked = std::max(asked, n);
+                                   return bandsOf(f).rows(y, n, out);
+                               }};
+        const auto file = encodeJxlBands(source, 100, error);
+        CHECK(isJxl(file) && asked < 4200); // jamais l'image entière
+        int next = 0, bands = 0;
+        bool same = true;
+        const FlatSink to{[&](const FlatImage& h) { return h.width == 2100 && h.height == 4200 && h.alpha == alpha && !h.icc.empty(); },
+                          [&](const FlatImage& band) {
+                              same = same && std::equal(band.px.begin(), band.px.end(), f.at(size_t(next) * 2100));
+                              next += band.height;
+                              return ++bands > 0;
+                          }};
+        CHECK(decodeJxl(file, to, error) && same && next == 4200 && bands > 4);
+        const FlatSink stop{[](const FlatImage&) { return true; }, [](const FlatImage&) { return false; }};
+        CHECK(!decodeJxl(file, stop, error) && !error.empty());
+        CHECK(encodeJxlBands(FlatBands{f.described(), [](int, int, FlatImage&) { return false; }}, 80, error).empty());
+        // Un calcul abandonné traverse libjxl
+        const auto thrown = [](const auto& work) {
+            try {
+                work();
+            } catch (const Cancelled&) {
+                return true;
+            }
+            return false;
+        };
+        CHECK(thrown([&] { encodeJxlBands(FlatBands{f.described(), [](int, int, FlatImage&) -> bool { throw Cancelled{}; }}, 80, error); }));
+        CHECK(thrown([&] { decodeJxl(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) -> bool { throw Cancelled{}; }}, error); }));
+    }
+}
+
 // Bandes complétées dans le désordre, comme les tuiles d'un OpenEXR
 static void testFlatRows()
 {
@@ -41858,6 +41936,10 @@ static void testHeifFiles()
             if (!decodeHeif(bytes, back, error)) { CHECK(false); continue; }
             CHECK(back.alpha == alpha && back.icc == f.icc && back.format.sample == sample);
             if (back.width != f.width || back.height != f.height) { CHECK(false); continue; }
+            // Les mêmes octets, l'image étant demandée puis rendue par bandes
+            CHECK(encodeAvifBands(bandsOf(f), 92, error) == bytes);
+            FlatImage rows;
+            CHECK(decodeHeif(bytes, wholeSink(rows), error) && rows.px == back.px && rows.icc == back.icc);
             for (size_t i = 0; i < f.pixels(); ++i)
                 for (int c = 0; c < 4; ++c)
                     CHECK(std::abs(readSample(back.at(i), sample, c) - readSample(f.at(i), sample, c)) < (c == 3 ? 0.01f : 0.04f));
@@ -60242,7 +60324,7 @@ static void testEllipseEdge()
     X(testFlatImageFiles) \
     X(testHeifFiles) X(testHeifGrids) \
     X(testJp2Files) \
-    X(testJxlFiles) \
+    X(testJxlFiles) X(testJxlBands) \
     X(testLayeredTiff) \
     X(testIntelBlocks) \
     X(testIntelUnknownBlocks) \

@@ -422,6 +422,16 @@ QString label(const Op& op)
     }
 }
 
+// L'action qu'une étape joue : son nom, ou son rang et l'ensemble où il compte
+static QString actionName(const std::string& target)
+{
+    const auto [name, set] = img::atn::parted(target);
+    const auto rank = img::atn::rankOf(name), setRank = img::atn::rankOf(set);
+    if (!rank && !setRank) return QString::fromStdString(name);
+    const QString one = rank ? ActionsPanel::tr("n° %1").arg(*rank) : QString::fromStdString(name);
+    return setRank ? ActionsPanel::tr("%1 de l'ensemble n° %2").arg(one).arg(*setRank) : ActionsPanel::tr("%1 de l'ensemble « %2 »").arg(one, QString::fromStdString(set));
+}
+
 static QString conditionName(const std::string& condition)
 {
     static constexpr std::pair<std::string_view, const char*> names[] = {
@@ -576,9 +586,10 @@ QStringList details(const Op& op)
     case Kind::Open: out << ActionsPanel::tr("Fichier : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
     case Kind::WebFile: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
+    case Kind::Play: out << ActionsPanel::tr("Action : %1").arg(actionName(op.text)); break;
     case Kind::Conditional:
         if (const auto c = img::atn::conditional(op)) {
-            const auto action = [](const std::string& target) { return target.empty() ? ActionsPanel::tr("Aucune") : QString::fromStdString(img::atn::parted(target).first); };
+            const auto action = [](const std::string& target) { return target.empty() ? ActionsPanel::tr("Aucune") : actionName(target); };
             out << conditionName(c->condition) << ActionsPanel::tr("Alors : %1").arg(action(c->then)) << ActionsPanel::tr("Sinon : %1").arg(action(c->otherwise));
         }
         break;

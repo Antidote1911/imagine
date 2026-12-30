@@ -1,4 +1,5 @@
 #include "imagefile.h"
+#include "tilescratch.h"
 
 #include "effects.h"
 #include "parallel.h"
@@ -167,7 +168,8 @@ void FlatRows::send(bool all)
 {
     while (ok_ && next_ < bands_.size() && (all || bands_[next_].left <= 0)) {
         if (!prepare(next_) || !to_.add(*bands_[next_].image)) ok_ = false;
-        bands_[next_++].image.reset();
+        std::unique_ptr<FlatImage> gone = std::move(bands_[next_++].image);
+        if (gone) dropPages(gone->px.data(), gone->px.size()); // l'allocateur les garderait
     }
 }
 

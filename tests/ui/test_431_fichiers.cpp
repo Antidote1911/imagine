@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include "camerarawdialog.h"
 #include "../rawfixture.h"
 #include "savewebdialog.h"
 #include "spellingdialog.h"
@@ -211,6 +212,87 @@ private slots:
         const auto silent = event("conditional", std::move(onlyIf("never").with("then", actionRef("Absente"))));
         QVERIFY(panel->playSteps({silent}));
         QVERIFY(refused(panel, event("conditional", std::move(onlyIf("always").with("then", actionRef("Absente"))))));
+    }
+
+    // Une action désignée par son rang dans un ensemble, lui-même dit par son nom ou son rang : elle est cherchée au moment de jouer.
+    // Un rang sans ensemble et un identifiant, que Photoshop redonne à chaque séance, restent gardés
+    void actionsByRank()
+    {
+        using namespace img::atn;
+        struct Part {
+            const char *form, *cls;
+            uint32_t number;
+            const char* name = "";
+        };
+        const auto target = [](const std::vector<Part>& parts) {
+            img::psd::Writer raw;
+            raw.u32(static_cast<uint32_t>(parts.size()));
+            for (const Part& p : parts) {
+                raw.tag(p.form), raw.u32(1), raw.u16(0), id(raw, p.cls);
+                if (std::string_view(p.form) == "name") img::psd::writeUnicode(raw, p.name, true);
+                else raw.u32(p.number);
+            }
+            Value v;
+            v.type = Value::Type::Reference;
+            v.raw = raw.out;
+            return v;
+        };
+        const auto step = event("conditional", std::move(onlyIf("landscape").with("then", target({{"indx", "Actn", 2}, {"name", "ASet", 0, "Ensemble"}})).with("else", target({{"indx", "Actn", 1}, {"indx", "ASet", 2}}))));
+        QVERIFY(!kept(step) && same(step, "conditional"));
+        const QString said = recorder::details(img::atn::op(step.values).value()).join(QLatin1Char('|'));
+        QVERIFY2(said.contains(QStringLiteral("Alors : n° 2 de l'ensemble « Ensemble »")) && said.contains(QStringLiteral("Sinon : n° 1 de l'ensemble n° 2")), qPrintable(said));
+        for (const auto& parts : {std::vector<Part>{{"indx", "Actn", 2}}, std::vector<Part>{{"Idnt", "Actn", 2}, {"name", "ASet", 0, "Ensemble"}}, std::vector<Part>{{"indx", "Actn", 0}, {"name", "ASet", 0, "Ensemble"}}})
+            QVERIFY(kept(event("conditional", std::move(onlyIf("always").with("then", target(parts))))));
+        std::vector<img::ActionSet> sets{{"Ensemble", {{.name = "Autre"}, {.name = "Large", .steps = {command("image.adjustments.invert")}}, {.name = "Appel", .steps = {step}}}},
+                                         {"Second", {{.name = "Haute", .steps = {command("select.all")}}}}};
+        MainWindow w;
+        auto* panel = w.findChild<ActionsPanel*>();
+        panel->setSets(sets);
+        w.newDocument(20, 10, true);
+        QVERIFY(panel->playSteps({step}));
+        QCOMPARE(w.currentSession()->doc().activeLayer()->pixelAt(5, 5), (img::Rgba8{0, 0, 0, 255}));
+        w.newDocument(10, 20, true);
+        QVERIFY(panel->playSteps({step}));
+        QVERIFY(w.currentSession()->doc().hasSelection());
+        QVERIFY(refused(panel, event("conditional", std::move(onlyIf("always").with("then", target({{"indx", "Actn", 9}, {"name", "ASet", 0, "Ensemble"}}))))));
+        // Renommer l'action laisse le rang ; renommer l'ensemble qu'il nomme le suit ; un droplet emporte les noms
+        renameAction(sets, {0, 1}, "Vaste");
+        renameSet(sets, 0, "Neuf");
+        const auto now = *conditional(*img::atn::op(sets[0].actions[2].steps[0].values));
+        QCOMPARE(now.then, joined(std::string(1, kRankMark) + "2", "Neuf"));
+        QCOMPARE(now.otherwise, joined(std::string(1, kRankMark) + "1", std::string(1, kRankMark) + "2"));
+        const auto taken = *conditional(*img::atn::op(carried(sets, {0, 2}).action.steps[0].values));
+        QCOMPARE(taken.then, joined("Vaste", "Neuf"));
+        QCOMPARE(taken.otherwise, joined("Haute", "Second"));
+    }
+
+    // Le filtre Camera Raw d'une action, tel que Photoshop l'écrit : le vignettage, ses deux clés de plus, et son paramètre prédéfini
+    // s'il redit les mêmes réglages (PhotoCraft #6745)
+    void cameraRawStep()
+    {
+        const auto said = [](int amount, const char* more = "", int style = 1) {
+            const std::string preset = "<x:xmpmeta><crs:Preset><rdf:Description crs:Name=\"V\" crs:Amount=\"1\"><crs:Parameters\n crs:Version=\"17.1\"\n crs:ProcessVersion=\"15.4\"\n crs:PostCropVignetteAmount=\"" +
+                                       std::to_string(amount) + "\"\n crs:PostCropVignetteStyle=\"1\"\n crs:OverrideLookVignette=\"True\"" + more + "/></rdf:Description></crs:Preset></x:xmpmeta>";
+            Descriptor d;
+            d.with("CrVe", Value::str("17.1")).with("PrVN", Value::integer(6)).with("PrVe", Value::integer(251920384)).with("PCVA", Value::integer(-80)).with("PCVM", Value::integer(10));
+            return std::move(d.with("PCVS", Value::integer(style)).with("PCVH", Value::integer(30)).with("Pset", Value::str(preset)));
+        };
+        const auto step = event("Adobe Camera Raw Filter", said(-80));
+        QCOMPARE(step.command, std::string("filter.cameraRaw"));
+        QVERIFY(step.hasDialog && !step.dialog && step.values.size() == 1);
+        const img::CameraRaw p = CameraRawDialog::decode(QString::fromStdString(step.values[0].substr(2)));
+        QCOMPARE(p.vignetteAmount, -80.f);
+        QCOMPARE(p.vignetteMidpoint, 10.f);
+        QCOMPARE(p.vignetteHighlights, 30.f);
+        // Un paramètre prédéfini qui dit autre chose, ou un réglage que l'étape n'a pas : gardée sans être jouée
+        QVERIFY(kept(event("Adobe Camera Raw Filter", said(-20))));
+        QVERIFY(kept(event("Adobe Camera Raw Filter", said(-80, " crs:Dehaze=\"10\""))));
+        QVERIFY(kept(event("Adobe Camera Raw Filter", said(-80, "", 4))));
+        MainWindow w;
+        w.newDocument(60, 40, true);
+        QVERIFY(w.findChild<ActionsPanel*>()->playSteps({step}));
+        const img::Layer& l = *w.currentSession()->doc().activeLayer();
+        QVERIFY(l.pixelAt(0, 0).r < 150 && l.pixelAt(30, 20).r > l.pixelAt(0, 0).r + 60);
     }
 
     // Chaque condition, vue du document et du calque actifs ; sans document, « toujours » seulement

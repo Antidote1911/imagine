@@ -1,6 +1,7 @@
 // Le module WebP de Qt est facultatif. En liant ce lecteur à Imagine, les boîtes de fichier,
 // les aperçus, l'import en calques et les exportations ont les mêmes capacités partout.
 #include "core/exif.h"
+#include "core/imagefile.h"
 #include "core/parallel.h"
 #include "webpformat.h"
 
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <memory>
 
 namespace {
@@ -37,6 +39,89 @@ QByteArray chunk(const WebPDemuxer* demux, const char* name)
         bytes = QByteArray(reinterpret_cast<const char*>(it.chunk.bytes), static_cast<qsizetype>(it.chunk.size));
     WebPDemuxReleaseChunkIterator(&it);
     return bytes;
+}
+
+constexpr double kWebpRead = 0.2; // la part de l'avancement que prend la lecture des rangées
+
+// n rangées RVBA à partir de y, à lire avant l'appel suivant ; nul : arrêter
+using WebpRows = std::function<const uint8_t*(int y, int n, int& stride)>;
+
+// Les mêmes octets que WebPEncodeRGBA et WebPEncodeLosslessRGBA, l'image leur étant posée par bandes d'un nombre pair de rangées :
+// sans perte, elle est gardée en ARVB ; avec perte, en luminance et chrominance, soit la moitié
+bool importRows(WebPPicture& to, bool alpha, const WebpRows& rows)
+{
+    constexpr int kBand = 256;
+    if (!to.use_argb) to.colorspace = alpha ? WEBP_YUV420A : WEBP_YUV420;
+    if (!WebPPictureAlloc(&to)) return false;
+    for (int y = 0; y < to.height; y += kBand) {
+        WebPPicture band;
+        if (!WebPPictureInit(&band)) return false;
+        const std::unique_ptr<WebPPicture, decltype(&WebPPictureFree)> freed(&band, WebPPictureFree);
+        band.use_argb = to.use_argb;
+        band.width = to.width;
+        band.height = std::min(kBand, to.height - y);
+        int stride = 0;
+        img::cancellationPoint();
+        const uint8_t* from = rows(y, band.height, stride);
+        img::progress(kWebpRead * (y + band.height) / to.height);
+        if (!from || !WebPPictureImportRGBA(&band, from, stride)) return false;
+        const auto copy = [](const auto* src, int srcStride, auto* dst, int dstStride, int w, int n) {
+            for (int i = 0; i < n; ++i) std::copy_n(src + ptrdiff_t(i) * srcStride, w, dst + ptrdiff_t(i) * dstStride);
+        };
+        if (to.use_argb) {
+            copy(band.argb, band.argb_stride, to.argb + ptrdiff_t(y) * to.argb_stride, to.argb_stride, to.width, band.height);
+            continue;
+        }
+        const int half = (to.width + 1) / 2, n = (band.height + 1) / 2;
+        copy(band.y, band.y_stride, to.y + ptrdiff_t(y) * to.y_stride, to.y_stride, to.width, band.height);
+        copy(band.u, band.uv_stride, to.u + ptrdiff_t(y / 2) * to.uv_stride, to.uv_stride, half, n);
+        copy(band.v, band.uv_stride, to.v + ptrdiff_t(y / 2) * to.uv_stride, to.uv_stride, half, n);
+        if (!alpha) continue;
+        uint8_t* a = to.a + ptrdiff_t(y) * to.a_stride;
+        if (band.a) copy(band.a, band.a_stride, a, to.a_stride, to.width, band.height);
+        else for (int i = 0; i < band.height; ++i) std::fill_n(a + ptrdiff_t(i) * to.a_stride, to.width, uint8_t(255));
+    }
+    return true;
+}
+
+// Le fichier ; vide : refusé
+QByteArray encoded(int width, int height, bool alpha, bool lossless, int quality, const QByteArray& profile, const QByteArray& xmp, const std::vector<uint8_t>& exif, const WebpRows& rows)
+{
+    if (width <= 0 || height <= 0 || width > WEBP_MAX_DIMENSION || height > WEBP_MAX_DIMENSION) return {};
+    WebPConfig config;
+    WebPPicture picture;
+    if (!WebPConfigPreset(&config, WEBP_PRESET_DEFAULT, lossless ? 70.f : static_cast<float>(quality)) || !WebPPictureInit(&picture)) return {}; // 70 : l'effort de WebPEncodeLosslessRGBA
+    const std::unique_ptr<WebPPicture, decltype(&WebPPictureFree)> freed(&picture, WebPPictureFree);
+    config.lossless = picture.use_argb = lossless;
+    picture.width = width;
+    picture.height = height;
+    WebPMemoryWriter written;
+    WebPMemoryWriterInit(&written);
+    const std::unique_ptr<WebPMemoryWriter, decltype(&WebPMemoryWriterClear)> cleared(&written, WebPMemoryWriterClear);
+    picture.writer = WebPMemoryWrite;
+    picture.custom_ptr = &written;
+    picture.progress_hook = [](int percent, const WebPPicture*) -> int { // rien ne doit sortir de la bibliothèque par une exception
+        img::progress(percent / 100.0);
+        return !img::detail::cancelFlag || !img::detail::cancelFlag->load(std::memory_order_relaxed);
+    };
+    if (!importRows(picture, alpha, rows)) return {};
+    const img::ProgressPart part(kWebpRead, 1); // l'image est lue
+    if (!WebPEncode(&config, &picture)) return {};
+    const auto bytes = [](const WebPData& d) { return QByteArray(reinterpret_cast<const char*>(d.bytes), static_cast<qsizetype>(d.size)); };
+    const WebPData image{written.mem, written.size}, icc{reinterpret_cast<const uint8_t*>(profile.constData()), static_cast<size_t>(profile.size())};
+    if (profile.isEmpty() && xmp.isEmpty() && exif.empty()) return bytes(image);
+    std::unique_ptr<WebPMux, decltype(&WebPMuxDelete)> mux(WebPMuxCreate(&image, 0), WebPMuxDelete);
+    if (!mux || (!profile.isEmpty() && WebPMuxSetChunk(mux.get(), "ICCP", &icc, 0) != WEBP_MUX_OK)) return {};
+    if (!xmp.isEmpty()) {
+        const WebPData packet{reinterpret_cast<const uint8_t*>(xmp.constData()), static_cast<size_t>(xmp.size())};
+        if (WebPMuxSetChunk(mux.get(), "XMP ", &packet, 0) != WEBP_MUX_OK) return {};
+    }
+    if (const WebPData block{exif.data(), exif.size()}; !exif.empty() && WebPMuxSetChunk(mux.get(), "EXIF", &block, 0) != WEBP_MUX_OK) return {};
+    WebPData joined{};
+    if (WebPMuxAssemble(mux.get(), &joined) != WEBP_MUX_OK) return {};
+    const QByteArray out = bytes(joined);
+    WebPDataClear(&joined);
+    return out;
 }
 
 class WebpHandler final : public QImageIOHandler {
@@ -81,26 +166,6 @@ public:
         return true;
     }
 
-    // WebPEncodeRGBA et WebPEncodeLosslessRGBA, avec l'avancement (img::progress) et l'abandon (img::CancelScope), dans ce fil
-    bool encode(const QImage& rgba, bool lossless, WebPMemoryWriter& to) const
-    {
-        WebPConfig config;
-        WebPPicture picture;
-        if (!WebPConfigPreset(&config, WEBP_PRESET_DEFAULT, lossless ? 70 : static_cast<float>(quality_)) || !WebPPictureInit(&picture)) return false;
-        const std::unique_ptr<WebPPicture, decltype(&WebPPictureFree)> freed(&picture, WebPPictureFree);
-        config.lossless = lossless;
-        picture.use_argb = lossless;
-        picture.width = rgba.width();
-        picture.height = rgba.height();
-        picture.writer = WebPMemoryWrite;
-        picture.custom_ptr = &to;
-        picture.progress_hook = [](int percent, const WebPPicture*) -> int { // rien ne doit sortir de la bibliothèque par une exception
-            img::progress(percent / 100.0);
-            return !img::detail::cancelFlag || !img::detail::cancelFlag->load(std::memory_order_relaxed);
-        };
-        return WebPPictureImportRGBA(&picture, rgba.constBits(), static_cast<int>(rgba.bytesPerLine())) && WebPEncode(&config, &picture);
-    }
-
     bool write(const QImage& image) override
     {
         if (image.isNull() || image.width() > WEBP_MAX_DIMENSION || image.height() > WEBP_MAX_DIMENSION || !device()) return false;
@@ -109,31 +174,15 @@ public:
         // Qualité 100 reste sans perte pour les anciens appels. Un sous-type
         // explicite permet aussi de demander le niveau 100 du mode avec perte.
         const bool lossless = subtype_ == "lossless" || (subtype_.isEmpty() && quality_ == 100);
-        WebPMemoryWriter memory;
-        WebPMemoryWriterInit(&memory);
-        const std::unique_ptr<WebPMemoryWriter, decltype(&WebPMemoryWriterClear)> buffer(&memory, WebPMemoryWriterClear);
-        if (!encode(rgba, lossless, memory) || !memory.size) return false;
-        const uint8_t* const bytes = memory.mem;
-        const size_t n = memory.size;
-        const QByteArray profile = image.colorSpace().iccProfile();
-        const QByteArray xmp = image.text(kWebpXmp).toUtf8();
         const QByteArray photo = QByteArray::fromBase64(image.text(QString::fromLatin1(imageio::kExifKey)).toLatin1());
         const std::vector<uint8_t> exif = !photo.isEmpty() ? std::vector<uint8_t>(photo.begin(), photo.end())
                                                            : img::densityExif(image.text(QString::fromLatin1(imageio::kDensityKey)).toDouble());
-        if (profile.isEmpty() && xmp.isEmpty() && exif.empty()) return writeBytes({bytes, n});
-        const WebPData encoded{bytes, n}, icc{reinterpret_cast<const uint8_t*>(profile.constData()), static_cast<size_t>(profile.size())};
-        std::unique_ptr<WebPMux, decltype(&WebPMuxDelete)> mux(WebPMuxCreate(&encoded, 0), WebPMuxDelete);
-        if (!mux || (!profile.isEmpty() && WebPMuxSetChunk(mux.get(), "ICCP", &icc, 0) != WEBP_MUX_OK)) return false;
-        if (!xmp.isEmpty()) {
-            const WebPData packet{reinterpret_cast<const uint8_t*>(xmp.constData()), static_cast<size_t>(xmp.size())};
-            if (WebPMuxSetChunk(mux.get(), "XMP ", &packet, 0) != WEBP_MUX_OK) return false;
-        }
-        if (const WebPData block{exif.data(), exif.size()}; !exif.empty() && WebPMuxSetChunk(mux.get(), "EXIF", &block, 0) != WEBP_MUX_OK) return false;
-        WebPData joined{};
-        if (WebPMuxAssemble(mux.get(), &joined) != WEBP_MUX_OK) return false;
-        const bool ok = writeBytes(joined);
-        WebPDataClear(&joined);
-        return ok;
+        const QByteArray out = encoded(rgba.width(), rgba.height(), rgba.hasAlphaChannel(), lossless, quality_, image.colorSpace().iccProfile(), image.text(kWebpXmp).toUtf8(), exif,
+                                       [&rgba](int y, int, int& stride) {
+                                           stride = static_cast<int>(rgba.bytesPerLine());
+                                           return rgba.constScanLine(y);
+                                       });
+        return !out.isEmpty() && device()->write(out) == out.size();
     }
 
     bool supportsOption(ImageOption option) const override
@@ -169,10 +218,6 @@ public:
     }
 
 private:
-    bool writeBytes(WebPData bytes)
-    {
-        return device()->write(reinterpret_cast<const char*>(bytes.bytes), static_cast<qint64>(bytes.size)) == static_cast<qint64>(bytes.size);
-    }
     bool load() const
     {
         if (loaded_) return count_ > 0;
@@ -220,6 +265,29 @@ private:
 } // namespace
 
 namespace imageio {
+
+QByteArray encodeWebp(const img::FlatBands& image, int quality, const QByteArray& xmp, const std::vector<uint8_t>& exif)
+{
+    const img::FlatImage& f = image.head;
+    const bool gray = f.format == img::PixelFormat{img::ColorMode::Grayscale, img::SampleType::U8}; // répété sur les trois composantes
+    if (!gray && !f.format.plainRgb8()) return {};
+    std::vector<uint8_t> wide;
+    img::FlatImage band;
+    const int side = quality < 0 ? 75 : std::min(quality, 100);
+    return encoded(f.width, f.height, f.alpha, side == 100, side, {reinterpret_cast<const char*>(f.icc.data()), static_cast<qsizetype>(f.icc.size())}, xmp, exif,
+                   [&](int y, int n, int& stride) -> const uint8_t* {
+                       stride = f.width * 4;
+                       if (!image.rows(y, n, band)) return nullptr;
+                       if (!gray) return band.px.data();
+                       wide.resize(band.pixels() * 4);
+                       for (size_t i = 0; i < band.pixels(); ++i) {
+                           const uint8_t* from = band.at(i);
+                           std::fill_n(&wide[i * 4], 3, from[0]);
+                           wide[i * 4 + 3] = from[1];
+                       }
+                       return wide.data();
+                   });
+}
 
 struct WebpAnimation::Encoder {
     std::unique_ptr<WebPAnimEncoder, decltype(&WebPAnimEncoderDelete)> webp{nullptr, WebPAnimEncoderDelete};

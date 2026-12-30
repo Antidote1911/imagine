@@ -1,5 +1,6 @@
 #include "heiffile.h"
 #include "parallel.h"
+#include "tilescratch.h"
 #include "translate.h"
 #include <libheif/heif.h>
 #include <libheif/heif_properties.h>
@@ -215,6 +216,39 @@ bool decodeGrid(const Primary& file, std::span<const uint8_t> data, bool deep, c
     return true;
 }
 #endif
+// L'image que libheif rend d'un bloc, donnée par bandes : chacune quitte le bloc aussitôt, au lieu d'attendre la fin de l'autre copie
+bool decodeWhole(const Primary& file, bool deep, const FlatSink& to, std::string& error)
+{
+    heif_image* raw = nullptr;
+    const auto status = heif_decode_image(file.handle, &raw, heif_colorspace_RGB, chromaOf(deep), nullptr);
+    const Raster image(raw, heif_image_release);
+    if (status.code != heif_error_Ok || !image) {
+        error = arg(translate("core", "Décodage HEIF ou AVIF impossible (%1)."), status.message ? status.message : "");
+        return false;
+    }
+    const auto bad = [&] {
+        error = translate("core", "Dimensions ou profondeur HEIF incorrectes.");
+        return false;
+    };
+    const Samples samples(raw, deep);
+    if (!samples.valid(deep) || int64_t(samples.w) * samples.h > 256LL * 1024 * 1024) return bad();
+    FlatImage head;
+    head.width = samples.w;
+    head.height = samples.h;
+    head.format = {ColorMode::Rgb, deep ? SampleType::U16 : SampleType::U8};
+    describe(file.handle, head);
+    const bool premultiplied = head.alpha && heif_image_handle_is_premultiplied_alpha(file.handle);
+    if (!to.begin(head)) return bad();
+    FlatImage band = head.described();
+    for (int y = 0; y < head.height; y += kFlatBand) {
+        const int n = std::min(kFlatBand, head.height - y);
+        if (!band.allocate(head.width, n, head.format)) return bad();
+        for (int i = 0; i < n; ++i) samples.copy(0, y + i, head.width, band.at(size_t(i) * size_t(head.width)), band, premultiplied);
+        if (!to.add(band)) return bad();
+        dropPages(samples.src + size_t(y) * size_t(samples.stride), size_t(n) * size_t(samples.stride));
+    }
+    return true;
+}
 } // namespace
 
 bool decodeHeif(std::span<const uint8_t> data, const FlatSink& to, std::string& error)
@@ -228,11 +262,7 @@ bool decodeHeif(std::span<const uint8_t> data, const FlatSink& to, std::string& 
 #if LIBHEIF_HAVE_VERSION(1, 19, 0)
     if (decodeGrid(file, data, deep, to)) return true;
 #endif
-    FlatImage f;
-    if (!decodeHeif(data, f, error)) return false;
-    if (to.begin(f.described()) && to.add(f)) return true;
-    error = translate("core", "Dimensions ou profondeur HEIF incorrectes.");
-    return false;
+    return decodeWhole(file, deep, to, error);
 }
 
 bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& error)
@@ -242,24 +272,8 @@ bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& erro
         error = translate("core", "Conteneur HEIF ou AVIF illisible ou trop grand.");
         return false;
     }
-    const bool deep = heif_image_handle_get_luma_bits_per_pixel(file.handle) > 8;
-    heif_image* raw = nullptr;
-    auto status = heif_decode_image(file.handle, &raw, heif_colorspace_RGB, chromaOf(deep), nullptr);
-    const Raster image(raw, heif_image_release);
-    if (status.code != heif_error_Ok || !image) {
-        error = arg(translate("core", "Décodage HEIF ou AVIF impossible (%1)."), status.message ? status.message : "");
-        return false;
-    }
-    const Samples samples(raw, deep);
     FlatImage f;
-    if (!samples.valid(deep) || int64_t(samples.w) * samples.h > 256LL * 1024 * 1024 ||
-        !f.allocate(samples.w, samples.h, {ColorMode::Rgb, deep ? SampleType::U16 : SampleType::U8})) {
-        error = translate("core", "Dimensions ou profondeur HEIF incorrectes.");
-        return false;
-    }
-    describe(file.handle, f);
-    const bool premultiplied = f.alpha && heif_image_handle_is_premultiplied_alpha(file.handle);
-    for (int y = 0; y < f.height; ++y) samples.copy(0, y, f.width, f.at(size_t(y) * f.width), f, premultiplied);
+    if (!decodeWhole(file, heif_image_handle_get_luma_bits_per_pixel(file.handle) > 8, wholeSink(f), error)) return false;
     out = std::move(f);
     return true;
 }
@@ -268,12 +282,19 @@ bool canEncodeAvif() { return heif_have_encoder_for_format(heif_compression_AV1)
 
 std::vector<uint8_t> encodeAvif(const FlatImage& f, int quality, std::string& error)
 {
+    const bool whole = f.width > 0 && f.height > 0 && f.px.size() == f.pixels() * f.format.pixelBytes();
+    return encodeAvifBands(whole ? bandsOf(f) : FlatBands{f.described(), {}}, quality, error);
+}
+
+std::vector<uint8_t> encodeAvifBands(const FlatBands& bands, int quality, std::string& error)
+{
+    const FlatImage& f = bands.head;
     const int w = f.width, h = f.height;
     const bool deep = f.format.sample == SampleType::U16;
     const bool gray = f.format.colors() == 1;
     if (w <= 0 || h <= 0 || w > 65536 || h > 65536 || f.pixels() > 256u * 1024 * 1024 ||
         (!gray && f.format.mode != ColorMode::Rgb) || (!deep && f.format.sample != SampleType::U8) ||
-        f.px.size() != f.pixels() * f.format.pixelBytes()) {
+        !bands.rows) {
         error = translate("core", "Dimensions ou profondeur AVIF incorrectes.");
         return {};
     }
@@ -311,9 +332,14 @@ std::vector<uint8_t> encodeAvif(const FlatImage& f, int quality, std::string& er
         error = translate("core", "Mémoire insuffisante pour l’encodage AVIF.");
         return {};
     }
+    FlatImage band;
     for (int y = 0; y < h; ++y) {
+        if (y % kFlatBand == 0 && !bands.rows(y, std::min(kFlatBand, h - y), band)) {
+            error = translate("core", "Mémoire insuffisante pour l’encodage AVIF.");
+            return {};
+        }
         auto* dst = data + size_t(y) * stride;
-        const auto* src = f.at(size_t(y) * w);
+        const auto* src = band.at(size_t(y % kFlatBand) * w);
         if (!deep && !gray && f.alpha) {
             std::memcpy(dst, src, size_t(w) * 4);
             continue;

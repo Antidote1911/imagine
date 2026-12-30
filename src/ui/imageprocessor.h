@@ -46,6 +46,10 @@ struct ImageProcessorSettings {
     QString actionSetName, actionName;
     QByteArray encode() const;
     static std::optional<ImageProcessorSettings> decode(const QByteArray& data);
+    // Le fichier .xml du Processeur d'images de Photoshop. Vide : des réglages qu'il ne sait pas dire. Un élément absent garde la
+    // valeur de from ; un élément en double, une valeur ou un texte hors de sa place : rien
+    QByteArray encodeXml() const;
+    static std::optional<ImageProcessorSettings> decodeXml(const QByteArray& data, const ImageProcessorSettings& from);
     bool operator==(const ImageProcessorSettings&) const = default;
     void load();
     void save() const;

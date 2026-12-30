@@ -870,21 +870,57 @@ bool orderedSplits(const CameraRaw& p)
     return s[0] < s[1] && s[1] < s[2];
 }
 
+// Le paramètre prédéfini qu'une étape d'action joint à ses réglages (« Pset », un paquet XMP) : seulement s'il redit les siens, à
+// pleine force. Un autre changerait des réglages que l'étape ne dit pas
+bool presetAgrees(const std::string& xmp, const Descriptor& d)
+{
+    static const std::map<std::string, const char*> said{{"PostCropVignetteAmount", "PCVA"},   {"PostCropVignetteMidpoint", "PCVM"}, {"PostCropVignetteFeather", "PCVF"},
+                                                         {"PostCropVignetteRoundness", "PCVR"}, {"PostCropVignetteStyle", "PCVS"},   {"PostCropVignetteHighlightContrast", "PCVH"}};
+    constexpr std::string_view open = "<crs:Parameters", blanks = " \t\r\n";
+    const size_t start = xmp.find(open), end = start == std::string::npos ? start : xmp.find('>', start);
+    if (end == std::string::npos || xmp[end - 1] != '/' || xmp.find(open, end) != std::string::npos || xmp.find("crs:Amount=\"1\"") == std::string::npos) return false;
+    std::string_view rest = std::string_view(xmp).substr(start + open.size(), end - 1 - start - open.size());
+    for (;;) {
+        const size_t from = rest.find_first_not_of(blanks);
+        if (from == std::string_view::npos) return true;
+        rest.remove_prefix(from);
+        const size_t equal = rest.find("=\""), close = equal == std::string_view::npos ? equal : rest.find('"', equal + 2);
+        if (close == std::string_view::npos || !rest.starts_with("crs:")) return false;
+        const std::string name(rest.substr(4, equal - 4)), value(rest.substr(equal + 2, close - equal - 2));
+        rest.remove_prefix(close + 1);
+        if (name == "Version" || name == "ProcessVersion" || (name == "OverrideLookVignette" && value == "True")) continue;
+        const auto key = said.find(name);
+        const auto now = key == said.end() ? std::nullopt : d.number(key->second);
+        if (!now || numberText(*now) != value) return false;
+    }
+}
+
+// step : l'étape d'une action, qui a en plus deux clés du vignettage et son paramètre prédéfini (PhotoCraft #6745)
+std::optional<CameraRaw> cameraFields(const Descriptor& d, bool step);
+
 std::optional<CameraRaw> cameraParams(const Descriptor& item)
 {
+    const Descriptor* d = item.obj("Fltr");
+    const Value* id = item.get("filterID");
+    if (!d || d->classId != kCameraClass || !id || id->type != Value::Type::Integer || id->number != kCameraId) return {};
+    return cameraFields(*d, false);
+}
+
+std::optional<CameraRaw> cameraFields(const Descriptor& fields, bool step)
+{
     using T = Value::Type;
-    const auto* d = item.obj("Fltr");
+    const auto* const d = &fields;
     const auto integer = [](const Descriptor& obj, const char* key) {
         const auto* v = obj.get(key);
         return v && v->type == T::Integer ? v->number : -1.;
     };
-    if (!d || d->classId != kCameraClass || integer(item, "filterID") != kCameraId || !d->text("CrVe")) return {};
+    if (!d->text("CrVe")) return {};
     const auto version = integer(*d, "PrVN"), process = integer(*d, "PrVe");
     if (!((version == 5 && process == 184549376) || (version == 6 && process == 251920384))) return {};
     static const std::map<std::string, int> neutral{{"LNRC", 0},   {"CNRS", 50}, {"MDis", 0}, {"VigA", 0}, {"VigM", 50},
                                                     {"crfs", 100}, {"TMMs", 0},  {"PGTM", 0}, {"RGBt", 0}};
     CameraRaw p;
-    auto fields = crFields(p);
+    auto sliders = crFields(p);
     auto curves = crCurves(p);
     for (const auto& [key, v] : d->items) {
         if (key.empty() || d->get(key) != &v) return {};
@@ -898,14 +934,22 @@ std::optional<CameraRaw> cameraParams(const Descriptor& item)
             for (const auto& field : crFields(*extension)) {
                 if (!field.key.empty()) continue;
                 if (!(*field.value >= field.min && *field.value <= field.max)) return {};
-                const auto at = std::ranges::find(fields, field.name, &CrField::name);
+                const auto at = std::ranges::find(sliders, field.name, &CrField::name);
                 *at->value = *field.value;
             }
         } else if (key == "WBal") {
             if (v.type != T::Enum || v.text != "WBal" || v.id != "Cst ") return {};
         } else if (auto match = neutral.find(key); match != neutral.end()) {
             if (v.type != T::Integer || v.number != match->second) return {};
-        } else if (auto field = std::ranges::find(fields, key, &CrField::key); field != fields.end()) {
+        } else if (step && key == "PCVH") {
+            if (v.type != T::Integer || !(v.number >= 0 && v.number <= 100)) return {};
+            p.vignetteHighlights = static_cast<float>(v.number);
+        } else if (step && key == "PCVS") {
+            if (v.type != T::Integer || !(v.number >= 1 && v.number <= 3)) return {};
+            p.vignetteStyle = std::array{CrVignetteStyle::HighlightPriority, CrVignetteStyle::ColorPriority, CrVignetteStyle::PaintOverlay}[static_cast<size_t>(v.number) - 1];
+        } else if (step && key == "Pset") {
+            if (v.type != T::Text || !presetAgrees(v.text, *d)) return {};
+        } else if (auto field = std::ranges::find(sliders, key, &CrField::key); field != sliders.end()) {
             if (v.type != (field->decimal ? T::Double : T::Integer) || !(v.number >= field->min && v.number <= field->max)) return {};
             *field->value = static_cast<float>(v.number);
         } else if (auto curve = std::ranges::find(curves, key, &CrCurve::key); curve != curves.end()) {
@@ -1908,6 +1952,11 @@ std::optional<FilterCommand> filterCommand(std::string_view classId, const Descr
         Descriptor now = d;
         std::erase_if(now.items, [](const auto& item) { return item.first == "Amnt"; });
         return filterCommand(classId, now.with("Nose", Value::unit("#Prc", std::clamp(std::round(*old / 2.55 * 100) / 100, 0.1, 400.0))));
+    }
+    if (classId == kCameraClass) {
+        if (d.items.empty()) return FilterCommand{kCameraRaw, {}, true};
+        const auto p = cameraFields(d, true);
+        return p ? std::optional(FilterCommand{kCameraRaw, {"l:" + crEncode(*p)}, true}) : std::nullopt;
     }
     if (classId == kCustom.classId) {
         auto values = customFields(d);

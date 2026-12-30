@@ -20,6 +20,7 @@
 #include "core/stack.h"
 #include "documentarea.h"
 #include "documentio.h"
+#include "fileinfodialog.h"
 #include "imageio.h"
 #include "imageprocessor.h"
 #include "krafile.h"
@@ -790,6 +791,18 @@ QStringList MainWindow::stackModeNames()
             tr("Asymétrie"), tr("Ecart type"), tr("Somme"), tr("Variance")};
 }
 
+namespace {
+// Une étape qui enregistre le document ; copy : une copie, dont il garde le nom
+bool savesDocument(const img::ActionStep& step, bool* copy = nullptr)
+{
+    using Kind = img::atn::Op::Kind;
+    const auto ops = step.command == img::kActionPhotoshopStep ? img::atn::ops(step.values) : std::vector<img::atn::Op>{};
+    const bool aside = step.command == "file.saveACopy" || std::ranges::any_of(ops, [](const img::atn::Op& op) { return op.kind == Kind::Save && op.v[0] != 0; });
+    if (copy) *copy = aside;
+    return aside || step.command == "file.saveAs" || step.command == "file.save" || std::ranges::any_of(ops, [](const img::atn::Op& op) { return op.kind == Kind::Save; });
+}
+} // namespace
+
 std::function<bool(img::Document&, QString&)> MainWindow::processorAction(const ImageProcessorSettings& st)
 {
     // L'image passe par une fenêtre de document le temps de l'action, qui joue les commandes de menu sur elle
@@ -803,7 +816,15 @@ std::function<bool(img::Document&, QString&)> MainWindow::processorAction(const 
             failure = message;
             return false;
         };
+        // Le processeur écrit lui-même les fichiers : l'action n'enregistre que le contenu d'un objet dynamique (PhotoCraft)
+        const auto oldSkip = actionsPanel_->skipStep;
+        actionsPanel_->skipStep = [this, oldSkip](const img::ActionStep& step) {
+            const CanvasWidget* now = currentCanvas();
+            if (savesDocument(step) && !(step.command == "file.save" && now && now->session()->smartParent())) return true;
+            return oldSkip && oldSkip(step);
+        };
         const bool ok = actionsPanel_->playAction(set, action);
+        actionsPanel_->skipStep = oldSkip;
         actionsPanel_->askContinue = oldAsk;
         if (ok) doc = c->session()->doc();
         else error = failure.isEmpty() ? tr("l'action s'est arrêtée") : failure;
@@ -924,8 +945,8 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         // Le lot écrit lui-même : une Exportation rapide enregistrée n'écrit pas à côté du fichier, et les zooms ne servent à rien (PhotoCraft #4747)
         static const QStringList idle{QStringLiteral("file.export.quickExportAsPng"), QStringLiteral("file.export.exportAs"), QStringLiteral("view.fitOnScreen"), QStringLiteral("view.actualPixels"), QStringLiteral("view.zoomIn"), QStringLiteral("view.zoomOut")};
         if (st.destination != BatchSettings::Destination::None && idle.contains(id)) return true;
-        const bool copy = id == QLatin1String("file.saveACopy") || std::ranges::any_of(ops, [](const img::atn::Op& op) { return op.kind == Kind::Save && op.v[0] != 0; });
-        if (!ownSave || !(copy || id == QLatin1String("file.saveAs") || id == QLatin1String("file.save") || has(Kind::Save))) return false;
+        bool copy = false;
+        if (!ownSave || !savesDocument(step, &copy)) return false;
         if (savedCanvas = currentCanvas(); savedCanvas) {
             saved = savedCanvas->session()->doc();
             if (files && !copy) savedCanvas->session()->setUnsaved(false); // une étape Fermer ne demande pas de l'enregistrer
@@ -969,6 +990,25 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     int serial = st.startSerial, done = 0, written = 0;
     const QScopedValueRollback batching(batching_, true);
     batchSaveStopped_ = false;
+    // Sans « Supprimer les boîtes de dialogue d'options d'ouverture de fichiers », la première photo RAW demande ses réglages dans
+    // Camera Raw, et les suivantes les prennent. Avec elle, ou sans personne devant l'écran : les Paramètres RAW par défaut et le
+    // fichier .xmp associé (PhotoCraft)
+    std::optional<rawio::Recipe> recipe;
+    const bool askRaw = interactive && files && !st.suppressOpenDialogs && rawio::Defaults::load().interactive;
+    const auto readInput = [&](const QString& path, img::Document& doc, QString& why) {
+        if (!askRaw || !rawio::isRawFile(path)) return readDocument(path, doc, {}, &why);
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            why = file.errorString();
+            return false;
+        }
+        if (!rawio::open(path, file.readAll(), doc, why, nullptr, this, false, &recipe)) {
+            if (why.isEmpty()) why = tr("lecture annulée");
+            return false;
+        }
+        readFileMetadata(path, {}, doc);
+        return true;
+    };
     std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     QHash<QString, QString> made; // fichiers écrits par ce traitement → leur source
     for (size_t at = 0; at < items.size(); ++at) {
@@ -996,7 +1036,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             if (readFailed) return;
             img::Document doc;
             QString why;
-            if (!readDocument(item.path, doc, {}, &why)) {
+            if (!readInput(item.path, doc, why)) {
                 readFailed = true;
                 if (QFile f(item.path); sources.empty() && f.open(QIODevice::ReadOnly) && f.size() > 0) --serial;
                 return fail(why);
