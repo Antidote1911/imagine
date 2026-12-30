@@ -40,6 +40,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.49.1
 
+- [x] Nouveau plan de travail : unités et bornes de 4 à 32 000 px (#25783) ; verrous du calque d'index pour toute palette à entrée
+      transparente (#29076) ; image fixe sans numéro refusée comme calque vidéo (#30185), série 458 (`test_492_calques.cpp`).
+- [x] Copier et coller des calques entiers quand le masque est ciblé (#22344) ; onglets du Négatif en icônes dans le titre
+      (#25754), série 458.
+- [x] Panneaux flottants, série 458 : taille de leur contenu, onglet actif visible ; double-clic qui se perdait dans Couches et
+      Historique.
+- [ ] Déposer un fichier du bureau sous Wayland, et depuis un vrai gestionnaire de fichiers : à essayer.
+- [ ] Boîte « Paramètres d'impression Photoshop » : le titre ne vient pas de PhotoCraft et sa source n'est pas notée ; à vérifier
+      dans Photoshop.
 - [x] Styles de caractère (#28052), série 458 : crénage, casse, position et alignement romain (`styleBasicFormats491`).
 - [x] Frappe dans un long texte, série 458 : la mise en page de la saisie sert aussi au calque, et les vagues de l'orthographe se
       tracent par seize (`typedLayoutSharedWithLayer491`, `manyMisspelledWords491`).
@@ -71,7 +80,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       série 456.
 - [ ] Volet d'une icône sous Wayland : il peut passer sous une image flottante, Wayland ne laissant pas placer une fenêtre.
 - [ ] Fenêtres flottantes sous KDE (X11) : vérifier qu'elles restent quand une autre application est devant.
-- [ ] Déposer un fichier du bureau dans une fenêtre flottante : à essayer.
+- [x] Déposer un fichier du bureau dans une fenêtre ou sur un panneau flottants, série 458 : essayé sous X11
+      (`fileDroppedOnAFloatingPanel`).
 - [x] Fenêtres, panneaux et boîtes essayés sur un écran X11 virtuel, série 455 (`test_486_calques.cpp`) : ordre et menu des
       fenêtres flottantes, volet d'une icône au-dessus des images flottantes, boîtes bornées à l'écran avec défilement, premier
       lancement sur un petit écran, panneau Couleur étroit.
@@ -994,7 +1004,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       de travail quand elle est entière à l'écran (#29661) ; d'un plan de travail à un autre, à la même place (#8788). Essai
       `copyWholeLayers`.
 - [x] Copier sans sélection avec un masque ou une couche ciblés : le masque ou la couche entiers, valeur de départ comprise (#2928),
-      série 361, essai `copyWholeMask`.
+      série 361, essai `copyWholeMask`. Pour un masque de fusion, seulement s'il est montré (#22344, série 458).
 - [x] Série 362 : outil Comptage sans groupe, où la couleur et les tailles créent le premier en une étape (#33358, essai `countFirstGroup`) ;
       un outil de forme trace par-dessus les poignées d'une forme masquée ou tout verrouillée (#33963, `shapeBoxAndCorners`) ; Correcteur
       refusé avec plusieurs calques, Alt + clic excepté (#33978) ; Taille du texte de paragraphe, de 0 à 300000 px, dont chaque saisie
