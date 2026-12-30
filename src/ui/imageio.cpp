@@ -932,7 +932,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             p.setCompositionMode(QPainter::CompositionMode_Clear);
             for (const QRect& r : QRegion(all) - frame) p.fillRect(r, Qt::black);
         }
-    const bool ours = reader.format() == kWebpFormat || reader.format() == "webp"; // une image que le lecteur d'Imagine a faite, à lui seul
+    const bool ours = reader.format() == kWebpFormat || reader.format() == "webp" || openPng; // une image que personne d'autre ne lit : ses tuiles faites, ses rangées partent
     if (shown && !ours) *shown = image;
     if (shown && ours) { // ses textes suffisent
         *shown = QImage(1, 1, QImage::Format_RGB32);

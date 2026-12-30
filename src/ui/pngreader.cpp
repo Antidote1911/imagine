@@ -140,7 +140,7 @@ PngRead readPngBands(const QByteArray& data, img::Document& doc, const std::stri
         }
         if (pixels && c->is("IEND")) break;
         if (c->is("tIME")) continue;
-        if (pixels || !std::ranges::any_of(std::array{"iCCP", "sRGB", "gAMA", "cHRM", "pHYs", "tEXt", "zTXt", "iTXt", "eXIf"}, [&](const char* k) { return c->is(k); })) return PngRead::UseQt;
+        if (pixels || !std::ranges::any_of(std::array{"iCCP", "sRGB", "gAMA", "cHRM", "pHYs", "tEXt", "zTXt", "iTXt", "eXIf", "bKGD", "sBIT", "hIST", "sPLT"}, [&](const char* k) { return c->is(k); })) return PngRead::UseQt;
     }
     const int w = static_cast<int>(width), rows = static_cast<int>(height);
     const bool gray = type == 0 || type == 4, alpha = type >= 4, deep = depth == 16;
