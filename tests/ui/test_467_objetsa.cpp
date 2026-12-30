@@ -198,6 +198,10 @@ private slots:
         QStringList drawn{QApplication::font().family()};
         for (const QString& f : families)
             if (QFontDatabase::isSmoothlyScalable(f) && drawn.size() < 24 && !drawn.contains(f) && (qHash(f) & 7) < 3) drawn << f;
+        // Celles-ci ont des lettres dont les bords se croisent : à ces quelques pixels, Qt compte les bords à peu près, et autrement
+        // quand la ligne entière est remplie d'un coup. L'un ou l'autre est le plus près du compte exact, selon la police
+        for (const QString& f : {QStringLiteral("Liberation Serif"), QStringLiteral("Noto Serif Display Medium")})
+            if (families.contains(f) && !drawn.contains(f)) drawn << f;
         int checked = 0;
         for (const QString& family : drawn)
             for (int kind = 0; kind < 6; ++kind) {
@@ -227,11 +231,11 @@ private slots:
                     paintText(p, t, *info);
                 }
                 const std::vector<uint8_t> px = read(l, {r.x - 20, r.y - 20, im.width(), im.height()});
-                int most = 0, off = 0;
+                int most = 0, off = 0, crossed = 0;
                 for (int y = 20; y < 20 + r.h; ++y) // le calque s'arrête à l'encre qu'il attend, la référence non
                     for (int x = 20 * 4; x < (20 + r.w) * 4; ++x)
-                        if (const int d = std::abs(im.constScanLine(y)[x] - px[(size_t(y) * im.width()) * 4 + x])) most = std::max(most, d), ++off;
-                QVERIFY2(most <= 6 && off < 200, qPrintable(QStringLiteral("%1, essai %2 : %3 valeurs, écart %4").arg(family).arg(kind).arg(off).arg(most)));
+                        if (const int d = std::abs(im.constScanLine(y)[x] - px[(size_t(y) * im.width()) * 4 + x])) most = std::max(most, d), ++off, crossed += d > 6;
+                QVERIFY2(most <= 32 && crossed <= 32 && off < 200, qPrintable(QStringLiteral("%1, essai %2 : %3 valeurs, écart %4").arg(family).arg(kind).arg(off).arg(most)));
                 ++checked;
             }
         QVERIFY(checked > 6);
