@@ -4,11 +4,14 @@
 #include "imageio.h"
 
 #include "textrender.h"
+#include "textstylespanel.h"
 #include "typefields.h"
 #include "typetaskbar.h"
 
 #include <QFontDatabase>
 #include <QStatusBar>
+
+#include <thread>
 
 class UiTest488ObjetsA : public UiTests {
     Q_OBJECT
@@ -212,6 +215,33 @@ private slots:
         QTRY_VERIFY(grid->model()->rowCount() > 20);
         grid->doItemsLayout();
         for (const int row : {0, 1, 20}) QCOMPARE(grid->visualRect(grid->model()->index(row, 0)).size(), grid->gridSize());
+    }
+
+    // Vu à l'écran : un nom sans police restait dans le champ, comme si le texte l'avait pris
+    void unknownFamilyGoesBack488()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        const int layer = addText(c->session(), content("Essai", 40));
+        w.setTool(Tool::Type);
+        auto* box = w.findChild<OptionsBar*>()->findChild<QFontComboBox*>(QStringLiteral("textFamily"));
+        QVERIFY(box);
+        const QString shown = box->currentText();
+        QVERIFY(!shown.isEmpty());
+        for (const bool enter : {true, false}) {
+            box->lineEdit()->selectAll();
+            QTest::keyClicks(box->lineEdit(), QStringLiteral("zzqqxx"));
+            QCOMPARE(box->currentText(), QStringLiteral("zzqqxx"));
+            if (enter) QTest::keyClick(box->lineEdit(), Qt::Key_Return);
+            else {
+                QFocusEvent out(QEvent::FocusOut, Qt::MouseFocusReason);
+                QApplication::sendEvent(box, &out);
+            }
+            QCOMPARE(box->currentText(), shown);
+        }
+        QCOMPARE(QString::fromStdString(c->session()->doc().layer(layer).text->family), QString());
+        c->session()->setUnsaved(false);
     }
 
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui

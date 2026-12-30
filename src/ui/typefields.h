@@ -87,6 +87,7 @@ protected:
     bool eventFilter(QObject* o, QEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
+    void focusOutEvent(QFocusEvent* e) override;
 
 private:
     void dropRecents();
@@ -100,6 +101,8 @@ private:
     bool enterPicks(); // Entrée après une frappe
     QCompleter* search_;
     bool typed_ = false; // le texte du champ est une recherche
+    bool edited_ = false; // le prochain changement du champ vient de la frappe
+    QString before_; // la famille montrée avant la recherche : une frappe sans réponse la rend
     QStringList recents_; // les lignes de tête du moment
     // Afficher les polices similaires (PhotoCraft #17347) : à la famille survolée en dernier, sinon à celle du texte. La liste ne
     // montre alors qu'elles, jusqu'à la fermeture du menu

@@ -356,8 +356,14 @@ FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget
     search_->setMaxVisibleItems(14);
     search_->setWidget(this);
     lineEdit()->installEventFilter(this);
+    before_ = currentText();
+    connect(lineEdit(), &QLineEdit::textChanged, this, [this](const QString& text) {
+        if (std::exchange(edited_, false)) return;
+        typed_ = false;
+        before_ = text;
+    });
     connect(lineEdit(), &QLineEdit::textEdited, this, [this, rows](const QString& text) {
-        typed_ = true;
+        typed_ = edited_ = true; // Qt annonce la frappe avant le changement
         rows->clear();
         for (const QString& face : foundFaces(text)) {
             auto* row = new QStandardItem(QString(face).replace(QLatin1Char('\t'), QLatin1Char(' ')));
@@ -474,7 +480,10 @@ bool FamilyBox::enterPicks()
         return true;
     }
     const QStringList found = foundFaces(text);
-    if (found.isEmpty()) return false;
+    if (found.isEmpty()) { // aucune police : le champ ne garde pas un nom que le texte n'a pas
+        setEditText(before_);
+        return true;
+    }
     pickFace(found.first());
     return true;
 }
@@ -593,6 +602,13 @@ void FamilyBox::keyPressEvent(QKeyEvent* e)
     stepping_ = !view()->isVisible() && e->key() != Qt::Key_Return && e->key() != Qt::Key_Enter;
     QFontComboBox::keyPressEvent(e);
     stepping_ = false;
+}
+
+void FamilyBox::focusOutEvent(QFocusEvent* e)
+{
+    QFontComboBox::focusOutEvent(e);
+    // Une recherche laissée sans choix ; les listes prennent le clavier un moment
+    if (typed_ && e->reason() != Qt::PopupFocusReason && e->reason() != Qt::ActiveWindowFocusReason && !search_->popup()->isVisible() && !view()->isVisible()) setEditText(before_);
 }
 
 void FamilyBox::wheelEvent(QWheelEvent* e)
