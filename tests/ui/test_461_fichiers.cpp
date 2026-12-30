@@ -127,6 +127,84 @@ private slots:
         QCOMPARE(asked, 2); // sans réglages encore donnés, le suivant demande à son tour
         QCOMPARE(errors.size(), 2);
     }
+
+    // Processeur d'images : le fichier de réglages de Photoshop (PhotoCraft image_processor_ui/settings.rs)
+    void imageProcessorXml()
+    {
+        ImageProcessorSettings st;
+        st.useOpen = st.sameLocation = false;
+        st.inputDir = QStringLiteral("/photos/a & b");
+        st.outputDir = QStringLiteral("/sortie <1>");
+        st.subfolders = st.openFirst = st.psd = st.jpegResize = st.keepStructure = st.runAction = st.skipExisting = true;
+        st.quality = 9;
+        st.jpegWidth = 800;
+        st.jpegHeight = 600;
+        st.psdWidth = st.psdHeight = st.tiffWidth = st.tiffHeight = 1;
+        st.copyright = QStringLiteral("© É\nsuite");
+        st.actionSetName = QStringLiteral("Mes actions");
+        st.actionName = QStringLiteral("Contour");
+        const QByteArray xml = st.encodeXml();
+        QVERIFY(xml.startsWith("\xef\xbb\xbf<ImageProcessor>\n") && xml.contains("\t<useopen>false</useopen>\n\t<includesub>true</includesub>\n\t<source>/photos/a &amp; b</source>\n") && xml.contains("&#10;suite"));
+        const auto back = ImageProcessorSettings::decodeXml(xml, {});
+        QVERIFY(back && *back == st);
+        // Un élément absent garde la valeur de la boîte, un inconnu est passé
+        const auto some = ImageProcessorSettings::decodeXml("<ImageProcessor><q> 3 </q><neuf><a/></neuf></ImageProcessor>", st);
+        QVERIFY(some && some->quality == 3 && some->inputDir == st.inputDir);
+        const auto refused = [&](const QByteArray& inside) { return !ImageProcessorSettings::decodeXml("<ImageProcessor>" + inside + "</ImageProcessor>", st); };
+        for (const char* bad : {"<q>13</q>", "<q>0</q>", "<q>3</q><q>3</q>", "<jpeg>oui</jpeg>", "<jpegw>30001</jpegw>", "<jpegw>1.5</jpegw>", "<source>a & b</source>", "<source><b/></source>", "<version>2</version>", "texte", "<source>&inconnu;</source>"})
+            QVERIFY2(refused(bad), bad);
+        QVERIFY(!ImageProcessorSettings::decodeXml("<!DOCTYPE ImageProcessor><ImageProcessor/>", st) && !ImageProcessorSettings::decodeXml("<Autre/>", st));
+        st.quality = 0;
+        QVERIFY(st.encodeXml().isEmpty());
+        // La boîte : le fichier .xml, puis ce qu'il ne sait pas dire
+        QTemporaryDir dir;
+        MainWindow w;
+        ImageProcessorDialog dlg(&w, true, {{"Mes actions", {{"Contour"}}}});
+        const QString path = dir.filePath(QStringLiteral("a.xml"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write(xml) == xml.size());
+        f.close();
+        QString error;
+        QVERIFY2(dlg.loadPreset(path, error), qPrintable(error));
+        QCOMPARE(dlg.settings().quality, 9);
+        QVERIFY(dlg.settings().runAction);
+        const QString copy = dir.filePath(QStringLiteral("b.xml"));
+        QVERIFY2(dlg.savePreset(copy, error), qPrintable(error));
+        QFile g(copy);
+        QVERIFY(g.open(QIODevice::ReadOnly));
+        QCOMPARE(g.readAll(), xml);
+    }
+
+    // L'action du Processeur d'images voit l'image aplatie pour le JPEG, les calques pour le PSD ; elle n'enregistre rien elle-même
+    // et rien n'est écrit si elle échoue (PhotoCraft run_processor_action)
+    void processorActionSeesTheFlatImage()
+    {
+        QTemporaryDir dir;
+        MainWindow w;
+        w.newDocument(40, 30, true); // un fond blanc
+        Session* s = w.currentSession();
+        s->addLayer();
+        const uint8_t red[4]{200, 0, 0, 255};
+        s->doc().layer(1).pixels.writeRect({5, 5, 1, 1}, red, 4);
+        // Négatif du calque actif : sur l'image aplatie, tout devient noir ; sur les calques, le fond reste blanc
+        img::ActionStep save{.command = "file.save", .label = "Enregistrer"};
+        w.actionsPanel()->setSets({{.name = "S", .actions = {{.name = "A", .steps = {{.command = "image.adjustments.invert", .label = "x"}, save}}}}});
+        ImageProcessorSettings st;
+        st.sameLocation = false;
+        st.outputDir = dir.path();
+        st.psd = st.runAction = true;
+        QStringList written, errors;
+        processImages(st, w.processorSources(st), written, errors, w.processorAction(st));
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(written.size(), 2);
+        img::Document jpeg, psd;
+        QString why;
+        for (const QString& path : written) QVERIFY2((path.endsWith(QStringLiteral(".jpg")) ? imageio::read(path, {}, jpeg, why) : psdfiles::read(path, psd, why)), qPrintable(why));
+        QVERIFY(jpeg.layer(0).pixelAt(20, 20).r < 10);
+        QCOMPARE(psd.layerCount(), 2);
+        QCOMPARE(int(psd.layer(0).pixelAt(20, 20).r), 255);
+        QCOMPARE(int(psd.layer(1).pixelAt(5, 5).r), 55);
+    }
 };
 
 static const UiTestsIn<UiTest461Fichiers> registered;

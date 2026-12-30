@@ -8,6 +8,7 @@
 #include "affinityfile.h"
 #include "psdfiles.h"
 #include "rawopen.h"
+#include "session.h"
 
 #include <QApplication>
 #include <QDialogButtonBox>
@@ -38,6 +39,7 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <QXmlStreamReader>
 
 #include <algorithm>
 #include <cmath>
@@ -79,7 +81,110 @@ void processorFields(Settings& s, Visit visit)
     visit("actionSetName", s.actionSetName);
     visit("actionName", s.actionName);
 }
+
+// Le fichier de réglages de Photoshop : ses éléments, dans son ordre (PhotoCraft image_processor_ui/settings.rs)
+constexpr int kProcessorFile = 262144;
+template<class Settings, class Visit>
+void processorElements(Settings& s, Visit visit)
+{
+    visit("useopen", s.useOpen);
+    visit("includesub", s.subfolders);
+    visit("source", s.inputDir);
+    visit("open", s.openFirst);
+    visit("saveinsame", s.sameLocation);
+    visit("dest", s.outputDir);
+    visit("jpeg", s.jpeg);
+    visit("psd", s.psd);
+    visit("tiff", s.tiff);
+    visit("lzw", s.tiffLzw);
+    visit("converticc", s.srgb);
+    visit("q", s.quality);
+    visit("max", s.psdMaximize);
+    visit("jpegresize", s.jpegResize);
+    visit("jpegw", s.jpegWidth);
+    visit("jpegh", s.jpegHeight);
+    visit("psdresize", s.psdResize);
+    visit("psdw", s.psdWidth);
+    visit("psdh", s.psdHeight);
+    visit("tiffresize", s.tiffResize);
+    visit("tiffw", s.tiffWidth);
+    visit("tiffh", s.tiffHeight);
+    visit("runaction", s.runAction);
+    visit("actionset", s.actionSetName);
+    visit("action", s.actionName);
+    visit("info", s.copyright);
+    visit("icc", s.icc);
+    visit("keepstructure", s.keepStructure);
+}
+// Le choix « Ignorer » d'Imagine, que Photoshop n'a pas : une instruction, qu'il passe
+constexpr const char *kProcessorPi = "Imagine", *kSkipsExisting = "existing=\"skip\"";
 } // namespace
+
+QByteArray ImageProcessorSettings::encodeXml() const
+{
+    QString xml = QStringLiteral("\ufeff<ImageProcessor>\n");
+    if (skipExisting) xml += QStringLiteral("\t<?%1 %2?>\n").arg(QLatin1String(kProcessorPi), QLatin1String(kSkipsExisting));
+    xml += QStringLiteral("\t<version>1</version>\n");
+    bool valid = true;
+    processorElements(*this, [&]<class T>(const char* key, const T& value) {
+        QString text;
+        if constexpr (std::is_same_v<T, bool>) text = value ? QStringLiteral("true") : QStringLiteral("false");
+        else if constexpr (std::is_same_v<T, int>) {
+            const bool q = &value == &quality;
+            if (value > (q ? 12 : 30000) || (q && value < 1)) valid = false; // Photoshop commence à 1
+            text = QString::number(std::max(value, 1)); // un côté jamais donné
+        } else {
+            for (const QChar c : value) valid = valid && (c.unicode() >= 32 || c == u'\n' || c == u'\r' || c == u'\t') && c.unicode() < 0xfffe;
+            text = value.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("&#10;")).replace(QLatin1Char('\r'), QStringLiteral("&#13;"));
+        }
+        xml += QStringLiteral("\t<%1>%2</%1>\n").arg(QLatin1String(key), text);
+    });
+    const QByteArray bytes = (xml + QStringLiteral("</ImageProcessor>\n")).toUtf8();
+    return valid && bytes.size() <= kProcessorFile ? bytes : QByteArray();
+}
+
+std::optional<ImageProcessorSettings> ImageProcessorSettings::decodeXml(const QByteArray& bytes, const ImageProcessorSettings& from)
+{
+    if (bytes.size() > kProcessorFile) return std::nullopt;
+    QXmlStreamReader in(bytes);
+    ImageProcessorSettings out = from;
+    out.skipExisting = false;
+    QStringList seen;
+    while (!in.atEnd()) {
+        in.readNext();
+        if (in.isDTD() || in.hasError()) return std::nullopt;
+        if (in.isStartElement()) break;
+    }
+    if (in.name() != QLatin1String("ImageProcessor") || !in.namespaceUri().isEmpty()) return std::nullopt;
+    while (!in.atEnd()) {
+        in.readNext();
+        if (in.isProcessingInstruction() && in.processingInstructionTarget() == QLatin1String(kProcessorPi) && in.processingInstructionData() == QLatin1String(kSkipsExisting)) out.skipExisting = true;
+        if (in.isCharacters() && !in.isWhitespace()) return std::nullopt;
+        if (!in.isStartElement()) continue;
+        const QString tag = in.name().toString();
+        bool known = tag == QLatin1String("version"), valid = true, read = false;
+        processorElements(out, [&]<class T>(const char* key, T& value) {
+            if (read || !in.namespaceUri().isEmpty() || tag != QLatin1String(key)) return;
+            known = read = true;
+            const QString text = in.readElementText(QXmlStreamReader::ErrorOnUnexpectedElement), word = text.trimmed();
+            if constexpr (std::is_same_v<T, bool>) {
+                valid = word == QLatin1String("true") || word == QLatin1String("false");
+                value = word == QLatin1String("true");
+            } else if constexpr (std::is_same_v<T, int>) {
+                const double number = word.toDouble(&valid); // une qualité peut avoir des décimales
+                const bool q = &value == &out.quality;
+                valid = valid && number >= 1 && number <= (q ? 12 : 30000) && (q || number == std::floor(number));
+                value = valid ? static_cast<int>(std::lround(number)) : value;
+            } else value = text;
+        });
+        if (tag == QLatin1String("version") && !read) valid = in.readElementText() == QLatin1String("1");
+        else if (!known) in.skipCurrentElement(); // un élément qu'une autre version ajouterait
+        if (!valid || in.hasError() || (known && seen.contains(tag))) return std::nullopt;
+        seen << tag;
+    }
+    if (in.hasError() || (out.runAction && (out.actionSetName.isEmpty() || out.actionName.isEmpty()))) return std::nullopt;
+    return out;
+}
 
 void ImageProcessorSettings::load()
 {
@@ -298,14 +403,25 @@ ProcessorReport processImages(const ImageProcessorSettings& st, const std::vecto
             continue;
         }
         ++report.loaded;
-        if (st.runAction && (!runAction || !runAction(doc, error))) {
+        // Un JPEG n'a qu'un calque : l'action y voit l'image aplatie, comme le fichier. Le PSD et le TIFF la jouent sur les calques
+        // (PhotoCraft). Rien ne s'écrit si elle échoue
+        img::Document flat;
+        const bool layered = st.psd || st.tiff;
+        if (st.jpeg && st.runAction) {
+            Session one(doc, name);
+            one.flatten();
+            flat = one.doc();
+        }
+        if (st.runAction && (!runAction || (layered && !runAction(doc, error)) || (st.jpeg && !runAction(flat, error)))) {
             fail(name, error.isEmpty() ? QObject::tr("Action indisponible.") : error);
             continue;
         }
-        if (!st.copyright.isEmpty()) {
-            doc.info.copyright = st.copyright.toStdString();
-            doc.info.copyrightStatus = 1;
-        }
+        if (st.jpeg && !st.runAction) flat = doc;
+        for (img::Document* d : {&doc, &flat})
+            if (!st.copyright.isEmpty()) {
+                d->info.copyright = st.copyright.toStdString();
+                d->info.copyrightStatus = 1;
+            }
         // Écrire dans le dossier cible, puis publier le fichier complet sans écraser un nom déjà pris.
         const auto publish = [&](const QString& kind, const QString& suffix, const auto& encode) {
             const QDir folder(QDir(base).filePath(kind));
@@ -376,21 +492,21 @@ ProcessorReport processImages(const ImageProcessorSettings& st, const std::vecto
             return bytesTo(file, imageio::write(out, "tif", o, why, &notes), why);
         });
         if (st.jpeg) publish("JPEG", "jpg", [&](QFile& file, QString& why, QStringList&) {
-            doc = fitted(std::move(doc), st.jpegResize, st.jpegWidth, st.jpegHeight);
-            QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
+            flat = fitted(std::move(flat), st.jpegResize, st.jpegWidth, st.jpegHeight);
+            QImage image(flat.width(), flat.height(), QImage::Format_RGBA8888_Premultiplied);
             if (image.isNull()) return false;
-            doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
+            flat.composite(flat.bounds(), image.bits(), image.bytesPerLine());
             ExportEncoding e;
-            e.dpi = doc.resolution;
+            e.dpi = flat.resolution;
             e.format = "jpg";
             e.quality = jpegQuality(st.quality);
             e.transparency = false;
             e.embed = st.icc;
             e.srgb = st.srgb;
-            e.profile = imageio::shownProfile(doc);
+            e.profile = imageio::shownProfile(flat);
             // Le processeur ne publie que le copyright dans les JPEG.
-            e.metadata.copyright = doc.info.copyright;
-            e.metadata.copyrightStatus = doc.info.copyrightStatus;
+            e.metadata.copyright = flat.info.copyright;
+            e.metadata.copyrightStatus = flat.info.copyrightStatus;
             return bytesTo(file, encodeExport(image, e, nullptr, &why), why);
         });
     }
@@ -595,7 +711,7 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     auto* saveB = new QPushButton(tr("Enregistrer…"));
     loadB->setObjectName("ipLoad");
     saveB->setObjectName("ipSave");
-    const auto types = tr("Configuration du processeur d’images (*.json)");
+    const auto types = tr("Configuration du processeur d’images (*.xml *.json)");
     connect(loadB, &QPushButton::clicked, this, [this, types] {
         const auto path = QFileDialog::getOpenFileName(this, tr("Charger la configuration"), {}, types);
         if (path.isEmpty()) return;
@@ -605,7 +721,7 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     connect(saveB, &QPushButton::clicked, this, [this, types] {
         QFileDialog chooser(this, tr("Enregistrer la configuration"), {}, types);
         chooser.setAcceptMode(QFileDialog::AcceptSave);
-        chooser.setDefaultSuffix("json");
+        chooser.setDefaultSuffix("xml");
         if (chooser.exec() != QDialog::Accepted) return;
         QString error;
         if (!savePreset(chooser.selectedFiles().first(), error)) QMessageBox::warning(this, windowTitle(), error);
@@ -682,7 +798,9 @@ bool ImageProcessorDialog::loadPreset(const QString& path, QString& error)
 {
     error.clear();
     QFile file(path);
-    const auto st = file.open(QIODevice::ReadOnly) ? ImageProcessorSettings::decode(file.read(262145)) : std::nullopt;
+    const QByteArray bytes = file.open(QIODevice::ReadOnly) ? file.read(kProcessorFile + 1) : QByteArray();
+    const QByteArray start = bytes.first(std::min<qsizetype>(bytes.size(), 64)).trimmed();
+    const auto st = start.startsWith('<') || start.startsWith("\xef\xbb\xbf") ? ImageProcessorSettings::decodeXml(bytes, settings()) : ImageProcessorSettings::decode(bytes);
     if (!st) {
         error = tr("Configuration du processeur d’images illisible ou non prise en charge.");
         return false;
@@ -701,7 +819,12 @@ bool ImageProcessorDialog::savePreset(const QString& path, QString& error) const
 {
     error.clear();
     QSaveFile file(path);
-    const auto data = settings().encode();
+    const bool xml = path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive);
+    const auto data = xml ? settings().encodeXml() : settings().encode();
+    if (data.isEmpty()) {
+        error = tr("Un fichier de configuration de Photoshop commence à la qualité 1 et s'arrête à 30 000 pixels de côté. Enregistrez en .json pour garder ces réglages.");
+        return false;
+    }
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
         error = tr("Impossible d'écrire %1").arg(path);
         return false;

@@ -10213,8 +10213,8 @@ or drop a file in the window.</translation>
         <translation>Clear this option to create a numbered copy.</translation>
     </message>
     <message>
-        <source>Configuration du processeur d’images (*.json)</source>
-        <translation>Image Processor Settings (*.json)</translation>
+        <source>Configuration du processeur d’images (*.xml *.json)</source>
+        <translation>Image Processor Settings (*.xml *.json)</translation>
     </message>
     <message>
         <source>Charger la configuration</source>
@@ -10235,6 +10235,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Impossible d&apos;écrire %1</source>
         <translation>Could not write %1</translation>
+    </message>
+    <message>
+        <source>Un fichier de configuration de Photoshop commence à la qualité 1 et s'arrête à 30 000 pixels de côté. Enregistrez en .json pour garder ces réglages.</source>
+        <translation>A Photoshop settings file starts at quality 1 and stops at 30,000 pixels per side. Save as .json to keep these settings.</translation>
     </message>
 </context>
 <context>
@@ -18367,14 +18371,14 @@ Do you want to continue?</translation>
         <source>Le document a changé pendant le calcul : rien n'est modifié.</source>
         <translation>The document changed during the calculation: nothing was modified.</translation>
     </message>
-</context>
-<context>
-    <name>MatchFontDialog</name>
-    <message>
     <message>
         <source>Impossible d’encoder cette image WebP.</source>
         <translation>This WebP image could not be encoded.</translation>
     </message>
+</context>
+<context>
+    <name>MatchFontDialog</name>
+    <message>
         <source>Correspondance de police</source>
         <translation>Match Font</translation>
     </message>
