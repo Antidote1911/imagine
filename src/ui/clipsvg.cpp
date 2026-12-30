@@ -121,6 +121,7 @@ class Sheet final : public QPaintDevice {
 public:
     explicit Sheet(QSize size) : size_(size) {}
     QPaintEngine* paintEngine() const override { return &engine; }
+    QSize size() const { return size_; }
     mutable Listener engine;
 
 protected:
@@ -155,19 +156,25 @@ std::optional<Art> read(const QByteArray& svg, QString* why)
         if (why) *why = say(text);
         return std::nullopt;
     };
-    QSvgRenderer renderer;
-    if (svg.isEmpty() || !renderer.load(svg) || sizeOf(renderer).isEmpty()) return refuse(QT_TRANSLATE_NOOP("MainWindow", "Ce dessin ne peut pas être lu, ou il est trop grand."));
-    Sheet sheet(sizeOf(renderer));
-    {
-        QPainter p(&sheet);
-        renderer.render(&p);
+    const auto made = std::make_shared<std::optional<Sheet>>();
+    QString error;
+    if (!svg.isEmpty() && !imageio::svgAside([made, svg] {
+            QSvgRenderer renderer;
+            if (!renderer.load(svg) || sizeOf(renderer).isEmpty()) return;
+            QPainter p(&made->emplace(sizeOf(renderer)));
+            renderer.render(&p);
+        }, error)) {
+        if (why) *why = error;
+        return std::nullopt;
     }
+    if (!*made) return refuse(QT_TRANSLATE_NOOP("MainWindow", "Ce dessin ne peut pas être lu, ou il est trop grand."));
+    const Sheet& sheet = **made;
     const Listener& heard = sheet.engine;
     if (heard.full) return refuse(QT_TRANSLATE_NOOP("MainWindow", "Ce dessin a trop de tracés : collez-le en pixels ou en objet dynamique."));
     if (heard.flat || heard.clipped || masked(svg))
         return refuse(QT_TRANSLATE_NOOP("MainWindow", "Ce dessin contient des images, des masques ou des effets, qui n'ont pas de tracé modifiable."));
     if (heard.items.empty()) return refuse(QT_TRANSLATE_NOOP("MainWindow", "Ce dessin ne contient aucun tracé."));
-    return Art{sizeOf(renderer), heard.items};
+    return Art{sheet.size(), heard.items};
 }
 
 // Les contours d'un objet, remplis ensemble : le premier combine, les autres le suivent
@@ -286,16 +293,21 @@ Drawing copied(const QMimeData* data)
     return {};
 }
 
-QImage pixels(const QByteArray& svg)
+QImage pixels(const QByteArray& svg, QString* why)
 {
-    QSvgRenderer renderer;
-    if (svg.isEmpty() || !renderer.load(svg) || sizeOf(renderer).isEmpty()) return {};
-    QImage image(sizeOf(renderer), QImage::Format_RGBA8888_Premultiplied);
-    if (image.isNull()) return {};
-    image.fill(Qt::transparent);
-    QPainter p(&image);
-    renderer.render(&p);
-    return image;
+    const auto made = std::make_shared<QImage>();
+    QString error;
+    const bool done = !svg.isEmpty() && imageio::svgAside([made, svg] {
+        QSvgRenderer renderer;
+        if (!renderer.load(svg) || sizeOf(renderer).isEmpty()) return;
+        *made = QImage(sizeOf(renderer), QImage::Format_RGBA8888_Premultiplied);
+        if (made->isNull()) return;
+        made->fill(Qt::transparent);
+        QPainter p(made.get());
+        renderer.render(&p);
+    }, error);
+    if (!done && why) *why = error;
+    return done ? *made : QImage();
 }
 
 std::optional<img::Path> path(const QByteArray& svg, QString* why, QSize* size)

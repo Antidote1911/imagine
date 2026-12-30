@@ -478,7 +478,11 @@ bool preview(const img::ZipReader& zip, img::Document& doc, const QString& why, 
         return false;
     }
     const QByteArray bytes(reinterpret_cast<const char*>(png->data()), static_cast<qsizetype>(png->size()));
-    QImage image = !imageio::svgTrap(bytes).isEmpty() || imageio::svgRefused(bytes) ? QImage() : QImage::fromData(bytes);
+    QImage image;
+    if (QBuffer buffer(const_cast<QByteArray*>(&bytes)); imageio::svgTrap(bytes).isEmpty() && !imageio::svgRefused(bytes) && buffer.open(QIODevice::ReadOnly)) {
+        QString drawing;
+        image = QImageReader::imageFormat(&buffer).startsWith("svg") ? imageio::svgImage(bytes, drawing) : QImage::fromData(bytes);
+    }
     if (image.isNull()) {
         error = tr("document Krita invalide : %1, et l'image fusionnée est illisible").arg(why);
         return false;

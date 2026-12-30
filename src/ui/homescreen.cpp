@@ -131,8 +131,10 @@ public:
 
 QImage readPicture(QIODevice& device)
 {
-    if (const qint64 start = device.pos(); QImageReader::imageFormat(&device).startsWith("svg")) {
-        if (!imageio::svgTrap(device.readAll()).isEmpty() || !device.seek(start)) return {};
+    if (QImageReader::imageFormat(&device).startsWith("svg")) {
+        const QByteArray bytes = device.readAll();
+        QString why;
+        return imageio::svgTrap(bytes).isEmpty() ? imageio::svgImage(bytes, why, [](QSize own) { return std::max(own.width(), own.height()) > kSide ? own.scaled(kSide, kSide, Qt::KeepAspectRatio).expandedTo({1, 1}) : QSize(); }, {}, 20) : QImage();
     }
     QImageReader reader(&device);
     reader.setAutoTransform(true);

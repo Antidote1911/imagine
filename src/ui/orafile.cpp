@@ -231,9 +231,10 @@ struct Reader {
             return -2;
         }
         const QByteArray format = reader.format();
-        QImage image = reader.read();
+        QString drawing;
+        QImage image = format.startsWith("svg") ? imageio::svgImage(bytes, drawing) : reader.read();
         if (image.isNull()) {
-            error = QStringLiteral("%1 : %2").arg(src, reader.errorString());
+            error = QStringLiteral("%1 : %2").arg(src, drawing.isEmpty() ? reader.errorString() : drawing);
             return -2;
         }
         const size_t need = static_cast<size_t>(image.width()) * static_cast<size_t>(image.height()) * 8;

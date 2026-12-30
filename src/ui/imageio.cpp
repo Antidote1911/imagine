@@ -52,7 +52,7 @@
 namespace imageio {
 
 namespace {
-std::atomic<int> ownFilesOnly{0};
+std::atomic<int> piloted{0};
 
 QString tr(const char* s) { return QCoreApplication::translate("MainWindow", s); }
 
@@ -577,12 +577,13 @@ bool readDds(const std::vector<uint8_t>& data, img::Document& doc, QString& erro
 constexpr const char* kRasterSuffixes[] = {"iff", "lbm", "ilbm", "dds", "dcm", "dicom", "dc3", "dic", "dpx", "cin", "fits", "fit", "fts", "pcx",
                                            "pbm", "pgm", "ppm", "pnm", "pam", "pfm", "qoi", "tga", "icb", "vda", "vst"};
 
-OwnFilesOnly::OwnFilesOnly() { ++ownFilesOnly; }
-OwnFilesOnly::~OwnFilesOnly() { --ownFilesOnly; }
+OwnFilesOnly::OwnFilesOnly() { ++piloted; }
+OwnFilesOnly::~OwnFilesOnly() { --piloted; }
+bool ownFilesOnly() { return piloted > 0; }
 
 bool svgRefused(const QByteArray& bytes)
 {
-    if (ownFilesOnly == 0) return false;
+    if (!ownFilesOnly()) return false;
     // Le même lecteur XML que celui de Qt SVG : il s'arrête à la même erreur
     QXmlStreamReader xml(plainSvg(bytes));
     while (!xml.atEnd()) {
@@ -904,7 +905,9 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     reader.setAutoTransform(turned); // orientation EXIF
     // Un en-tête abîmé peut annoncer des millions de pixels sur une rangée : bien plus de tuiles que d'image, et un document
     // qu'aucun format ne reprendrait
-    if (tooLong(reader.size())) {
+    const QByteArray found = reader.format();
+    const bool drawing = found.startsWith("svg");
+    if (!drawing && tooLong(reader.size())) {
         error = tr("Image trop grande.");
         return false;
     }
@@ -946,13 +949,12 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             }
         }
     }
-    if (warnings && reader.format().startsWith("svg") && svgLosesImage(data)) *warnings << tr("Une image de ce SVG n'a pas pu être lue : elle ne s'affiche pas.");
-    if (svgPage && reader.format().startsWith("svg"))
-        if (const QSize page = svgPageSize(data, reader.size()); !page.isEmpty()) reader.setScaledSize(page);
-    QImage image = reader.read();
+    if (warnings && drawing && svgLosesImage(data)) *warnings << tr("Une image de ce SVG n'a pas pu être lue : elle ne s'affiche pas.");
+    QImage image;
+    if (drawing) image = svgImage(data, error, [data, svgPage](QSize own) { return svgPage ? svgPageSize(data, own) : QSize(); }, found);
+    else if (image = reader.read(); image.isNull()) error = reader.errorString();
     img::cancellationPoint();
     if (image.isNull()) {
-        error = reader.errorString();
         return false;
     }
     // Un GIF dont l'image ne couvre pas l'écran : le reste est transparent, Qt le remplit d'une couleur (PhotoCraft #30999)

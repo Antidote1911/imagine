@@ -1,15 +1,28 @@
 // imageio::svgTrap : quelques lignes suffisent à un SVG pour se répéter un milliard de fois (des <use>, des motifs, des masques ou des
 // repères qui se contiennent), et rien n'arrête Qt une fois qu'il le dessine. Le travail se compte ici avant.
 #include "imageio.h"
+#include "core/colormanage.h"
+#include "core/document.h"
+#include "core/fileformat.h"
+#include "core/parallel.h"
 
-#include <QCoreApplication>
+#include <QApplication>
+#include <QBuffer>
+#include <QElapsedTimer>
 #include <QHash>
+#include <QImageReader>
+#include <QProgressDialog>
 #include <QRegularExpression>
+#include <QThread>
 #include <QXmlStreamReader>
 
 #include <zlib.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 namespace imageio {
@@ -21,6 +34,7 @@ constexpr double kMostRepeats = 1'000'000;  // éléments, renvois suivis : une 
 constexpr double kPerElement = 100;         // de plus par élément écrit : un grand dessin sans piège passe toujours
 constexpr double kSurface = 20;             // un motif, un masque ou un filtre se dessine à part avant de servir
 constexpr int kDeep = 512, kNested = 8;
+constexpr int kMostLeft = 4;                // dessins laissés à la fois : chacun garde un cœur et sa mémoire
 
 struct Weight {
     double written = 0, drawn = 0;
@@ -264,6 +278,123 @@ QString svgTrap(const QByteArray& bytes)
 {
     Weight sum;
     return weigh(bytes, 0, sum);
+}
+
+namespace {
+
+struct Work {
+    std::function<void()> run;
+    std::atomic<bool> stop{false}, done{false};
+};
+
+std::mutex leftLock;
+std::vector<QThread*> left; // les fils laissés
+
+QString say(const char* text) { return QCoreApplication::translate("MainWindow", text); }
+
+} // namespace
+
+int svgLeft()
+{
+    const std::lock_guard lock(leftLock);
+    std::erase_if(left, [](QThread* t) {
+        if (!t->isFinished()) return false;
+        t->wait();
+        delete t;
+        return true;
+    });
+    return int(left.size());
+}
+
+void leaveSvg(int code)
+{
+    if (!svgLeft()) return;
+    // Détruire ce dont ces dessins se servent encore planterait
+    std::fflush(nullptr);
+    std::_Exit(code);
+}
+
+bool svgAside(std::function<void()> work, QString& error, int seconds)
+{
+    if (svgLeft() >= kMostLeft) {
+        error = say(QT_TRANSLATE_NOOP("MainWindow", "trop de dessins SVG arrêtés se terminent encore : réessayez plus tard ou relancez Imagine"));
+        return false;
+    }
+    const auto job = std::make_shared<Work>();
+    job->run = std::move(work);
+    QThread* const thread = QThread::create(img::withColorSettings([job] {
+        const img::CancelScope scope(&job->stop);
+        try {
+            job->run();
+            job->done = true;
+        } catch (...) { // la mémoire, ou l'arrêt : rien ne doit sortir du fil
+        }
+    }));
+    thread->setStackSize(64u << 20);
+    thread->start();
+
+    const std::atomic<bool>* const cancel = img::detail::cancelFlag;
+    const qint64 most = 1000LL * (seconds ? seconds : svgSeconds.load());
+    const auto shown = [](const QWidget* w) { return w->isVisible(); };
+    const bool asks = !cancel && !ownFilesOnly() && qobject_cast<QApplication*>(QCoreApplication::instance()) && QThread::currentThread() == qApp->thread() && std::ranges::any_of(QApplication::topLevelWidgets(), shown);
+    std::unique_ptr<QProgressDialog> waiting;
+    QElapsedTimer clock;
+    clock.start();
+    bool stopped = false, late = false;
+    while (!stopped && !late && !thread->wait(20)) {
+        late = clock.elapsed() >= most;
+        if (cancel) stopped = *cancel;
+        else if (asks && clock.elapsed() >= 500) {
+            if (!waiting) {
+                waiting = std::make_unique<QProgressDialog>(say(QT_TRANSLATE_NOOP("MainWindow", "Dessin du SVG…")), say(QT_TRANSLATE_NOOP("MainWindow", "Annuler")), 0, 0, QApplication::activeWindow());
+                waiting->setObjectName(QStringLiteral("svgDialog"));
+                waiting->setWindowModality(Qt::ApplicationModal);
+                waiting->setMinimumDuration(INT_MAX); // montrée ici, sa barre n'ayant pas de fin
+                waiting->show();
+            }
+            QApplication::processEvents();
+            stopped = waiting->wasCanceled();
+        }
+    }
+    if (stopped || late) {
+        job->stop = true;
+        const std::lock_guard lock(leftLock);
+        left.push_back(thread);
+    } else delete thread;
+    if (cancel && stopped) throw img::Cancelled{};
+    if (stopped) error = say(QT_TRANSLATE_NOOP("MainWindow", "lecture annulée"));
+    else if (late) error = say(QT_TRANSLATE_NOOP("MainWindow", "ce SVG demande trop de temps à dessiner"));
+    else if (!job->done) error = say(QT_TRANSLATE_NOOP("MainWindow", "Mémoire insuffisante."));
+    else return true;
+    return false;
+}
+
+QImage svgImage(const QByteArray& bytes, QString& error, const std::function<QSize(QSize)>& scaled, const QByteArray& format, int seconds)
+{
+    struct Drawn {
+        QByteArray bytes;
+        QImage image;
+        QString error;
+    };
+    const auto out = std::make_shared<Drawn>();
+    out->bytes = QByteArray(bytes.constData(), bytes.size()); // l'appelant peut ne prêter que les siens
+    const auto draw = [out, scaled, format] {
+        QBuffer buffer(&out->bytes);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer, format);
+        if (!format.isEmpty()) reader.setDecideFormatFromContent(false);
+        const QSize own = reader.size();
+        if (std::max(own.width(), own.height()) > img::kMaxDocumentSide) {
+            out->error = say(QT_TRANSLATE_NOOP("MainWindow", "Image trop grande."));
+            return;
+        }
+        if (const QSize size = scaled ? scaled(own) : QSize(); !size.isEmpty()) reader.setScaledSize(size);
+        out->image = reader.read();
+        if (out->image.isNull()) out->error = reader.errorString();
+    };
+    if (!svgAside(draw, error, seconds)) return {};
+    if (out->image.isNull()) error = out->error;
+    return out->image;
 }
 
 } // namespace imageio

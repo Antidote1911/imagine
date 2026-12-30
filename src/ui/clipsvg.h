@@ -25,7 +25,7 @@ Drawing copied(const QMimeData* data);
 bool offered(const QMimeData* data); // pour griser Coller, sans lire le dessin
 
 bool masked(const QByteArray& svg); // une découpe, un masque ou un filtre, que Qt peut ignorer sans le dire
-QImage pixels(const QByteArray& svg); // un pixel par unité ; vide : illisible ou trop grand
+QImage pixels(const QByteArray& svg, QString* why = nullptr); // un pixel par unité ; vide : illisible, trop grand ou trop long (why)
 
 // Les formes du dessin, placées dans un document de sa taille. why : pourquoi le tracé ou la forme n'est pas possible
 std::optional<img::Path> path(const QByteArray& svg, QString* why, QSize* size); // size : celle du dessin
