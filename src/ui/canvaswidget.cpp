@@ -6274,6 +6274,7 @@ void CanvasWidget::removeFinish(bool alt)
         return;
     }
     if (tools_->remove.afterEach && !area.subtract) {
+        const Session::Later later(session_);
         QApplication::setOverrideCursor(Qt::WaitCursor);
         session_->removeStrokes({std::move(area)}, tools_->remove);
         QApplication::restoreOverrideCursor();
@@ -6293,9 +6294,20 @@ bool CanvasWidget::commitRemove()
     const std::vector<img::RemoveArea> strokes = std::move(removeWaiting_);
     removeWaiting_.clear();
     removeChanged();
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    session_->removeStrokes(strokes, tools_->remove);
-    QApplication::restoreOverrideCursor();
+    {
+        const Session::Later later(session_);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        session_->removeStrokes(strokes, tools_->remove);
+        QApplication::restoreOverrideCursor();
+    }
+    // Abandonné en route : les traits attendent de nouveau, removeLive dit s'ils valent encore
+    if (session_->isWholeLate())
+        connect(session_, &Session::wholeEnded, this, [this, strokes, was = session_->history().stateId(session_->history().index())] {
+            session_->finishLate();
+            if (session_->history().stateId(session_->history().index()) != was || !removeWaiting_.empty()) return;
+            removeWaiting_ = strokes;
+            if (removeLive()) removeChanged();
+        }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     return true;
 }
 
