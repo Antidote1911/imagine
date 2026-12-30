@@ -31808,6 +31808,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>The target cannot be filled.</translation>
     </message>
     <message>
+        <source>Seule la zone de travail a été remplie : les pixels du calque vont trop loin au-delà.</source>
+        <translation>Only the canvas was filled: the layer&apos;s pixels reach too far beyond it.</translation>
+    </message>
+    <message>
         <source>La source de la Forme d&apos;historique a été supprimée : choisissez une nouvelle source dans le panneau Historique.</source>
         <translation>The History Brush source has been deleted: choose a new source in the History panel.</translation>
     </message>

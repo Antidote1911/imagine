@@ -6178,15 +6178,22 @@ img::Rect Session::fillTarget(img::Plane& target, const img::ToolColor& color, c
     return fillTarget(target, [&](const img::Rect& r) { return img::fillColor(target, r, gray, area, options); }, area);
 }
 
-img::Rect Session::unselectedFillArea() const
+img::Rect Session::unselectedFillArea(bool* canvasOnly, int aside) const
 {
     if (grayTarget() || doc_.hasSelection() || !doc_.hasActive()) return doc_.bounds();
-    // Les pixels du calque hors de la zone de travail aussi (PhotoCraft #17466), sauf s'ils sont si loin que la zone ne tiendrait
-    // pas en mémoire
+    // Les pixels du calque hors de la zone de travail aussi (PhotoCraft #17466). Deux points très éloignés suffisent à demander des
+    // Gio : au-delà de 2^27 pixels (2^25 pour un script, calculé d'un bloc), seulement si la zone prend moins d'un quart de la mémoire libre, et jamais plus de 2^29
     const auto size = [](const img::Rect& r) { return int64_t(r.w) * r.h; };
     const img::Rect own = img::contentBounds(*doc_.activeLayer());
     img::Rect whole = doc_.bounds().united(own);
-    if (size(whole) > std::max<int64_t>(size(doc_.bounds()), int64_t(1) << 27)) whole = doc_.bounds();
+    const int64_t most = std::max(size(doc_.bounds()), int64_t(1) << (aside ? 25 : 27));
+    if (const int64_t n = size(whole); n > most) {
+        const uint64_t bytes = uint64_t(n) * uint64_t(doc_.color.format.pixelBytes() + aside);
+        if (n > std::max(most, int64_t(1) << 29) || bytes > img::measureMemory().available / 4) {
+            whole = doc_.bounds();
+            if (canvasOnly) *canvasOnly = true;
+        }
+    }
     const int board = img::artboardOf(doc_, doc_.active());
     if (board < 0 || !doc_.layer(board).artboard) return whole;
     const img::Rect r = doc_.layer(board).artboard->rect;
@@ -6196,6 +6203,8 @@ img::Rect Session::unselectedFillArea() const
         if (i != board && doc_.layer(i).artboard && !doc_.layer(i).artboard->rect.intersected(r).empty()) return whole;
     return r.intersected(whole);
 }
+
+void Session::tellCanvasOnly() { emit refused(tr("Seule la zone de travail a été remplie : les pixels du calque vont trop loin au-delà.")); }
 
 // Couleurs indexées, pixels d'un calque : la table d'où un remplissage ne sort pas
 std::shared_ptr<const img::ColorTable> Session::indexedTable() const
@@ -6240,12 +6249,15 @@ bool Session::fill(const img::ToolColor& color, const img::FillOptions& options,
     }
     if (!pattern && quickMaskTargeted())
         if (const std::optional<float> gray = img::quickMaskFillGray(doc_.color, color)) ink = grayLevel(doc_.color, *gray); // #17487
-    const img::Rect area = unselectedFillArea(); // le motif garde l'origine de la zone de travail (PhotoCraft #17467)
+    bool canvasOnly = false;
+    const img::Rect area = unselectedFillArea(&canvasOnly); // le motif garde l'origine de la zone de travail (PhotoCraft #17467)
     const auto tiles = [&](const img::Rect& r) { return img::fillPattern(*target, r, *pattern, doc_.selection(), o, grayTarget()); };
     const img::Rect changed = pattern ? (spotTarget() ? fillTarget(*target, tiles, doc_.selection()) : tiles(area))
                               : spotTarget() ? fillTarget(*target, color, doc_.selection(), o)
                                              : img::fillColor(*target, area, ink, doc_.selection(), o);
-    return painted(changed, label);
+    const bool done = painted(changed, label);
+    if (done && canvasOnly) tellCanvasOnly();
+    return done;
 }
 
 bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern script, const img::FillOptions& options, const QString& label, QString* why)
@@ -6266,8 +6278,9 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
     if (grayTarget()) o.preserveTransparency = false;
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     o.table = indexedTable();
-    bool tooMany = false, done = false;
-    const auto paint = [&](img::Plane& p, const img::FillOptions& how) { return img::fillScripted(p, doc_.bounds(), pattern, script, doc_.selection(), how, grayTarget(), &tooMany, unselectedFillArea()); };
+    bool tooMany = false, done = false, canvasOnly = false;
+    const img::Rect zone = unselectedFillArea(&canvasOnly, 16);
+    const auto paint = [&](img::Plane& p, const img::FillOptions& how) { return img::fillScripted(p, doc_.bounds(), pattern, script, doc_.selection(), how, grayTarget(), &tooMany, zone); };
     if (allInks()) {
         // Un tracé qui demande trop de carreaux se sait avant de toucher aux encres
         img::Plane trial = *target;
@@ -6288,6 +6301,7 @@ bool Session::fillScripted(const img::Pattern& pattern, img::ScriptedPattern scr
                        .arg(img::kMaxPathTiles);
         return false;
     }
+    if (done && canvasOnly) tellCanvasOnly();
     return done;
 }
 
@@ -6365,7 +6379,8 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     if (!fillHistoryUsable())
         return tr("Remplir avec l'historique demande une source dans le mode colorimétrique et la profondeur du document : choisissez-en une "
                   "dans le panneau Historique.");
-    const img::Rect zone = area ? doc_.bounds() : unselectedFillArea();
+    bool canvasOnly = false;
+    const img::Rect zone = area ? doc_.bounds() : unselectedFillArea(&canvasOnly);
     img::FillOptions o = options;
     o.fillRule = true;
     o.restore = true;
@@ -6382,7 +6397,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     } else if (!src) {
         // Un calque de pixels que la source n'a pas y est transparent ; l'arrière-plan (après Aplatir l'image) y est blanc
         const img::Rgba8 none = layer->background ? img::Rgba8{255, 255, 255, 255} : img::Rgba8{0, 0, 0, 0};
-        painted(img::fillColor(*target, zone, none, where, o), label);
+        if (painted(img::fillColor(*target, zone, none, where, o), label) && canvasOnly) tellCanvasOnly();
         return {};
     }
     if (!from) return tr("La cible n'existait pas (pixels, masque ou couche) dans cet état d'historique.");
@@ -6390,7 +6405,7 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
         history_.takeUnreadable();
         return tr("Cet état d'historique n'a pas pu être relu sur le disque de travail. Le document n'a pas changé.");
     }
-    painted(img::fillFromPlane(*target, zone, *from, where, o), label);
+    if (painted(img::fillFromPlane(*target, zone, *from, where, o), label) && canvasOnly) tellCanvasOnly();
     return {};
 }
 
