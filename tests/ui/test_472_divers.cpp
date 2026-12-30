@@ -10,8 +10,7 @@ private slots:
     // L'encre prend la place de la sélection, en une étape ; Annuler rend la sélection (PhotoCraft #32125)
     void spotTakesSelection()
     {
-        Session s;
-        s.reset(img::Document(40, 30));
+        Session s(img::Document(40, 30), QStringLiteral("Nouveau"));
         s.combineSelection(img::Mask::rect(40, 30, {5, 5, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
         const int before = s.history().index();
         QSignalSpy changed(&s, &Session::selectionChanged);
@@ -88,9 +87,8 @@ private slots:
         select();
         QAction* command = w.command(QStringLiteral("select.selectAndMask"));
         QTRY_VERIFY(command->isEnabled() && s->canSelectAndMask());
-        const auto indexed = img::convertMode(s->doc(), img::ColorMode::Indexed, true, "Fond");
-        QVERIFY(indexed);
-        s->reset(*indexed);
+        s->doc().color.format.mode = img::ColorMode::Indexed;
+        emit s->layersChanged();
         select();
         QVERIFY(s->doc().hasSelection() && !s->canSelectAndMask() && !s->selectAndMaskMode());
         QTRY_VERIFY(!command->isEnabled());
