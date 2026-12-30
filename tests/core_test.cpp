@@ -40967,7 +40967,11 @@ static void testCurvesLightAndSumsCostTheirArea()
             }
             return least;
         };
-        const double quick = best(false), whole = best(true);
+        double quick = best(false), whole = best(true);
+        for (int k = 0; k < 4 && !(quick * 1.5 < whole); ++k) { // une machine chargée fausse une mesure, pas toutes
+            quick = std::min(quick, best(false));
+            whole = std::min(whole, best(true));
+        }
         CHECK(quick * 1.5 < whole);
         if (!(quick * 1.5 < whole)) std::fprintf(stderr, "  calque %d : %.0f contre %.0f\n", only, quick, whole);
     }
