@@ -1748,6 +1748,7 @@ struct Maps : EffectMaps, EffectFields {
     std::vector<Effect> effects; // effets actifs, dégradés cuits
     Map shape;
     std::optional<Rect> strokeBox; // rectangle de la forme, masques compris, où s'étend un contour en dégradé (tampons flottants)
+    std::vector<float> cover;      // EffectShape::Line : ce que le tracé couvre de chaque pixel, sans l'opacité du trait
 };
 
 // Une carte gardée par tuiles, sur la grille du document : deux versions d'une carte partagent les tuiles que rien n'a changées
@@ -2576,7 +2577,7 @@ namespace {
 
 // Le calque (contentBuf, sur la zone des cartes) et ses effets sur before (le dessous, sur r) : rend le résultat sur la zone
 // des cartes, avant l'opacité du calque
-Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float fillOpacity, const Buf& contentBuf, const Buf& before, Rect frame, Rect canvas, bool shapeOverride,
+Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float fillOpacity, const Buf& contentBuf, const Buf& before, Rect frame, Rect canvas, EffectShape from,
             bool blendInterior, std::optional<Rect> gradientBox, const float* vectorStroke, bool strokeOnCanvas, float textGamma)
 {
     const Rect big = M.area, r = before.rect;
@@ -2591,7 +2592,7 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     // Hors de la zone de travail, le remplissage garde sa couleur. Seule la forme
     // qui sert aux effets s'arrête au bord (PhotoCraft #16209).
     Map visible;
-    if (!shapeOverride && big.intersected(canvas) != big) {
+    if (from != EffectShape::Path && from != EffectShape::Layer && big.intersected(canvas) != big) {
         visible = M.shape;
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
@@ -2654,12 +2655,12 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     for (size_t i = 0; i < lay.px.size(); ++i) {
         const Px& p = contentBuf.px[i];
         float a = inside(shape.v[i]) ? contentFill : 0.f;
-        if (shapeOverride && a > 0) a *= std::min(p[3] / shape.v[i], 1.f); // l'alpha du contenu, comme le fond
+        if ((from == EffectShape::Path || from == EffectShape::Layer) && a > 0) a *= std::min(p[3] / shape.v[i], 1.f); // l'alpha du contenu, comme le fond
         lay.px[i] = {p[0], p[1], p[2], a};
     }
     // Quand la transparence ne fait pas la forme, l'alpha du calque se joint au Fond dans la formule des huit modes
     // spéciaux, comme sans effets. Le masque reste une couverture (PhotoCraft #25497).
-    const bool alphaAsFill = premerge && shapeOverride && fillIsSpecial(layerBlend);
+    const bool alphaAsFill = premerge && from == EffectShape::Layer && fillIsSpecial(layerBlend);
     if (premerge)
         for (size_t i = 0; i < lay.px.size(); ++i) {
             Px& p = lay.px[i];
@@ -2811,7 +2812,10 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
                 const float band = pixels.empty() ? std::clamp(outW + 0.5f - d[i], 0.f, 1.f)
                                                   : inside(shape.v[i]) ? 1.f : pixels[i] / 255.f;
                 float extent = band;
-                if (inside(shape.v[i]) && !premerge) extent *= outlineShare(shape.v[i], lay.px[i][3]);
+                if (inside(shape.v[i])) {
+                    if (premerge) extent *= M.cover.empty() ? 1.f : 0.f; // le dessous est déjà dans le calque
+                    else extent *= outlineShare(M.cover.empty() ? shape.v[i] : M.cover[i], lay.px[i][3]);
+                }
                 if (emboss) geometry[i] = std::max(geometry[i], extent);
                 float k = extent * st.opacity;
                 if (st.blend == BlendMode::Dissolve)
@@ -2898,7 +2902,7 @@ template <class F> void mixOpacity(const Buf& before, const Buf& work, BlendMode
 } // namespace
 
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect frame,
-                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox,
+                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, EffectShape from, bool blendInterior, std::optional<Rect> gradientBox,
                   const float* vectorStroke, bool strokeOnCanvas, float textGamma)
 {
     const Maps& M = static_cast<const Maps&>(maps);
@@ -2908,12 +2912,12 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     for (size_t i = 0; i < contentBuf.px.size(); ++i) contentBuf.px[i] = toStraight(content + i * 4);
     for (int y = 0; y < r.h; ++y)
         for (int x = 0; x < r.w; ++x) before.px[static_cast<size_t>(y) * r.w + x] = toStraight(out + y * stride + x * 4);
-    const Buf work = paintOn(M, style, layerBlend, fill8 / 255.f, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas, textGamma);
+    const Buf work = paintOn(M, style, layerBlend, fill8 / 255.f, contentBuf, before, frame, canvas, from, blendInterior, gradientBox, vectorStroke, strokeOnCanvas, textGamma);
     mixOpacity(before, work, layerBlend, opacity8 / 255.f, [&](int x, int y, const Px& o) { toPremul(o, out + y * stride + x * 4); });
 }
 
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
-                  PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
+                  PxF* out, Rect r, EffectShape from, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
                   const float* vectorStroke, bool strokeOnCanvas)
 {
     const Maps& M = static_cast<const Maps&>(maps);
@@ -2922,7 +2926,7 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     Buf contentBuf(M.area), before(r);
     std::copy_n(content, contentBuf.px.size(), contentBuf.px.begin());
     std::copy_n(out, before.px.size(), before.px.begin());
-    const Buf work = paintOn(M, style, layerBlend, fill, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas, exact.textGamma);
+    const Buf work = paintOn(M, style, layerBlend, fill, contentBuf, before, frame, canvas, from, blendInterior, gradientBox, vectorStroke, strokeOnCanvas, exact.textGamma);
     mixOpacity(before, work, layerBlend, opacity, [&](int x, int y, const Px& o) { out[static_cast<size_t>(y) * r.w + x] = o; });
 }
 
@@ -2931,10 +2935,10 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
 {
     if (big.w <= 0 || big.h <= 0 || r.empty()) return;
     const auto maps = computeEffectMaps(style, light, content, big, frame, shapeOverride);
-    paintEffects(*cropEffectMaps(*maps, big), style, layerBlend, opacity8, fill8, content, frame, canvas, out, stride, r, shapeOverride != nullptr, blendInterior);
+    paintEffects(*cropEffectMaps(*maps, big), style, layerBlend, opacity8, fill8, content, frame, canvas, out, stride, r, shapeOverride ? EffectShape::Layer : EffectShape::Content, blendInterior);
 }
 
-std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
+std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r, EffectShape from, bool soft)
 {
     const LayerMaps& M = static_cast<const LayerMaps&>(maps);
     auto C = std::make_shared<Maps>();
@@ -2955,6 +2959,13 @@ std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
         return o;
     };
     C->shape = cropMap(M.shape);
+    if (from == EffectShape::Line && !r.empty() && M.shape.valid()) {
+        C->cover.assign(C->shape.v.size(), 1);
+        Map wide(r.w + 2, r.h + 2, 0); // le bord d'un pixel se devine à ses voisins
+        if (!soft) M.shape.read(grown(r, 1), M.area, wide.v.data());
+        if (const std::vector<float> edge = edgeCoverage(wide); !edge.empty())
+            for (int y = 0; y < r.h; ++y) std::copy_n(edge.data() + static_cast<size_t>(y + 1) * static_cast<size_t>(wide.w) + 1, r.w, C->cover.data() + static_cast<size_t>(y) * static_cast<size_t>(r.w));
+    }
     for (const auto& list : M.per) {
         std::vector<Map>& out = C->per.emplace_back();
         for (const auto& m : list) out.push_back(cropMap(m));

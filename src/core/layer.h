@@ -389,6 +389,13 @@ Layer renderedFillLayer(const Layer& layer);
 // Masque temporaire ajusté à la grille des pixels si le calque de forme le demande.
 // Sans valeur, le masque d’origine convient tel quel.
 std::optional<VectorMask> alignedShapeMask(const Layer& layer);
+enum class EffectShape; // effects.h
+EffectShape effectShape(const Layer& layer, Rect canvas); // d'où vient la forme de ses effets
+// Le masque ou le tracé a un bord doux : ses pixels à demi couverts ne disent pas où il passe
+inline bool softEdge(const Layer& l) { return (l.mask && l.mask->shown()) || (l.vmask && (l.vmask->density < 1 || l.vmask->feather > 0)); }
+// La forme de ces effets sur r, sans le masque de fusion : l'alpha du calque, sur r agrandi d'un pixel, et la couverture du tracé
+// là où le fond est transparent (PhotoCraft effect_shape)
+std::vector<float> pathEffectShape(const Layer& layer, Rect r, Rect canvas, const std::vector<float>& alpha);
 // Le gamma où le calque se fond : celui de Couleurs… pour un texte, sinon 1 (PhotoCraft text_gamma)
 float textGamma(const Layer& layer);
 

@@ -10,6 +10,7 @@
 #include "fileinfodialog.h"
 
 #include "core/xmp.h"
+#include "core/fileformat.h"
 #include "core/gif.h"
 #include "core/gps.h"
 #include "core/heiffile.h"
@@ -582,15 +583,8 @@ OwnFilesOnly::~OwnFilesOnly() { --ownFilesOnly; }
 bool svgRefused(const QByteArray& bytes)
 {
     if (ownFilesOnly == 0) return false;
-    QByteArray text = bytes;
-    if (bytes.startsWith("\x1f\x8b")) { // .svgz
-        std::vector<uint8_t> out;
-        std::string why;
-        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return true;
-        text = arrayOf(out);
-    }
     // Le même lecteur XML que celui de Qt SVG : il s'arrête à la même erreur
-    QXmlStreamReader xml(text);
+    QXmlStreamReader xml(plainSvg(bytes));
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
         if (token == QXmlStreamReader::ProcessingInstruction && xml.processingInstructionTarget() == QLatin1String("xml-stylesheet")) return true;
@@ -650,14 +644,8 @@ QByteArray ownSvg(const QByteArray& bytes, bool* lost)
 
 bool svgLosesImage(const QByteArray& bytes)
 {
-    QByteArray text = bytes;
-    if (bytes.startsWith("\x1f\x8b")) { // .svgz
-        std::vector<uint8_t> out;
-        std::string why;
-        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return false;
-        text = arrayOf(out);
-    }
-    QXmlStreamReader xml(text);
+    if (!svgTrap(bytes).isEmpty()) return false; // sa lecture le refusera, et dira pourquoi
+    QXmlStreamReader xml(plainSvg(bytes));
     if (!xml.readNextStartElement() || xml.name() != QLatin1String("svg")) return false;
     while (!xml.atEnd()) {
         if (xml.readNext() != QXmlStreamReader::StartElement || xml.name() != QLatin1String("image")) continue;
@@ -680,14 +668,7 @@ bool svgLosesImage(const QByteArray& bytes)
 
 QSize svgPageSize(const QByteArray& bytes, QSize drawn)
 {
-    QByteArray text = bytes;
-    if (bytes.startsWith("\x1f\x8b")) { // .svgz
-        std::vector<uint8_t> out;
-        std::string why;
-        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return {};
-        text = arrayOf(out);
-    }
-    QXmlStreamReader xml(text);
+    QXmlStreamReader xml(plainSvg(bytes));
     if (!xml.readNextStartElement() || xml.name() != QLatin1String("svg")) return {};
     // Un côté : sa longueur à 72 pixels par pouce ; 0 s'il manque, -1 en pixels ou en % : la page garde alors sa taille (PhotoCraft #31734)
     const auto side = [&](const char* name) {
@@ -827,7 +808,9 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     const bool jxl = !jp2 && (format.isEmpty() ? img::isJxl(bytes) : format == "jxl");
     const bool heif = !jp2 && !jxl && (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif");
     std::optional<img::FlatReader> tiles; // OpenEXR, HEIF, JPEG XL, JPEG 2000 : les bandes passent du décodeur aux tuiles
+    const auto tooLong = [](const QSize& s) { return std::max(s.width(), s.height()) > img::kMaxDocumentSide; };
     const img::FlatSink bands{[&](const img::FlatImage& described) {
+                                  if (tooLong({described.width, described.height})) return false;
                                   if (static_cast<double>(described.pixels()) * described.format.pixelBytes() > 32e9) return false; // comme FlatImage::allocate
                                   flat = described.described();
                                   tiles.emplace(described);
@@ -888,6 +871,10 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
                 error = QString::fromStdString(why);
                 return false;
             }
+            if (tooLong({flat.width, flat.height})) {
+                error = tr("Image trop grande.");
+                return false;
+            }
             if (warnings)
                 for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
             doc = img::documentFromFlat(flat, background, layer);
@@ -895,6 +882,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         }
     }
 
+    if (error = svgTrap(data); !error.isEmpty()) return false;
     if (svgRefused(data)) {
         error = tr("ce SVG montre un autre fichier : il ne s'ouvre pas pendant un pilotage externe");
         return false;
@@ -914,6 +902,12 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     const bool animatedWebp = isWebp(data) && data.size() > 20 && data.mid(12, 4) == "VP8X" && (data[20] & 2);
     const bool turned = !asStored || !(jpeg || data.startsWith("\x89PNG") || (isWebp(data) && !animatedWebp));
     reader.setAutoTransform(turned); // orientation EXIF
+    // Un en-tête abîmé peut annoncer des millions de pixels sur une rangée : bien plus de tuiles que d'image, et un document
+    // qu'aucun format ne reprendrait
+    if (tooLong(reader.size())) {
+        error = tr("Image trop grande.");
+        return false;
+    }
     if (openJpeg) {
         const QSize size = reader.size();
         if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&

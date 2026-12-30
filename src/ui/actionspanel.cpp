@@ -1139,6 +1139,8 @@ void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& value
                 // De même qu'un entier, mais d'un seul côté de zéro
                 if (const double limit = real->property(kRecordedLimit).toDouble(); limit > 0)
                     real->setRange(std::min(real->minimum(), std::max(0.0, x.toDouble())), std::max(real->maximum(), std::min(limit, x.toDouble())));
+                // Un pourcentage à décimales d'un .atn, dans un champ qui n'en montre pas d'habitude
+                if (const int most = real->property(kRecordedDecimals).toInt(); most > real->decimals() && x.toDouble() != std::floor(x.toDouble())) real->setDecimals(most);
                 real->setValue(x.toDouble());
             }
             else if (auto* whole = qobject_cast<QSpinBox*>(s)) setRecorded(whole, qRound(x.toDouble())); // Recouvrement de Photoshop peut avoir une fraction

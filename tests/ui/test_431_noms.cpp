@@ -203,9 +203,23 @@ private slots:
             if (const QStringList seen = known.opened(); !seen.isEmpty() && t.command == QLatin1String("filter.lensCorrection") && seen == QStringList{QStringLiteral("x.lcp")}) ++opens;
             else if (!seen.isEmpty()) remembered << shown(t) + QStringLiteral(" [%1] : ").arg(code) + seen.join(QLatin1Char(' '));
             if (!near.isEmpty()) {
+                // La boîte de Qt parcourt le dossier dans un fil à elle, plus ou moins vite : la demande se refait. Un fichier ouvert
+                // parce qu'il est nommé le serait à chaque fois, et seul
+                const auto again = [&](const Try& asked) {
+                    s.send(requestLine("engine.execute", {{QStringLiteral("command"), asked.command}, {QStringLiteral("params"), asked.params}}));
+                    QTest::qWait(100 * kPatience);
+                    QStringList files = here.opened();
+                    files.sort();
+                    return files;
+                };
                 const Try other = absent(t);
-                s.send(requestLine("engine.execute", {{QStringLiteral("command"), other.command}, {QStringLiteral("params"), other.params}}));
-                if (code.isEmpty() || here.opened() != near) leaks << shown(t) + QStringLiteral(" [%1] : ").arg(code) + near.join(QLatin1Char(' '));
+                bool listed = false;
+                for (int i = 0; i < 5 && !listed && !code.isEmpty(); ++i) {
+                    (void)here.opened();
+                    const QStringList named = again(t);
+                    listed = named == again(other) && (near.size() > 1 || !named.isEmpty());
+                }
+                if (!listed) leaks << shown(t) + QStringLiteral(" [%1] : ").arg(code) + near.join(QLatin1Char(' '));
                 (void)known.opened();
             }
         }

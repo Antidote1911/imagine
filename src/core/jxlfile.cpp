@@ -402,7 +402,10 @@ std::vector<uint8_t> encode(const FlatBands& bands, int quality, bool converted,
     } else {
         // Échelle de JxlEncoderDistanceFromQuality, également pour les versions antérieures à 0.9.
         const float q = static_cast<float>(std::max(quality, 1));
-        const float distance = q >= 30 ? .1f + (100 - q) * .09f : (53.f / 3000 * q - 23.f / 20) * q + 25;
+        float distance = q >= 30 ? .1f + (100 - q) * .09f : (53.f / 3000 * q - 23.f / 20) * q + 25;
+        // Dans l'espace de libjxl, la même distance perd un peu plus que dans celui du fichier : la moitié garde ce que la
+        // qualité choisie gardait, pour un fichier deux à trois fois plus léger
+        if (converted) distance *= .5f;
         if (JxlEncoderSetFrameDistance(settings, distance) != JXL_ENC_SUCCESS) return bad();
     }
     if (!f.exif.empty()) { // boîte « Exif » : l'adresse du bloc TIFF, puis lui
