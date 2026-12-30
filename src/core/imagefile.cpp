@@ -1,4 +1,5 @@
 #include "imagefile.h"
+#include "memory.h"
 #include "tilescratch.h"
 
 #include "effects.h"
@@ -626,12 +627,19 @@ FlatImage describe(const Document& doc)
     return out;
 }
 
+// L'image composée pour en chercher la transparence, gardée pour ne pas la composer une seconde fois
+struct Composed {
+    std::vector<uint8_t> px; // au format du document ; vide : rien n'est gardé
+    size_t row = 0;          // octets d'une rangée
+};
+
 // Les rangées du document à partir de y0 : autant que out en a
-void documentRows(const Document& doc, int y0, FlatImage& out)
+void documentRows(const Document& doc, int y0, FlatImage& out, const Composed* composed = nullptr)
 {
     const auto n = static_cast<size_t>(out.format.channels());
-    constexpr int kBand = 32;
-    parallelFor(static_cast<size_t>((out.height + kBand - 1) / kBand), [&](size_t k) {
+    if (composed && !composed->px.empty()) std::copy_n(composed->px.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(y0) * composed->row), static_cast<size_t>(out.height) * composed->row, out.px.begin());
+    else parallelFor(static_cast<size_t>((out.height + 31) / 32), [&](size_t k) {
+        constexpr int kBand = 32;
         const int top = static_cast<int>(k) * kBand;
         const Rect r{0, y0 + top, out.width, std::min(kBand, out.height - top)};
         std::vector<float> v(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * n);
@@ -662,7 +670,8 @@ FlatImage flatFromDocument(const Document& doc)
     return out;
 }
 
-bool documentOpaque(const Document& doc)
+// keep : si l'image est opaque, elle y reste, quand un quart de la mémoire libre y suffit
+static bool opaqueImage(const Document& doc, Composed* keep)
 {
     const int w = doc.width(), h = doc.height();
     std::atomic<bool> clear{false};
@@ -689,6 +698,14 @@ bool documentOpaque(const Document& doc)
     const auto n = static_cast<size_t>(doc.color.format.channels());
     const SampleType sample = doc.color.format.sample;
     constexpr int kBand = 64;
+    if (keep) {
+        keep->row = static_cast<size_t>(w) * static_cast<size_t>(doc.color.format.pixelBytes());
+        const uint64_t bytes = static_cast<uint64_t>(keep->row) * static_cast<uint64_t>(h);
+        try {
+            if (bytes <= measureMemory().available / 4) keep->px.resize(static_cast<size_t>(bytes));
+        } catch (const std::bad_alloc&) { // composée deux fois
+        }
+    }
     parallelFor(static_cast<size_t>((h + kBand - 1) / kBand), [&](size_t k) {
         if (clear) return;
         const Rect r{0, static_cast<int>(k) * kBand, w, std::min(kBand, h - static_cast<int>(k) * kBand)};
@@ -702,9 +719,16 @@ bool documentOpaque(const Document& doc)
             clear = true;
             return;
         }
+        if (keep && !keep->px.empty()) {
+            uint8_t* const o = keep->px.data() + static_cast<size_t>(r.y) * keep->row;
+            for (size_t i = 0; i < v.size(); ++i) writeSample(o, sample, static_cast<int>(i), v[i]);
+        }
     });
+    if (keep && clear) keep->px = {};
     return !clear;
 }
+
+bool documentOpaque(const Document& doc) { return opaqueImage(doc, nullptr); }
 
 // ---------------------------------------------------------------- conversions
 
@@ -945,17 +969,18 @@ FlatImage forFile(const Document& doc, FileTraits traits)
 FlatBands fileBands(const Document& doc, FileTraits traits)
 {
     auto raw = std::make_shared<FlatImage>(describe(doc));
-    raw->alpha = !documentOpaque(doc);
+    const auto composed = std::make_shared<Composed>();
+    raw->alpha = !opaqueImage(doc, composed.get());
     auto kept = std::make_shared<std::vector<ColorTransformPtr>>();
     FlatBands bands;
-    const auto make = [&doc, traits, raw, kept](int y, int n, FlatImage& out) {
+    const auto make = [&doc, traits, raw, kept, composed](int y, int n, FlatImage& out) {
         std::vector<uint8_t> px = std::move(out.px);
         std::vector<FlatImage::Extra> extras = std::move(out.extras);
         out = *raw;
         out.px = std::move(px);
         if (extras.size() == out.extras.size()) out.extras = std::move(extras);
         if (!out.allocate(raw->width, n, raw->format)) return false;
-        documentRows(doc, y, out);
+        documentRows(doc, y, out, composed.get());
         struct Keeping {
             std::vector<ColorTransformPtr>* was;
             ~Keeping() { keptTransforms = was; }

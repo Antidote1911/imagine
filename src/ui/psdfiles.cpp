@@ -33,10 +33,10 @@ namespace {
 uint64_t fixedBudget = 0;
 
 // Image du document entier en petit (160 px au plus, sur du blanc), comme celle de PhotoCraft
-img::PsdWriteOptions::Thumbnail thumbnail(const img::Document& doc)
+constexpr int kThumbnail = 160;
+img::PsdWriteOptions::Thumbnail thumbnail(const QImage& small)
 {
-    constexpr int kSide = 160;
-    const QImage image = imageio::filePreview(doc, kSide).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    const QImage image = small.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     if (image.isNull()) return {};
     QImage opaque(image.size(), QImage::Format_RGB32);
     for (int y = 0; y < image.height(); ++y) {
@@ -227,7 +227,18 @@ bool write(const QString& path, const img::Document& doc, QString& error, QStrin
     options.embedProfile = embedProfile;
     options.maximizeCompatibility = maximize.value_or(prefs.maximizePsd != 1);
     options.merged = merged;
-    if (preview.value_or(prefs.imagePreviews != 1)) options.thumbnail = thumbnail(doc);
+    if (preview.value_or(prefs.imagePreviews != 1)) {
+        // Des rangées de l'image fusionnée quand l'écriture la compose, sinon composée à part
+        const auto sum = std::make_shared<std::optional<imageio::ThumbnailSum>>();
+        options.later.begin = [sum, &doc] { sum->emplace(doc.width(), doc.height(), kThumbnail); };
+        options.later.add = [sum](const uint8_t* px, int y, int rows) { (*sum)->add(px, y, rows); };
+        options.later.finish = [sum, &doc] {
+            if (!*sum || !(*sum)->whole()) return thumbnail(imageio::filePreview(doc, kThumbnail));
+            QImage image = (*sum)->image();
+            imageio::convertToSrgb(image, imageio::shownProfile(doc));
+            return thumbnail(image);
+        };
+    }
     // Le paquet du fichier d'origine, avec les seuls champs que Fichier › Informations a changés
     options.xmp = img::documentXmp(doc);
     uint64_t reopening = 0;

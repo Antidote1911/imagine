@@ -1535,8 +1535,7 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     if (!xmp.empty()) add(1060, Bytes(xmp.begin(), xmp.end()));
     if (doc.exif && !stored(doc, 1058)) // le bloc de la photo ; celui d'un PSD est déjà dans ses ressources
         if (Bytes exif = exportExif(*doc.exif, doc.resolution, doc.width(), doc.height()); !exif.empty()) add(1058, std::move(exif));
-    if (!out.options.thumbnail.jpeg.empty()) {
-        const PsdWriteOptions::Thumbnail& t = out.options.thumbnail;
+    if (const PsdWriteOptions::Thumbnail t = out.options.later.finish ? out.options.later.finish() : out.options.thumbnail; !t.jpeg.empty()) {
         Writer w;
         const auto row = static_cast<uint32_t>((t.width * 24 + 31) / 32 * 4);
         w.u32(1); // JPEG
