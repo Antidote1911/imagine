@@ -150,6 +150,7 @@ private:
     retouch::StrokeCells::Map tones_; // Densité − et + : ce que le trait a fait de chaque pixel
     bool wetMeasured_ = false; // Remplacement de couleur aux Bords humides : measuredWetEdges
     std::vector<float> dabCoverage_, working_, result_; // couverture d'un tampon, zone qu'il lit et ce qu'il en fait
+    std::vector<float> detailBlur_; // Protéger les détails : le flou des lignes, gardé d'un tampon au suivant
     std::vector<uint8_t> underTip_; // Remplacement de couleur aux limites reliées : les pixels sous la pointe, même hors de la sélection
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
     int carryRadius_ = 0;
