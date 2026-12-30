@@ -38,7 +38,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.48.0
+### Version 0.49.0
 
 - [x] Cylindre sur un texte (#28577) et Tsume (#32330), série 454 (`test_483_objetsa.cpp`) : panneau Caractère, styles, actions,
       PSD et
