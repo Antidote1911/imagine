@@ -14,6 +14,7 @@
 #include <QOpenGLWidget>
 
 #include <array>
+#include <memory>
 #include <unordered_map>
 
 class CanvasWidget;
@@ -56,7 +57,7 @@ private:
     void releaseResources();
 
     CanvasWidget* canvas_;
-    QOpenGLShaderProgram tiles_, checker_, shadow_;
+    std::unique_ptr<QOpenGLShaderProgram> tiles_, checker_, shadow_; // refaits avec le contexte
     QOpenGLBuffer vbo_;
     QOpenGLVertexArrayObject vao_;
     std::unordered_map<uint64_t, Texture> textures_;

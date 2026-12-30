@@ -226,9 +226,9 @@ void GlView::releaseResources()
     makeCurrent();
     for (const auto& [key, t] : textures_) glDeleteTextures(1, &t.id);
     textures_.clear();
-    tiles_.removeAllShaders();
-    checker_.removeAllShaders();
-    shadow_.removeAllShaders();
+    tiles_.reset();
+    checker_.reset();
+    shadow_.reset();
     vbo_.destroy();
     vao_.destroy();
     doneCurrent();
@@ -242,12 +242,14 @@ void GlView::initializeGL()
     connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &GlView::releaseResources, Qt::UniqueConnection);
     textures_.clear();
 
-    for (QOpenGLShaderProgram* program : {&tiles_, &checker_, &shadow_}) {
-        program->removeAllShaders();
+    for (auto* made : {&tiles_, &checker_, &shadow_}) {
+        // Un programme dont le contexte a disparu ne se relie plus jamais : il en faut un neuf
+        *made = std::make_unique<QOpenGLShaderProgram>();
+        QOpenGLShaderProgram* const program = made->get();
         program->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertex);
-        program->addShaderFromSourceCode(QOpenGLShader::Fragment, program == &tiles_     ? kTileFragment
-                                                                  : program == &checker_ ? kCheckerFragment
-                                                                                         : kShadowFragment);
+        program->addShaderFromSourceCode(QOpenGLShader::Fragment, made == &tiles_     ? kTileFragment
+                                                                  : made == &checker_ ? kCheckerFragment
+                                                                                      : kShadowFragment);
         program->bindAttributeLocation("position", 0);
         program->bindAttributeLocation("texcoord", 1);
         program->link();
@@ -266,7 +268,7 @@ void GlView::paintGL()
     glClear(GL_COLOR_BUFFER_BIT);
 
     const CanvasWidget::Frame frame = canvas_->frame(rect());
-    if (!frame.document.isEmpty() && tiles_.isLinked() && checker_.isLinked()) {
+    if (!frame.document.isEmpty() && tiles_ && tiles_->isLinked() && checker_->isLinked()) {
         // Sommets : le damier d'abord, puis un rectangle par tuile. Coordonnées en pixels de la vue.
         const int pageSide = pageTiles() * kTextureSide;
         std::vector<Vertex> vertices;
@@ -291,15 +293,15 @@ void GlView::paintGL()
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(2 * sizeof(float)));
 
         glDisable(GL_DEPTH_TEST);
-        if (shadow_.isLinked() && canvas_->showsShadow()) {
+        if (shadow_->isLinked() && canvas_->showsShadow()) {
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            shadow_.bind();
-            shadow_.setUniformValue("matrix", matrix);
-            shadow_.setUniformValue("box", QVector4D(static_cast<float>(shade.left()), static_cast<float>(shade.top()),
+            shadow_->bind();
+            shadow_->setUniformValue("matrix", matrix);
+            shadow_->setUniformValue("box", QVector4D(static_cast<float>(shade.left()), static_cast<float>(shade.top()),
                                                      static_cast<float>(shade.right()), static_cast<float>(shade.bottom())));
-            shadow_.setUniformValue("sigma", static_cast<float>(CanvasWidget::kShadowSigma));
-            shadow_.setUniformValue("strength", static_cast<float>(CanvasWidget::kShadowStrength));
+            shadow_->setUniformValue("sigma", static_cast<float>(CanvasWidget::kShadowSigma));
+            shadow_->setUniformValue("strength", static_cast<float>(CanvasWidget::kShadowStrength));
             glDrawArrays(GL_TRIANGLES, static_cast<GLint>(vertices.size() - 6), 6);
         }
         glDisable(GL_BLEND);
@@ -311,27 +313,27 @@ void GlView::paintGL()
             program.setUniformValue("light", rgb(c.cell ? c.light : QColor(Qt::white)));
             program.setUniformValue("dark", rgb(c.cell ? c.dark : QColor(Qt::white)));
         };
-        checker_.bind();
-        checker_.setUniformValue("matrix", matrix);
-        setChecker(checker_);
+        checker_->bind();
+        checker_->setUniformValue("matrix", matrix);
+        setChecker(*checker_);
         glDrawArrays(GL_TRIANGLES, 0, 6);
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // alpha prémultiplié
-        tiles_.bind();
-        tiles_.setUniformValue("matrix", matrix);
-        setChecker(tiles_);
-        tiles_.setUniformValue("tile", 0);
+        tiles_->bind();
+        tiles_->setUniformValue("matrix", matrix);
+        setChecker(*tiles_);
+        tiles_->setUniformValue("tile", 0);
         glActiveTexture(GL_TEXTURE0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        tiles_.setUniformValue("side", static_cast<float>(pageSide));
+        tiles_->setUniformValue("side", static_cast<float>(pageSide));
         double footprint = 0;
         if (frame.smooth && !frame.tiles.empty()) {
             const CanvasWidget::TileQuad& q = frame.tiles.front();
             footprint = std::min(2.0, q.source.width() / (q.target.width() * devicePixelRatioF()));
             if (footprint < 1.0001) footprint = 0;
         }
-        tiles_.setUniformValue("footprint", static_cast<float>(footprint));
+        tiles_->setUniformValue("footprint", static_cast<float>(footprint));
         const GLint filter = frame.smooth ? GL_LINEAR : GL_NEAREST;
         int first = 6;
         for (const CanvasWidget::TileQuad& q : frame.tiles) {
@@ -362,7 +364,7 @@ void GlView::paintGL()
         glDisableVertexAttribArray(0);
         glDisableVertexAttribArray(1);
         vbo_.release();
-        tiles_.release();
+        tiles_->release();
         glDisable(GL_BLEND);
 
         // Les textures qui ne servent plus sont rendues quand il y en a trop
