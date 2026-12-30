@@ -57384,7 +57384,8 @@ static void testColor()
 
 // ---------------------------------------------------------------- Image › Mode, comparé à PhotoCraft
 // tests/fixtures/modes.txt : sorties de PhotoCraft (photocraft-engine-core) sur la même petite image. Une ligne de titre
-// (nom, mode, bits, profil, nombre de calques), puis les octets en hexadécimal.
+// (nom, mode, bits, profil, nombre de calques), puis les octets en hexadécimal. Couleurs indexées : refaites avec PhotoCraft
+// 0af470162c (quantize.rs et le corps de image.mode.indexedColor)
 struct ModeCase {
     std::vector<std::string> head;
     std::string body;
@@ -57465,17 +57466,10 @@ static bool sameAsCase(const Document& d, const std::string& name, float tol, bo
     if (worst > tol) std::printf("  %s : écart de %.5f (%.2f/255) au pixel %zu, couche %zu : %g au lieu de %g\n", name.c_str(), worst, worst * 255, at / static_cast<size_t>(n), at % static_cast<size_t>(n), got[at], readSample(want.data(), f.sample, static_cast<int>(at)));
     return worst <= tol;
 }
-// sorted : les premières couleurs, imposées, sont rangées du blanc au noir depuis ces relevés (PhotoCraft #29055)
-// matte : l'entrée transparente, blanche dans ces relevés, a depuis la couleur du cache (PhotoCraft #29063)
-static bool sameTable(const Document& d, const std::string& name, size_t sorted = 0, std::optional<Rgb8> matte = {})
+static bool sameTable(const Document& d, const std::string& name)
 {
     const ModeCase& c = modeCases().at(name + ".table");
-    std::vector<uint8_t> want = hexBytes(c.body);
-    std::vector<Rgb8> head;
-    for (size_t i = 0; i < sorted; ++i) head.push_back({want[i * 3], want[i * 3 + 1], want[i * 3 + 2]});
-    std::ranges::sort(head, std::greater<>());
-    for (size_t i = 0; i < sorted; ++i) std::ranges::copy(head[i], want.begin() + static_cast<std::ptrdiff_t>(i * 3));
-    if (matte) std::ranges::copy(*matte, want.begin() + 3 * std::stoi(c.head[2]));
+    const std::vector<uint8_t> want = hexBytes(c.body);
     std::vector<uint8_t> got;
     for (const auto& v : d.color.table->colors) got.insert(got.end(), v.begin(), v.end());
     const bool ok = got == want && c.head[2] == std::to_string(d.color.table->transparent);
@@ -57586,23 +57580,13 @@ static void testColorModes()
             o.palette = pal, o.colors = colors, o.forced = forced, o.dither = dither, o.transparency = colors != 40;
             CHECK(convertToIndexed(d, o, "Index", "Fond"));
             const std::string name = std::string("indexed.") + pn + "." + n;
-            // Ces relevés laissaient les pixels opaques prendre l'entrée transparente, qui comptait aussi dans le pas du tramage : avec
-            // les couleurs imposées sans blanc en tête, la recherche des entrées s'y compare avec elle, et la commande sans elle (#29063)
-            const int none = d.color.table->transparent;
-            if (none >= 0 && forced != ForcedColors::BlackWhite) {
+            // Aucun pixel opaque ne prend l'entrée transparente (PhotoCraft #29063)
+            if (const int none = d.color.table->transparent; none >= 0) {
                 CHECK((d.color.table->colors[static_cast<size_t>(none)] == Rgb8{255, 255, 255}));
-                const Document from = modeDocument(nullptr, true);
-                std::vector<RgbaF> px(static_cast<size_t>(kModeW * kModeH));
-                readNative(from.layer(0).pixels, from.color, from.bounds(), px.data()->data());
-                quantize(px, kModeW, d.color.table->colors, dither, o.amount, none);
-                Document before = d;
-                writeNative(before.layer(0).pixels, before.color, before.bounds(), px.data()->data());
-                CHECK(sameAsCase(before, name, 0));
                 for (int y = 0; y < kModeH; ++y)
                     for (int x = 0; x < kModeW; ++x) CHECK(d.color.indices->at(x, y) != none);
-            } else CHECK(sameAsCase(d, name, 0));
-            const bool computed = pal == PaletteKind::Selective || pal == PaletteKind::Perceptual || pal == PaletteKind::Adaptive;
-            CHECK(sameTable(d, name, computed && forced == ForcedColors::Primaries ? 8 : 0));
+            }
+            CHECK(sameAsCase(d, name, 0) && sameTable(d, name));
         }
     {
         Document d = modeDocument();
@@ -57610,7 +57594,7 @@ static void testColorModes()
         IndexedOptions o;
         o.colors = 32, o.amount = 1, o.matte = std::array<float, 3>{0x33 / 255.f, 0x66 / 255.f, 0x99 / 255.f};
         CHECK(convertToIndexed(d, o, "Index", "Fond"));
-        CHECK(sameAsCase(d, "indexed.matte", 0) && sameTable(d, "indexed.matte", 0, Rgb8{0x33, 0x66, 0x99}));
+        CHECK(sameAsCase(d, "indexed.matte", 0) && sameTable(d, "indexed.matte"));
         // Les couleurs imposées, du blanc au noir en tête de la table (#29055)
         for (const PaletteKind kind : {PaletteKind::Exact, PaletteKind::Perceptual, PaletteKind::Selective, PaletteKind::Adaptive})
             for (const ForcedColors forced : {ForcedColors::Primaries, ForcedColors::Web}) {
