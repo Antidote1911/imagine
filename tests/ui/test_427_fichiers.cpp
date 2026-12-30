@@ -371,7 +371,7 @@ private slots:
             image.save(path);
             return path;
         };
-        const QString red = picture("rouge.png", Qt::red), blue = picture("bleu é.png", Qt::blue);
+        const QString red = picture("rouge 1.png", Qt::red), blue = picture("bleu é 1.png", Qt::blue);
         const auto add = footage("addVideoLayer", red), replace = footage("replaceFootage", blue);
         QVERIFY(!kept(add) && !kept(replace) && same(add, "addVideoLayer") && same(replace, "replaceFootage"));
         MainWindow w;

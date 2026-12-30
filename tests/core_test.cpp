@@ -59776,8 +59776,10 @@ static void testColorModes()
             Document saved = each;
             saved.channels.push_back({});
             saved.channels.back().name = "Alpha 1";
-            saved.channels.back().mask = std::make_shared<Mask>(4, 4);
-            CHECK(PSDTEST(saved));
+            std::string error;
+            Document back;
+            CHECK(readPsd(writePsd(saved, error), back, error) && back.layerCount() == 1 && back.layer(0).locks == 0 && !back.layer(0).background);
+            CHECK(back.layerCount() == 1 && back.layer(0).pixels.pixel(0, 0).a == 0 && back.layer(0).pixels.pixel(1, 1).a == 255);
             CHECK(profile ? convertToProfile(each, IccProfile::builtin("srgb"), {}) : convertMode(each, ColorMode::Rgb, false, "Fond"));
             CHECK(each.layer(0).locks == 0 && each.layer(0).pixels.pixel(0, 0).a == 0);
         }
