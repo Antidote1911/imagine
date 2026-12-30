@@ -40,6 +40,8 @@ public:
     {
         if (!d.cmykProfile.empty()) inks = IccProfile::parse(d.cmykProfile);
         if (inks) inkSpace_ = cmykSpaceFor(inks);
+        if (d.format == 4) mixing_ = ColorMode::Cmyk;
+        else if (d.format == 5) mixing_ = ColorMode::Lab;
         // Les pages (Publisher) l'une à côté de l'autre
         double w = 0, h = 0;
         for (size_t i = 0; i < d.spreads.size(); ++i) {
@@ -95,6 +97,7 @@ public:
 private:
     const AffinityOptions& options_;
     std::shared_ptr<const CmykSpace> inkSpace_;
+    ColorMode mixing_ = ColorMode::Rgb; // où se mélangent les dégradés
     Rect canvas_;
     Matrix toDoc_; // des pixels de la page à ceux du document
     uint64_t budget_ = kPixelBytes;
@@ -599,13 +602,79 @@ private:
         bool opaque = true;
         for (size_t i = 0; i < g.stops.size(); ++i) {
             const auto& s = g.stops[i];
-            f.stops.emplace_back(static_cast<float>(s.offset), color(s.color));
             f.opacity.emplace_back(static_cast<float>(s.offset), static_cast<float>(s.color.alpha));
             opaque &= s.color.alpha >= 1;
             if (i + 1 < g.stops.size()) f.midpoints.push_back(static_cast<float>(s.middle()));
         }
         if (opaque) f.opacity.clear();
         else f.opacityMidpoints = f.midpoints;
+        if (mixing_ != ColorMode::Cmyk && mixing_ != ColorMode::Lab) {
+            for (const auto& s : g.stops) f.stops.emplace_back(static_cast<float>(s.offset), color(s.color));
+            return;
+        }
+        // Affinity mélange les arrêts dans l'espace du document : des arrêts de plus y suivent la courbe
+        for (size_t i = 0; i < g.stops.size(); ++i) {
+            const auto& s = g.stops[i];
+            const auto t = static_cast<float>(s.offset);
+            if (i > 0) {
+                const auto& p = g.stops[i - 1];
+                const auto from = static_cast<float>(p.offset), middle = from + (t - from) * std::clamp(f.midpoints[i - 1], 0.05f, 0.95f);
+                const Mix a = mix(p.color), b = mix(s.color), half = between(a, b, 0.5f);
+                between(f, from, a, middle, half, 0);
+                if (middle > from && t > middle) f.stops.emplace_back(middle, shown(half));
+                between(f, middle, half, t, b, 0);
+            }
+            f.stops.emplace_back(t, color(s.color));
+        }
+        f.midpoints.clear();
+    }
+
+    using Mix = std::array<float, 4>; // une couleur dans l'espace du document : encres, ou Lab
+
+    Mix mix(const af::Color& c)
+    {
+        const bool ink = mixing_ == ColorMode::Cmyk;
+        if (c.model == (ink ? af::Color::Model::Cmyk : af::Color::Model::Lab)) {
+            Mix out{};
+            for (size_t k = 0; k < (ink ? 4 : 3); ++k) out[k] = static_cast<float>(ink ? std::clamp(c.v[k], 0.0, 1.0) : std::clamp(c.v[k], k ? -128.0 : 0.0, k ? 127.0 : 100.0));
+            return out;
+        }
+        if (ink) return rgbToCmyk(color(c), inkSpace_.get());
+        const std::array<float, 3> lab = srgbToLab(color(c));
+        return {lab[0], lab[1], lab[2], 0};
+    }
+
+    std::array<float, 3> shown(const Mix& m) const
+    {
+        std::array<float, 3> rgb = mixing_ == ColorMode::Cmyk ? cmykToRgb(m, inkSpace_.get()) : labToSrgb({m[0], m[1], m[2]});
+        for (float& v : rgb) v = std::clamp(v, 0.f, 1.f);
+        return rgb;
+    }
+
+    static Mix between(const Mix& a, const Mix& b, float t)
+    {
+        Mix out;
+        for (size_t k = 0; k < 4; ++k) out[k] = a[k] + (b[k] - a[k]) * t;
+        return out;
+    }
+
+    // Les arrêts à ajouter entre deux autres, là où un mélange en RVB s'écarterait de plus d'un niveau
+    void between(FillContent& f, float t0, const Mix& a, float t1, const Mix& b, int depth) const
+    {
+        constexpr size_t kMost = 512;
+        if (!(t1 - t0 > 1e-4f) || depth >= 5 || f.stops.size() >= kMost) return;
+        const std::array<float, 3> c0 = shown(a), c1 = shown(b);
+        float off = 0;
+        for (const float t : {0.25f, 0.5f, 0.75f}) {
+            const std::array<float, 3> c = shown(between(a, b, t));
+            for (size_t k = 0; k < 3; ++k) off = std::max(off, std::abs(c[k] - (c0[k] + (c1[k] - c0[k]) * t)));
+        }
+        if (off <= 1.f / 255) return;
+        const float middle = (t0 + t1) / 2;
+        const Mix half = between(a, b, 0.5f);
+        between(f, t0, a, middle, half, depth + 1);
+        f.stops.emplace_back(middle, shown(half));
+        between(f, middle, half, t1, b, depth + 1);
     }
 
     // Une image répétée : un motif posé dans le document, à son échelle et à son angle

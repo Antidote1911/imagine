@@ -5881,6 +5881,34 @@ static void testAffinityLayers()
         CHECK(kept.ok && kept.doc.color.format.plainRgb8() && kept.doc.layerCount() == 2 && kept.warnings.size() == 1);
     }
 
+    // Un dégradé se mélange dans l'espace du document : du bleu au blanc, le milieu en Lab tire au violet
+    {
+        const Value ramp = object("FilG", {{"Type", choice(0)}, {"Grad", object("Grad", {{"Cols", nodes({node("RGBA", {{"_col", floats({0, 0, 1, 1})}}), node("RGBA", {{"_col", floats({1, 1, 1, 0.5f})}})})},
+                                                                                            {"Posn", records(8, {[] { afx::Bytes b; put(b, 0.f); put(b, 0.5f); return b; }(), [] { afx::Bytes b; put(b, 1.f); put(b, 0.5f); return b; }()})}})}});
+        const auto middle = [&](uint16_t format, size_t& stops) {
+            Page page;
+            page.more = {{"DDRF", choice(format)}};
+            const Fields extra{{"BFFl", objects("FDsc", {{{"FDeF", ramp}, {"FDeX", numbers({16, 0, 0, 0, 16, 0})}}})}};
+            const AffinityResult r = openAffinity(afx::file({node("ShpN", shape("ShNR", {}, {0, 0, 16, 16}, extra))}, page));
+            const Layer* l = r.ok && r.doc.layerCount() >= 1 ? &r.doc.layer(r.doc.layerCount() - 1) : nullptr;
+            CHECK(l && l->fill && l->fill->opacity.size() == 2 && l->fill->opacityMidpoints.size() == 1);
+            stops = l && l->fill ? l->fill->stops.size() : 0;
+            if (stops) CHECK(std::is_sorted(l->fill->stops.begin(), l->fill->stops.end(), [](const auto& a, const auto& b) { return a.first < b.first; }));
+            if (stops)
+                for (const auto& [t, c] : l->fill->stops)
+                    if (std::abs(t - 0.5f) < 1e-4f) return c;
+            return std::array<float, 3>{};
+        };
+        size_t rgbStops = 0, labStops = 0, inkStops = 0;
+        middle(0, rgbStops);
+        const std::array<float, 3> lab = middle(5, labStops), ink = middle(4, inkStops);
+        CHECK(rgbStops == 2 && labStops > 2 && inkStops > 2);
+        const std::array<float, 3> a = srgbToLab(std::array<float, 3>{0, 0, 1}), b = srgbToLab(std::array<float, 3>{1, 1, 1});
+        const std::array<float, 3> want = labToSrgb(std::array<float, 3>{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2});
+        for (size_t k = 0; k < 3; ++k) CHECK(std::abs(lab[k] - std::clamp(want[k], 0.f, 1.f)) < 0.01f);
+        CHECK(lab[0] > lab[1] + 0.05f && ink[2] < 0.99f);
+    }
+
     // Texte : plages, styles, repères de paragraphe, cadre étiré
     {
         Page page;
