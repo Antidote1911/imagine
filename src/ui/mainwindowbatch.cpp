@@ -13,6 +13,7 @@
 #include "core/artboard.h"
 #include "core/exif.h"
 #include "core/imagefile.h"
+#include "core/memory.h"
 #include "core/psd/atn.h"
 #include "core/psd/psd.h"
 #include "core/scancrop.h"
@@ -57,6 +58,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMessageBox>
+#include <QLocale>
 #include <QObject>
 #include <QPoint>
 #include <QPointer>
@@ -1212,8 +1214,16 @@ CanvasWidget* MainWindow::photomerge(const PhotomergeChoice& choice, QString& er
     }
     img::PhotomergeOptions options = choice.options;
     options.focal35 = medianFocal(paths);
+    if (!options.room) options.room = img::measureMemory().available;
     const QString merged = tr("%1 (fusionné)").arg(QString::fromStdString(sources.front().name));
     img::PhotomergeResult r = img::photomerge(std::move(sources), options, merged.toStdString());
+    if (r.needed) {
+        const QLocale here;
+        const auto size = [&](uint64_t n) { return here.formattedDataSize(static_cast<qint64>(n)); };
+        error = tr("Ce panorama de %1 × %2 pixels demanderait %3 de mémoire, et il n'en reste que %4 : fermez d'autres documents ou réduisez les images.")
+                    .arg(r.width).arg(r.height).arg(size(r.needed), size(options.room));
+        return nullptr;
+    }
     if (!r.doc) {
         error = r.aligned ? tr("Le panorama serait trop grand (%1 × %2 pixels). Essayez une autre disposition.").arg(r.width).arg(r.height)
                           : tr("Les images n'ont pas pu être alignées, et sont trop grandes pour être posées côte à côte (%1 × %2 pixels).").arg(r.width).arg(r.height);

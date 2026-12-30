@@ -59541,6 +59541,13 @@ void testPhotomerge()
     for (int y = 25; y < 210; y += 5)
         for (int x = 10; x < 590; x += 5) bad += px[(size_t(y) * size_t(r.doc->width()) + size_t(x)) * 4 + 3] != 255;
     CHECK(bad == 0); // sans trou entre les images
+    // Plus de mémoire qu'il n'en reste : rien n'est commencé, et ce qu'il faudrait est dit (PhotoCraft, photomerge_memory_budget)
+    o.room = 1 << 20;
+    r = img::photomerge(sources(), o, "");
+    CHECK(!r.doc && r.aligned && r.needed > (4u << 20) && r.needed < (40u << 20) && r.width > 590);
+    o.room = r.needed;
+    CHECK(img::photomerge(sources(), o, "").doc);
+    o.room = 0;
     // Sans fusion : les calques alignés ; remplissage : un calque de plus, sans pixel transparent
     o.blend = false;
     r = img::photomerge(sources(), o, "");

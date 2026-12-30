@@ -150,6 +150,31 @@ private slots:
 
 
 
+    // Photomerge : un panorama qui demande plus de mémoire qu'il n'en reste n'est pas commencé, et le message dit combien
+    void panoramaNeedsMemory()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        std::mt19937 dice(5);
+        std::vector<std::pair<img::Rect, img::Rgba8>> blocks;
+        for (int k = 0; k < 4000; ++k)
+            blocks.push_back({{int(dice() % 640), int(dice() % 320), int(4 + dice() % 16), int(4 + dice() % 16)}, {uint8_t(dice()), uint8_t(dice()), uint8_t(dice()), 255}});
+        for (const int left : {0, 130}) {
+            Session* s = w.newDocument(400, 300, false)->session();
+            img::Layer& l = s->doc().layer(0);
+            for (const auto& [r, c] : blocks) l.pixels.fillRect(r.translated(-left, 0).intersected({0, 0, 400, 300}), c);
+            s->notifyPixels(QRect(0, 0, 400, 300));
+        }
+        PhotomergeChoice choice;
+        choice.useOpen = true;
+        choice.options.room = 1 << 20;
+        QString error;
+        QVERIFY(!w.photomerge(choice, error));
+        QVERIFY2(error.contains(QLocale().formattedDataSize(1 << 20)) && error.contains(QStringLiteral("mémoire")), qPrintable(error));
+        choice.options.room = 0;
+        QVERIFY2(w.photomerge(choice, error), qPrintable(error));
+    }
 };
 
 static const UiTestsIn<UiTest459Calques> registered;

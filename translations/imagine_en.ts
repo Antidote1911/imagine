@@ -16821,6 +16821,10 @@ Do you want to continue?</translation>
         <translation>The panorama would be too large (%1 × %2 pixels). Try another layout.</translation>
     </message>
     <message>
+        <source>Ce panorama de %1 × %2 pixels demanderait %3 de mémoire, et il n&apos;en reste que %4 : fermez d&apos;autres documents ou réduisez les images.</source>
+        <translation>This %1 × %2 pixel panorama would need %3 of memory, and only %4 is left: close other documents or reduce the images.</translation>
+    </message>
+    <message>
         <source>Les images n&apos;ont pas pu être alignées, et sont trop grandes pour être posées côte à côte (%1 × %2 pixels).</source>
         <translation>The images could not be aligned, and are too large to be placed side by side (%1 × %2 pixels).</translation>
     </message>
