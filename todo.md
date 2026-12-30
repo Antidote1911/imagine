@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Cylindre sur un texte (#28577) et Tsume (#32330), série 454 (`test_483_objetsa.cpp`) : panneau Caractère, styles, actions,
+      PSD et
+      `.imagine`. Transformer la sélection se déforme au-dessus d'un calque lié à l'arrière-plan (#28320).
+- [ ] Tsume et Cylindre sur un texte : à comparer avec un vrai PSD de Photoshop. À 100 %, des signes japonais peuvent se
+      chevaucher avec
+      le crénage Métriques (règle mesurée par PhotoCraft).
 - [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, calques, série 454 (`test_482_calques.cpp`) : question avant de fusionner
       un
       ton direct (#27563), Calques masqués et calques écrêtés (#30492), flèches de l'outil Tranche dans une vue tournée (#26605).
