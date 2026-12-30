@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Filtres, réglages et dégradés sur un grand document : calcul et image composés hors du fil de la fenêtre, série 449
+      (`test_473_peinture.cpp`). 6000 × 4000, 8 bits : Flou de l'objectif 5,1 s de blocage, puis 0,4 ; dégradé 310 ms par geste,
+      puis 20.
+- [ ] Restent au-dessus de 0,1 s sur 6000 × 4000 : Doigt et Netteté à 1000 px (276 et 166 ms au pire), Gomme magique, relâchement
+      du Dégradé (lot 476).
+- [x] XMP des RW2, ORF, RAF et CR3 lu à l'ouverture (#7791), série 449 (`testRawContainersExif462`). Sur de vrais fichiers, seul
+      un CR3 en contenait un.
+- [ ] `undoAdjustmentState448` échoue parfois sur une machine lente ou chargée ; cause à trouver (lot 476).
 - [x] Vague PhotoCraft du 30 décembre, suite, série 449 : Bourrasque en traînées unies de 10 à 50 pixels (#32457), repères d'après
       plusieurs formes ou un groupe (#30852), Aller à la première image (#32234), information de la barre d'état propre à chaque
       document (#27867), Supprimer grisé quand aucun calque ne resterait (#30492), verrou des tranches gardé par une copie
@@ -218,15 +226,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [ ] Panneau flottant réduit en icônes : à voir sous X11 et Wayland.
 - [x] Dossiers du panneau Styles réordonnables, ordre retenu (#3658), série 443 (`test_450_objetsa.cpp`).
 - [x] Atténuer : pas de 0,1 % avec Ctrl + flèche (#15106), sans objet : PhotoCraft avance aussi au pour cent.
-- [ ] Peinture : environ 445 anciens numéros PhotoCraft à comparer. Vitrail garde sa formule, mesurée sur Photoshop ; PhotoCraft
-      (#28857) en diffère.
+- [x] Peinture : les 445 anciens numéros PhotoCraft restants sont comparés (lots 456, 459 et 462). Vitrail garde sa formule,
+      mesurée sur Photoshop ; PhotoCraft (#28857) en diffère.
 - [x] Fichiers et boîtes, série 438 (`test_433_fichiers.cpp`) : couleur de l'entrée transparente d'une image indexée (#29063) ;
       image fusionnée d'un PSD gardée à l'enregistrement (#28449) ; « Appliquer à tous » à chaque question de Tout fermer (#29990)
       ; ligne choisie des Ensembles de données ; lettres d'accès (#30180, #28268) ; calculs dans les champs (#2252, #10729,
       #28392) ; double-clic d'un curseur (#3099) ; Annuler depuis un champ de Fluidité (#4134) ; Aplatir un seul calque (#1238) ;
       menus au clavier (#4988, #8679). Déjà conformes : #33325, #29141.
-- [ ] Relevés des Couleurs indexées à refaire dans PhotoCraft avec l'entrée transparente d'aujourd'hui (#29063) : la bibliothèque
-      craft-libs manque ici.
+- [x] Couleurs indexées : 29 conversions relevées de nouveau dans PhotoCraft 0af470162c avec l'entrée transparente (#29063),
+      identiques à l'octet, série 449 (`testColorModes`).
 - [x] Fusionner les calques visibles et Aplatir l'image grisés sur un Arrière-plan seul (#1238), série 443 ; une étape d'action
       réussit encore.
 - [x] Dessin à faible latence (#1343), profil de l'écran par colord sous X11 (#2963, #569), échelle de l'interface (#611, #2678),
@@ -2656,8 +2664,8 @@ est terminée. Les écarts qui restent sont en section 7.
       colonne d'icônes. Essai `noLightLineByIconColumn`
 - [ ] Libellés des menus à relire avec la version française de Photoshop
 - [x] Outil Déplacement : avec une sélection, les pixels déplacés restent flottants, série 187
-- [ ] Remplir : « Script » du motif fait, série 202, réglages gardés par une action si le motif est dans la bibliothèque.
-      « Contenu pris en compte » a la rotation par quarts de tour, l'échelle et la symétrie des sources (#2266, `fillTurnsItsSources`)
+- [x] Remplir : « Script » du motif, série 202, réglages gardés par une action si le motif est dans la bibliothèque. « Contenu
+      pris en compte » a la rotation par quarts de tour, l'échelle et la symétrie des sources (#2266, `fillTurnsItsSources`).
 - [ ] Éditeur de dégradé (Nouveau : le dégradé entre dans le premier groupe ; Importer et
       Exporter : fichiers .grd) ;
       lissage à 0 % par défaut hors Courbe de transfert du menu Image (Photoshop ouvre ses dégradés à 100 %) ;
@@ -8638,8 +8646,8 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [x] Correcteur au relâchement : 750 ms deviennent 400 à 460 pour un long trait de 1000 px, mêmes pixels, série 223.
 - [x] Correcteur : attente au relâchement d'un long trait divisée par 1,7 à 2, mêmes pixels, série 240. 24 Mpx, 3 calques : 104 à
       300 → 55 à 152 ms en 8 bits, 121 à 329 → 71 à 197 ms en 16 bits. Essai `testHealingPasses`.
-- [ ] Correcteur : encore 0,12 (8 bits) à 0,18 s (32 bits) au relâchement d'un long trait de 1000 px sur 6000 × 4000, mesuré en série
-      249 ; le reste est surtout la lecture des pixels et l'attente entre fils.
+- [x] Correcteur : au relâchement d'un trait de 1000 px sur 6000 × 4000, la fenêtre attend 19 ms en 8 bits et 24 ms en 32 bits ;
+      le reste se calcule à part, mesuré en série 449.
 - [x] PSD : contrôle strict de chaque fichier écrit par les essais (`tests/psdstrict.h`, sans code commun avec le lecteur) ;
       blocs de calque alignés à 4 octets et repère des effets, série 225. 518 fichiers relus par ImageMagick, 508 par GIMP (il
       refuse les images fusionnées en ZIP, que la spécification permet).
