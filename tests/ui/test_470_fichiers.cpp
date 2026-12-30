@@ -91,6 +91,32 @@ private slots:
         QVERIFY(orafile::encode(doc, error).isEmpty());
         QVERIFY2(error.contains("9000 × 9000"), qPrintable(error)); // le cadre des pixels, pas celui des tuiles
     }
+
+    // Les pourcentages à décimales d'une étape « denoise » s'appliquent tels quels (PhotoCraft #31790)
+    void denoiseStepKeepsItsDecimals()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(40, 40, false)->session();
+        for (int i = 0; i < 1600; ++i) s->doc().activeLayer()->pixels.fillRect({i % 40, i / 40, 1, 1}, {uint8_t(i * 37 % 256), uint8_t(i * 91 % 256), uint8_t(i * 53 % 256), 255});
+        s->commit(QStringLiteral("Bruit"));
+        img::ActionStep step{.command = "filter.noise.reduceNoise",
+                             .values = {"-", "b:1", "b:0", "s:10", "r:10", "s:0", "r:0", "s:37.25", "r:37", "s:36.5", "r:37", "b:0"}};
+        step.hasDialog = step.dialog = true;
+        double color = 0, sharpen = 0;
+        QTimer::singleShot(300, &w, [&] { // la boîte a reçu ses valeurs
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            color = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("denoiseColor"))->value();
+            sharpen = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("denoiseSharpen"))->value();
+            dlg->accept();
+        });
+        const auto before = s->render();
+        QVERIFY(w.findChild<ActionsPanel*>()->playSteps({step}));
+        QCOMPARE(color, 37.25);
+        QCOMPARE(sharpen, 36.5);
+        QVERIFY(s->render() != before);
+    }
 };
 
 static const UiTestsIn<UiTest470Fichiers> registered;
