@@ -21,6 +21,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <type_traits>
 
 namespace img {
@@ -701,11 +702,11 @@ std::optional<Rect> strokedPathFrame(const Layer& layer, SampleType sample, Rect
     return r.empty() ? std::nullopt : std::optional(r);
 }
 
-Rect contentBounds(const Plane& layer)
+// Celles de quelques tuiles
+static Rect boundsOf(std::span<const std::pair<uint64_t, const Tile*>> tiles, const DocumentColor* color)
 {
     int x0 = INT_MAX, y0 = INT_MAX, x1 = INT_MIN, y1 = INT_MIN; // dernier pixel compris
-    const DocumentColor* color = layer.pixels.color().get();
-    for (const auto& [key, t] : layer.pixels.tiles()) {
+    for (const auto& [key, t] : tiles) {
         const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
         const auto extend = [&](int a, int b, int y) {
             x0 = std::min(x0, ox + a);
@@ -734,7 +735,7 @@ Rect contentBounds(const Plane& layer)
             };
             const uint8_t* row = t->at(0, y);
             if (color && (row[3] == 0 || row[kTile * 4 - 1] == 0)) { // un alpha exact peut être trop faible pour 8 bits
-                if (!exact) exact = nativeOf(t.get(), *color);
+                if (!exact) exact = nativeOf(t, *color);
                 const uint8_t* in = exact->at(0, y);
                 const int n = color->format.channels();
                 look([&](int x) { return readSample(in, color->format.sample, x * n + n - 1) > 0; });
@@ -742,7 +743,25 @@ Rect contentBounds(const Plane& layer)
         }
     }
     if (x1 < x0) return {};
-    return {x0 + layer.x, y0 + layer.y, x1 - x0 + 1, y1 - y0 + 1};
+    return {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+}
+
+Rect contentBounds(const Plane& layer)
+{
+    std::vector<std::pair<uint64_t, const Tile*>> tiles;
+    tiles.reserve(layer.pixels.tiles().size());
+    for (const auto& [key, t] : layer.pixels.tiles()) tiles.emplace_back(key, t.get());
+    const DocumentColor* color = layer.pixels.color().get();
+    constexpr size_t kPart = 24;
+    Rect all;
+    if (tiles.size() < 4 * kPart) all = boundsOf(tiles, color);
+    else {
+        std::vector<Rect> parts((tiles.size() + kPart - 1) / kPart);
+        const CancelScope none(nullptr);
+        parallelFor(parts.size(), [&](size_t i) { parts[i] = boundsOf(std::span(tiles).subspan(i * kPart, std::min(kPart, tiles.size() - i * kPart)), color); });
+        for (const Rect& r : parts) all = all.united(r);
+    }
+    return all.empty() ? Rect{} : all.translated(layer.x, layer.y);
 }
 
 Rect coverageBounds(const Plane& mask)
