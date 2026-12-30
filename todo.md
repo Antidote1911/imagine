@@ -40,6 +40,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Nouveautés PhotoCraft du 30 décembre, jusqu'à 0af470162c, série 448 (`test_472_divers.cpp`, `testZoomSketchAndOwnInks`) :
+      Zoom radial des deux côtés (#30121), ton des filtres Esquisse (#28778), carte étirée de Dispersion (#27274), couleurs non
+      imprimables d'un document CMJN (#30836), Tracé des contours et Solarisation sur un calque vide (#30265), couche de ton
+      direct qui prend la sélection (#32125), Ctrl + clic sur Créer une couche, note d'Aperçu du motif, Sélectionner et masquer en
+      Bitmap et Couleurs indexées, forme déposée hors du document, flèches de Taille du texte de paragraphe (#29457), Alt + lettre
+      dans Tourbillon et Ondulation.
+- [ ] Même vague, en cours : coller un dessin vectoriel (#11158, lot 471), étapes Réduction du bruit et centre du Flou radial dans
+      les actions `.atn` (#31790, #30156, lot 470).
+- [ ] Verrouiller les calques : l'Arrière-plan est toujours laissé tel quel ; PhotoCraft le verrouille encore quand une action est
+      rejouée ou qu'un groupe est choisi (#30758).
 - [x] Lot calques de la série 448 (`test_464_calques.cpp`) : roue dentée de l'Ellipse, à part de celle du Rectangle (#13233) ;
       barre d'espace dans Conversion de point (#33082) ; Créer un tracé prend la sélection dans la même étape (#31561) ; alertes
       du Flou optimisé, Effilé du Flou de tracé, facteur des Proportions des pixels (#31997, #31527, #27906) ; menu d'un calque

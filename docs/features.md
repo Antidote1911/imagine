@@ -2491,6 +2491,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The **Properties** panel menu of a **Levels** layer saves and loads its presets, opens the auto options and shows
   clipping.
 - **Glyphs** panel: two buttons scale the glyphs without changing the cells, and a recent glyph keeps its font.
+- **Radial Blur › Zoom** spreads each point both toward and away from the center, like Photoshop.
+- A **CMYK** document proofed in its own profile no longer shows **out-of-gamut** colors.
+- A **spot channel** created from a selection takes its place. **Ctrl + click** on Create New Channel opens its dialog.
+- A shape dragged from the **Shapes** panel and dropped outside the document becomes the Custom Shape tool's shape.
+- **Pattern Preview** warns that pixel layers transform poorly there; “Don't show again” turns the note off.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
