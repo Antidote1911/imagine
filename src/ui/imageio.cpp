@@ -10,6 +10,7 @@
 #include "fileinfodialog.h"
 
 #include "core/xmp.h"
+#include "core/fileformat.h"
 #include "core/gif.h"
 #include "core/gps.h"
 #include "core/heiffile.h"
@@ -782,7 +783,9 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     const bool jxl = !jp2 && (format.isEmpty() ? img::isJxl(bytes) : format == "jxl");
     const bool heif = !jp2 && !jxl && (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif");
     std::optional<img::FlatReader> tiles; // OpenEXR, HEIF, JPEG XL, JPEG 2000 : les bandes passent du décodeur aux tuiles
+    const auto tooLong = [](const QSize& s) { return std::max(s.width(), s.height()) > img::kMaxDocumentSide; };
     const img::FlatSink bands{[&](const img::FlatImage& described) {
+                                  if (tooLong({described.width, described.height})) return false;
                                   if (static_cast<double>(described.pixels()) * described.format.pixelBytes() > 32e9) return false; // comme FlatImage::allocate
                                   flat = described.described();
                                   tiles.emplace(described);
@@ -843,6 +846,10 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
                 error = QString::fromStdString(why);
                 return false;
             }
+            if (tooLong({flat.width, flat.height})) {
+                error = tr("Image trop grande.");
+                return false;
+            }
             if (warnings)
                 for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
             doc = img::documentFromFlat(flat, background, layer);
@@ -869,6 +876,12 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     const bool animatedWebp = isWebp(data) && data.size() > 20 && data.mid(12, 4) == "VP8X" && (data[20] & 2);
     const bool turned = !asStored || !(jpeg || data.startsWith("\x89PNG") || (isWebp(data) && !animatedWebp));
     reader.setAutoTransform(turned); // orientation EXIF
+    // Un en-tête abîmé peut annoncer des millions de pixels sur une rangée : bien plus de tuiles que d'image, et un document
+    // qu'aucun format ne reprendrait
+    if (tooLong(reader.size())) {
+        error = tr("Image trop grande.");
+        return false;
+    }
     if (openJpeg) {
         const QSize size = reader.size();
         if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&
