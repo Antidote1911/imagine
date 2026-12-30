@@ -664,6 +664,7 @@ private:
     int saveAllAt_ = 0, saveAllCount_ = 0;           // Tout enregistrer : le document en cours, sur combien
     bool saveAllStopped_ = false;
     bool batching_ = false;                          // un traitement par lots
+    bool watching_ = false;                          // Tout enregistrer, une étape ou un lot attend son fichier : la fenêtre ne se ferme pas
     bool stepSaveStopped_ = false, batchSaveStopped_ = false; // Annuler pendant l'enregistrement d'une action, d'un lot : ils s'arrêtent
     bool askReplaceChanged(const QString& path, bool own); // faux : garder le fichier de l'autre application
     std::optional<std::pair<qint64, QDateTime>> agreed_; // Enregistrer : la version du fichier que l'utilisateur accepte de remplacer

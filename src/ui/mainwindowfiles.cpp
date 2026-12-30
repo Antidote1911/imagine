@@ -980,6 +980,7 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     }
     if (watched) {
         std::optional<bool> result;
+        const QScopedValueRollback watching(watching_, true);
         writeLate(s, path, cancellable, std::move(work), [&](Session* to, const Written& w) { return *(result = done(to, w)); });
         watchSave(savingAll_ ? Watch::SaveAll : Watch::Step);
         if (result) return *result;
