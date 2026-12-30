@@ -5009,6 +5009,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (!session_->doc().hasSelection()) pressMods_ = {};
         // Rangée et colonne d'un pixel : elles suivent le pointeur et se posent au relâchement (marqueeRect())
         drag_ = Drag::Marquee;
+        update(); // une rangée, une colonne et une taille fixe se voient dès l'appui
         return;
     }
     if (!freeform_.empty() && tools_->tool == Tool::FreeformPen) {
@@ -8088,6 +8089,8 @@ bool CanvasWidget::outlineTool() const
 img::Mask::Op CanvasWidget::opFor(Qt::KeyboardModifiers mods) const
 {
     const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
+    // Rien à retirer ni à croiser sans sélection : Alt et Maj + Alt gardent le bouton de la barre d'options (PhotoCraft #1106)
+    if (alt && !session_->doc().hasSelection()) return tools_->selectionOp;
     if (shift && alt) return img::Mask::Op::Intersect;
     if (shift) return img::Mask::Op::Add;
     if (alt) return img::Mask::Op::Subtract;
