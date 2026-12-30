@@ -13640,9 +13640,9 @@ void Session::setLayerAdjustment(int i, const img::Adjustment& adj)
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).adjustment) return;
     img::Adjustment next = adj;
     const img::Adjustment& base = *doc_.layer(i).adjustment;
-    if (next.kind == img::Adjustment::Kind::Grain && next.grainAmount > 0 && next.grainSeed == 0) {
+    if (next.needsGrainSeed() && next.grainSeed == 0) {
         if (base.kind == next.kind && base.grainSeed != 0) next.grainSeed = base.grainSeed;
-        else if (base.kind != next.kind || base.grainAmount <= 0) {
+        else if (base.kind != next.kind || !base.needsGrainSeed()) {
             int& seed = firstGrainSeeds_[doc_.layer(i).uid];
             if (!seed) seed = img::nextGrainSeed();
             next.grainSeed = seed;

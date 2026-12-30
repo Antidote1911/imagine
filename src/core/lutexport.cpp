@@ -14,11 +14,8 @@
 
 namespace img {
 
-// Calque Grain visible qui ajoute du grain : son bruit suit la position des pixels, pas leur couleur
-static bool addsGrain(const Layer& l)
-{
-    return l.visible && l.adjustment && l.adjustment->kind == Adjustment::Kind::Grain && l.adjustment->grainAmount > 0;
-}
+// Calque visible qui ajoute du grain : ce bruit suit la position des pixels, pas leur couleur
+static bool addsGrain(const Layer& l) { return l.visible && l.adjustment && l.adjustment->needsGrainSeed(); }
 
 std::vector<std::string> lutGrainLayers(const Document& doc, LutScope scope)
 {
@@ -34,7 +31,7 @@ std::vector<int> lutLayers(const Document& doc, LutScope scope)
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (scope == LutScope::Selected && !doc.isSelected(i)) continue;
         const Layer& l = doc.layer(i);
-        if (addsGrain(l)) continue;
+        if (addsGrain(l) && l.adjustment->kind == Adjustment::Kind::Grain) continue; // un développement RAW y garde ses couleurs
         if (l.visible && l.isAdjustment() && l.depth == 0) out.push_back(i);
         else if (scope == LutScope::Selected) return {};
     }
@@ -45,6 +42,7 @@ bool lutReadsNeighbours(const Document& doc, LutScope scope)
 {
     const auto reads = [&](int i) {
         const Layer& l = doc.layer(i);
+        if (l.adjustment && l.adjustment->kind == Adjustment::Kind::CameraRaw) return l.adjustment->needsFullFrame();
         return l.adjustment && l.adjustment->kind == Adjustment::Kind::ClarityDehaze && (clarityReach(l.adjustment->clarity) > 0 || dehazeReadsImage(l.adjustment->dehaze));
     };
     if (scope == LutScope::All && doc.color.format.mode == ColorMode::Rgb) {

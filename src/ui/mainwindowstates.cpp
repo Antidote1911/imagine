@@ -762,7 +762,7 @@ void MainWindow::updateActions()
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"hueSaturation", img::Adjustment::Kind::HueSaturation}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
                                           {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"posterize", img::Adjustment::Kind::Posterize}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
-                                          {"grain", img::Adjustment::Kind::Grain}, {"gradientMap", img::Adjustment::Kind::GradientMap}, {"colorLookup", img::Adjustment::Kind::ColorLookup}})
+                                          {"grain", img::Adjustment::Kind::Grain}, {"rawDevelop", img::Adjustment::Kind::CameraRaw}, {"gradientMap", img::Adjustment::Kind::GradientMap}, {"colorLookup", img::Adjustment::Kind::ColorLookup}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
         for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient", "layer.newFillLayer.pattern"})
             commands_[QLatin1String(id)]->setEnabled(fillLayerAllowed(s));

@@ -188,7 +188,7 @@ QString adjustmentLabel(const QString& id, const QString& label)
     static constexpr struct {
         std::string_view id;
         char french, english;
-    } keys[] = {{"light", 'L', 'L'}, {"brightnessContrast", 'U', 'N'}, {"vibrance", 'V', 'R'}, {"clarityDehaze", 'C', 'C'}, {"grain", 'G', 'G'},
+    } keys[] = {{"light", 'L', 'L'}, {"brightnessContrast", 'U', 'N'}, {"vibrance", 'V', 'R'}, {"clarityDehaze", 'C', 'C'}, {"grain", 'G', 'G'}, {"rawDevelop", 'W', 'W'},
                 {"levels", 'N', 'L'}, {"curves", 'O', 'V'}, {"exposure", 'E', 'E'}, {"hueSaturation", 'T', 'H'}, {"colorBalance", 'B', 'B'},
                 {"blackWhite", 'R', 'K'}, {"photoFilter", 'F', 'F'}, {"channelMixer", 'M', 'X'}, {"colorLookup", 'P', 0}, {"selectiveColor", 'S', 'S'},
                 {"invert", 'A', 'I'}, {"posterize", 'H', 'P'}, {"threshold", 'I', 'T'}, {"gradientMap", 'D', 'M'}};

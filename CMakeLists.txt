@@ -262,7 +262,7 @@ add_library(imagine_core STATIC
     src/core/hdrmerge.h src/core/hdrmerge.cpp
     src/core/wideangle.h src/core/wideangle.cpp
     src/core/vanishing.h src/core/vanishing.cpp
-    src/core/cameraraw.h src/core/cameraraw.cpp src/core/rawtone.h src/core/rawtone.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/rawfile.h src/core/rawfile.cpp src/core/dngopcodes.h src/core/dngopcodes.cpp src/core/rawpreview.cpp src/core/cameralook.h src/core/cameralook.cpp
+    src/core/cameraraw.h src/core/cameraraw.cpp src/core/rawtone.h src/core/rawtone.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/developlayer.h src/core/developlayer.cpp src/core/rawfile.h src/core/rawfile.cpp src/core/dngopcodes.h src/core/dngopcodes.cpp src/core/rawpreview.cpp src/core/cameralook.h src/core/cameralook.cpp
     src/core/rastercodecs.h src/core/rastercodecs.cpp src/core/rastersci.cpp src/core/rasterdds.cpp src/core/rasterdpx.cpp
     src/core/printlayout.h src/core/printlayout.cpp
     src/core/pngtext.h src/core/pngtext.cpp
@@ -437,7 +437,7 @@ add_library(imagine_ui STATIC
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
     src/ui/documentio.h src/ui/documentio.cpp
-    src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp
+    src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp src/ui/developlayer.h src/ui/developlayer.cpp
     src/ui/updater.h src/ui/updater.cpp
     src/ui/filtergallery.h src/ui/filtergallery.cpp
     src/ui/textstylespanel.h src/ui/textstylespanel.cpp

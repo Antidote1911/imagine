@@ -1248,7 +1248,8 @@ public:
     int exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc = true,
                      int jpegQuality = -1, img::TiffCompression tiff = img::TiffCompression::None, fileexport::Options options = {});
 private:
-    void editAdjustmentLayer(int index);
+    void editAdjustmentLayer(int index, bool dialog = true); // dialog : un réglage qui a sa propre fenêtre l'ouvre
+    bool editDevelopLayer(int index, bool record = true); // record : l'étape d'action de la modification
     void buildAdjustmentEditor(QWidget* host, int index); // commandes du calque de réglage dans Propriétés
     void newFillLayer(img::FillContent::Kind kind, bool ask);
     void updatePropertiesTransform();

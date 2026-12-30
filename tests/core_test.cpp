@@ -44,6 +44,7 @@
 #include "core/jxlfile.h"
 #include "core/tifflayers.h"
 #include "core/camerasettings.h"
+#include "core/developlayer.h"
 #include "rawfixture.h"
 #include "core/rastercodecs.h"
 #include "core/blendnative.h"
@@ -44535,7 +44536,7 @@ static void testPsdStrict()
         d.layer(0).pixels.fillRect(d.bounds(), {120, 80, 40, 255});
         d.layer(0).background = true;
         using Kind = Adjustment::Kind;
-        for (int k = 0; k <= static_cast<int>(Kind::Light); ++k) {
+        for (int k = 0; k <= static_cast<int>(Kind::CameraRaw); ++k) {
             if (k == static_cast<int>(Kind::Desaturate) || k == static_cast<int>(Kind::ReplaceColor)) continue;
             const int i = d.addLayer("Réglage " + std::to_string(k));
             d.layer(i).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = static_cast<Kind>(k)});
@@ -45109,8 +45110,11 @@ static void testPsdNativeTones()
             CHECK(std::abs(v[ink ? 3 : 1] - (ink && kind != K::ChannelMixer ? 0.8f : 0.2f)) < 0.001f);
         }
     }
-    for (K kind : {K::Light, K::ClarityDehaze, K::Grain}) {
+    for (K kind : {K::Light, K::ClarityDehaze, K::Grain, K::CameraRaw}) {
         Adjustment a{.kind = kind};
+        CameraRaw raw;
+        raw.exposure = 1.25f, raw.hslSat[3] = -40, raw.pointCurve = {{0, 5}, {255, 250}};
+        if (kind == K::CameraRaw) a.develop = std::make_shared<const CameraRaw>(raw);
         a.grainAmount = 27;
         a.highlights = -31;
         a.clarity = 42;
@@ -46322,6 +46326,283 @@ static void spillHistory(img::History& h, img::ScratchStore& store)
 }
 
 // Le même historique dans le fichier .imagine
+// Un fond en couleurs, un trou transparent et un calque Développement RAW, seul en haut
+static img::Document developScene(int w, int h, const img::CameraRaw& p, img::SampleType depth = img::SampleType::U8, img::ColorMode mode = img::ColorMode::Rgb)
+{
+    using namespace img;
+    Document d(w, h);
+    d.addLayer("Image");
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const uint8_t shade = static_cast<uint8_t>((x * 3 + y * 2 + ((x / 9 + y / 7) % 2) * 60) % 256);
+            if (x >= 8 || y >= 8) d.layer(0).pixels.fillRect({x, y, 1, 1}, {shade, static_cast<uint8_t>(40 + x * 180 / w), static_cast<uint8_t>(220 - y * 180 / h), 255});
+        }
+    if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+    if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
+    const int i = d.addLayer("Développement RAW 1");
+    Adjustment a{.kind = Adjustment::Kind::CameraRaw};
+    a.develop = std::make_shared<const CameraRaw>(p);
+    a.grainSeed = 11;
+    d.layer(i).adjustment = std::make_shared<const Adjustment>(a);
+    return d;
+}
+
+// Un réglage qui change l'image, seul, quel que soit son rang dans crFields. Ceux qui n'agissent qu'avec un autre en ont un
+static img::CameraRaw developOf(size_t field)
+{
+    using namespace img;
+    CameraRaw p;
+    const CrField f = crFields(p)[field];
+    const std::string& n = f.name;
+    if (n.starts_with("vignette")) p.vignetteAmount = -60;
+    if (n.starts_with("grain")) p.grainAmount = 40;
+    if (n.starts_with("sharpen")) p.sharpenAmount = 80;
+    if (n.starts_with("noiseLuminance")) p.noiseLuminance = 50;
+    if (n.starts_with("noiseColor")) p.noiseColor = 50;
+    if (n.starts_with("grade")) p.gradeShadows = {200, 60, 0}, p.gradeHighlights = {40, 60, 0};
+    if (n.starts_with("curveSplit")) p.curveDarks = 60, p.curveLights = -50;
+    *f.value = f.name == "encodingGamma" ? 0 : f.min + (f.max - f.min) * .8f;
+    return p;
+}
+
+// Le calque donne ce que donne le filtre, sur ce qui est dessous : 8, 16 et 32 bits, gris (PhotoCraft raw_develop_layer.rs)
+static void testDevelopLayer()
+{
+    using namespace img;
+    const int w = 96, h = 70;
+    CameraRaw colors;
+    colors.exposure = .7f, colors.temperature = 25, colors.contrast = 20, colors.vibrance = 40, colors.hslHue[1] = 60, colors.pointCurve = {{0, 20}, {128, 150}, {255, 240}}, colors.grainAmount = 30;
+    CameraRaw whole = colors;
+    whole.shadows = 40, whole.dehaze = 30, whole.clarity = 25, whole.whites = 20, whole.sharpenAmount = 60, whole.noiseColor = 30, whole.vignetteAmount = -50;
+    CHECK(!developNeedsFrame(colors) && developNeedsFrame(whole) && !developNeedsFrame({}));
+    const auto picture = [&](const Document& d, Rect r) {
+        std::vector<float> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+        d.compositeNative(r, px.data());
+        return px;
+    };
+    for (const auto& [depth, mode] : {std::pair{SampleType::U8, ColorMode::Rgb}, {SampleType::U16, ColorMode::Rgb}, {SampleType::F32, ColorMode::Rgb}, {SampleType::U8, ColorMode::Grayscale}, {SampleType::U16, ColorMode::Grayscale}})
+        for (const CameraRaw& p : {colors, whole}) {
+            Document d = developScene(w, h, p, depth, mode);
+            const std::vector<float> made = picture(d, d.bounds());
+            d.layer(1).visible = false;
+            const std::vector<float> below = picture(d, d.bounds());
+            std::vector<float> want = below;
+            cameraRawDevelop(want, w, h, p, {.seed = 11, .encodingGamma = cameraRawGamma(d.color.profile)}, depth == SampleType::F32);
+            float worst = 0;
+            bool kept = true, moved = false;
+            for (size_t i = 0; i < want.size(); i += 4) {
+                kept = kept && made[i + 3] == below[i + 3];
+                if (below[i + 3] <= 0) continue;
+                const float gray = rgbToGray({want[i], want[i + 1], want[i + 2]});
+                for (size_t c = 0; c < 3; ++c) {
+                    worst = std::max(worst, std::abs(made[i + c] - (mode == ColorMode::Grayscale ? gray : want[i + c])));
+                    moved = moved || std::abs(made[i + c] - below[i + c]) > .05f;
+                }
+            }
+            CHECK(kept && moved && worst <= 2e-3f);
+            if (worst > 2e-3f) std::fprintf(stderr, "  profondeur %d, mode %d : écart %g\n", static_cast<int>(depth), static_cast<int>(mode), static_cast<double>(worst));
+            // L'image 8 bits, celle qu'on voit, a les mêmes couleurs
+            d.layer(1).visible = true;
+            std::vector<uint8_t> eight(made.size());
+            d.composite(d.bounds(), eight.data(), w * 4);
+            if (depth != SampleType::F32) {
+                int off = 0;
+                for (size_t i = 0; i < made.size(); ++i) off = std::max(off, std::abs(static_cast<int>(eight[i]) - static_cast<int>(std::lround(made[i] * 255))));
+                CHECK(off <= 1);
+            }
+        }
+    // Masque, opacité et mode de fusion : ceux de tout calque de réglage
+    Document d = developScene(w, h, whole);
+    const std::vector<float> full = picture(d, d.bounds());
+    d.layer(1).visible = false;
+    const std::vector<float> below = picture(d, d.bounds());
+    d.layer(1).visible = true;
+    d.layer(1).mask.emplace(255);
+    d.layer(1).mask->pixels.fillRect({0, 0, w / 2, h}, {0, 0, 0, 255});
+    const std::vector<float> masked = picture(d, d.bounds());
+    d.layer(1).mask.reset();
+    d.layer(1).opacity = 128;
+    const std::vector<float> half = picture(d, d.bounds());
+    d.layer(1).opacity = 255;
+    d.layer(1).blend = BlendMode::Multiply;
+    const std::vector<float> times = picture(d, d.bounds());
+    bool same = true;
+    float mixed = 0, product = 0;
+    for (int y = 10; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            for (size_t c = 0; c < 3; ++c) {
+                const size_t i = (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4 + c;
+                same = same && masked[i] == (x < w / 2 ? below : full)[i];
+                mixed = std::max(mixed, std::abs(half[i] - (below[i] + (full[i] - below[i]) * 128 / 255)));
+                product = std::max(product, std::abs(times[i] - below[i] * full[i]));
+            }
+    CHECK(same && mixed < 1 / 255.f && product < 1 / 255.f); // un niveau : le document est en 8 bits
+    // Sans réglage, rien ne change
+    Document neutral = developScene(w, h, {});
+    CHECK(picture(neutral, neutral.bounds()) == below);
+    neutral.layer(1).adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::CameraRaw});
+    CHECK(picture(neutral, neutral.bounds()) == below);
+    // La graine : une seule fois, et seulement s'il y a du grain
+    Adjustment a{.kind = Adjustment::Kind::CameraRaw};
+    assignGrainSeed(a);
+    CHECK(a.grainSeed == 0);
+    a.develop = std::make_shared<const CameraRaw>(colors);
+    assignGrainSeed(a);
+    const int seed = a.grainSeed;
+    assignGrainSeed(a);
+    CHECK(seed != 0 && a.grainSeed == seed);
+}
+
+// Une tuile donne la même image que le document entier, réglage par réglage ; ceux qui demandent toute l'image sont bien ceux que
+// developNeedsFrame nomme. Un aperçu réduit ressemble à l'image, et une table de couleurs ne garde que les couleurs
+static void testDevelopLayerTiles()
+{
+    using namespace img;
+    const int w = 150, h = 110;
+    CameraRaw names;
+    const size_t count = crFields(names).size();
+    int framed = 0;
+    for (size_t k = 0; k <= count; ++k) {
+        CameraRaw p = k < count ? developOf(k) : CameraRaw{};
+        if (k == count) p.pointCurveRed = {{0, 60}, {255, 200}};
+        const Document d = developScene(w, h, p, SampleType::U16);
+        std::vector<float> all(static_cast<size_t>(w) * h * 4);
+        d.compositeNative(d.bounds(), all.data());
+        framed += developNeedsFrame(p);
+        for (const Rect r : {Rect{60, 40, 64, 64}, Rect{0, 100, 150, 10}}) {
+            std::vector<float> part(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+            d.compositeNative(r, part.data());
+            bool same = true;
+            for (int y = 0; y < r.h; ++y)
+                same = same && std::equal(part.begin() + static_cast<std::ptrdiff_t>(y) * r.w * 4, part.begin() + static_cast<std::ptrdiff_t>(y + 1) * r.w * 4, all.begin() + (static_cast<std::ptrdiff_t>(r.y + y) * w + r.x) * 4);
+            CHECK(same);
+            if (!same) std::fprintf(stderr, "  %s\n", k < count ? crFields(names)[k].name.c_str() : "courbe");
+        }
+        // Le réglage se voit bien : l'essai ne compare pas deux images intactes
+        const Document plain = developScene(w, h, {}, SampleType::U16);
+        std::vector<float> before(all.size());
+        plain.compositeNative(plain.bounds(), before.data());
+        if (k >= count || crFields(names)[k].name != "encodingGamma") CHECK(all != before);
+    }
+    CHECK(framed == 20); // quatre des tons, trois des effets, quatre de netteté, quatre de bruit, cinq de vignetage
+    CameraRaw p;
+    p.exposure = .5f, p.vignetteAmount = -70, p.clarity = 30;
+    const Document d = developScene(512, 384, p);
+    const Document small = reducedForPreview(d, 2);
+    std::vector<float> large(static_cast<size_t>(512) * 384 * 4), less(static_cast<size_t>(128) * 96 * 4);
+    d.compositeNative(d.bounds(), large.data());
+    small.compositeNative(small.bounds(), less.data());
+    double sum = 0;
+    for (int y = 4; y < 96; ++y)
+        for (int x = 4; x < 128; ++x) {
+            double mean = 0;
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) mean += static_cast<double>(large[(static_cast<size_t>(y * 4 + j) * 512 + static_cast<size_t>(x * 4 + i)) * 4 + 1]) / 16;
+            sum += std::abs(mean - static_cast<double>(less[(static_cast<size_t>(y) * 128 + static_cast<size_t>(x)) * 4 + 1]));
+        }
+    CHECK(sum / (92 * 124) < .01);
+    // Table de correspondance : les couleurs, sans le grain ; refusée si un réglage lit l'image
+    CameraRaw c;
+    c.exposure = 1;
+    Document table = developScene(64, 64, c);
+    table.layer(0).background = true;
+    CHECK(!lutReadsNeighbours(table, LutScope::All) && lutGrainLayers(table, LutScope::All).empty());
+    const LutTable bright = bakeLut(table, 5, LutScope::All);
+    CHECK(bright.size() == 125 && bright[62][0] > .6f);
+    c.grainAmount = 60;
+    Document grain = developScene(64, 64, c);
+    grain.layer(0).background = true;
+    CHECK(lutGrainLayers(grain, LutScope::All).size() == 1 && bakeLut(grain, 5, LutScope::All) == bright);
+    c.clarity = 10;
+    Document around = developScene(64, 64, c);
+    around.layer(0).background = true;
+    CHECK(lutReadsNeighbours(around, LutScope::All) && bakeLut(around, 5, LutScope::All).empty());
+}
+
+// Le document et le fichier : tous les réglages reviennent ; la version 13 est réservée aux documents qui ont ce calque, eux-mêmes,
+// dans un état de l'historique ou dans un objet dynamique. Une version antérieure les refuse sans les dire endommagés
+static void testDevelopLayerFile()
+{
+    using namespace img;
+    const auto version = [](const std::vector<uint8_t>& file) { return file.size() < 12 ? 0u : file[8] | file[9] << 8 | file[10] << 16 | static_cast<unsigned>(file[11]) << 24; };
+    CameraRaw p;
+    for (const CrField& f : crFields(p)) *f.value = f.min + (f.max - f.min) * .3f;
+    p.encodingGamma = 0;
+    p.pointCurve = {{0, 10}, {90, 120}, {255, 250}};
+    p.pointCurveBlue = {{0, 0}, {255, 200}};
+    p.vignetteStyle = CrVignetteStyle::ColorPriority;
+    const Document d = developScene(60, 40, p);
+    const std::vector<uint8_t> file = encodeDocument(d);
+    CHECK(version(file) == 13);
+    Document back(1, 1);
+    std::string error;
+    CHECK(decodeDocument(file.data(), file.size(), back, error) && back.layerCount() == 2 && back.layer(1).adjustment);
+    if (back.layerCount() == 2 && back.layer(1).adjustment && back.layer(1).adjustment->develop) {
+        CHECK(*back.layer(1).adjustment->develop == p && back.layer(1).adjustment->grainSeed == 11);
+        CHECK(encodeDocument(back) == file);
+    }
+    // Sans ce calque : les octets d'avant, version comprise. L'empreinte est celle qu'écrivait la 0.48.0
+    Document plain = d;
+    plain.removeLayer(1);
+    plain.setActive(0);
+    Document never(60, 40);
+    never.addLayer("Image");
+    never.layer(0).pixels = d.layer(0).pixels;
+    CHECK(version(encodeDocument(plain)) == 1 && encodeDocument(plain) == encodeDocument(never));
+    uint64_t print = 14695981039346656037u;
+    for (int k = 0; k <= static_cast<int>(Adjustment::Kind::Light); ++k)
+        for (const uint8_t b : encodeAdjustment(Adjustment{.kind = static_cast<Adjustment::Kind>(k)})) print = (print ^ b) * 1099511628211u;
+    CHECK(print == 15843917974910762730u);
+    if (print != 15843917974910762730u) std::fprintf(stderr, "  empreinte des réglages : %llu\n", static_cast<unsigned long long>(print));
+    // Dans un objet dynamique, puis dans un objet de cet objet
+    Document object = d;
+    for (int k = 0; k < 2; ++k) {
+        object.setLayerSelected(0, true), object.setLayerSelected(object.layerCount() - 1, true);
+        CHECK(convertToSmartObject(object) && object.layerCount() == 1);
+        CHECK(version(encodeDocument(object)) == 13);
+        object.addLayer("Dessus");
+    }
+    // Dans un seul état de l'historique, une branche ou un instantané
+    for (const int where : {0, 1, 2}) {
+        History h;
+        h.setStored(true);
+        Document now = never;
+        h.reset(now, "Ouvrir");
+        if (where == 2) {
+            now = d;
+            CHECK(h.newSnapshot(now, "Développé") == 1);
+        } else h.push(d, "Développement");
+        now = never;
+        if (where == 1) CHECK(h.jumpTo(0, now));
+        now.layer(0).pixels.fillRect({0, 0, 5, 5}, {1, 2, 3, 255});
+        h.push(now, "Peinture");
+        std::vector<uint8_t> kept;
+        CHECK(encodeDocument(now, h.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 13);
+        Document read(1, 1);
+        CHECK(decodeDocument(memorySource(kept), read, error) && read.layerCount() == 1);
+        const auto place = findHistory(memorySource(kept));
+        StoredHistory stored;
+        CHECK(place && decodeHistory(memorySource(kept), *place, read, stored, uint64_t{1} << 40, error));
+        History without;
+        without.setStored(true);
+        without.reset(now, "Ouvrir");
+        CHECK(encodeDocument(now, without.store(), uint64_t{1} << 40, memorySink(kept)) && version(kept) == 9);
+    }
+    // Un fichier d'ailleurs : une valeur hors bornes est ramenée à la plus proche, un texte illisible est refusé
+    Adjustment wild{.kind = Adjustment::Kind::CameraRaw};
+    CameraRaw out;
+    out.grainAmount = 20, out.grainSize = -400, out.exposure = 90;
+    wild.develop = std::make_shared<const CameraRaw>(out);
+    std::vector<uint8_t> bytes = encodeAdjustment(wild);
+    const auto tamed = decodeAdjustment(bytes.data(), bytes.size());
+    CHECK(tamed && tamed->develop && tamed->develop->grainSize == 0 && tamed->develop->exposure == 5);
+    const std::string_view text = "exposure";
+    const auto at = std::search(bytes.begin(), bytes.end(), text.begin(), text.end());
+    CHECK(at != bytes.end());
+    if (at != bytes.end()) *at = 'z';
+    CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
+}
+
 static void testStoredHistory()
 {
     using namespace img;
@@ -61152,6 +61433,9 @@ static void testEllipseEdge()
     X(testClarityDehaze) \
     X(testClarityDehazeLayer) \
     X(testGrainLayer) \
+    X(testDevelopLayer) \
+    X(testDevelopLayerTiles) \
+    X(testDevelopLayerFile) \
     X(testFilterLayers) \
     X(testSpecialLayerFill) \
     X(testShapeStroke) \
