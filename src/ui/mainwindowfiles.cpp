@@ -503,8 +503,9 @@ void MainWindow::openFromLaunch(const QStringList& files)
     if (launched_.isEmpty() || launchTimer_) return;
     const auto open = [this] {
         if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || QApplication::mouseButtons() != Qt::NoButton || asides_ > 0 || actionsPanel_->playing()) return;
-        launchTimer_->deleteLater();
-        launchTimer_ = nullptr;
+        // Arrêté d'abord : une ouverture longue fait tourner la boucle avant qu'il soit supprimé
+        launchTimer_->stop();
+        std::exchange(launchTimer_, nullptr)->deleteLater();
         for (const QString& path : std::exchange(launched_, {})) openFile(path);
     };
     launchTimer_ = new QTimer(this);

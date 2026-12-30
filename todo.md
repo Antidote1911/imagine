@@ -40,6 +40,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Version 0.49.0
 
+- [x] Second lancement pendant une ouverture longue : plantage possible, jamais dans une version publiée, vu par la vérification mémoire,
+      corrigé (`slowOpenFromLaunch`).
 - [x] Cylindre sur un texte (#28577) et Tsume (#32330), série 454 (`test_483_objetsa.cpp`) : panneau Caractère, styles, actions,
       PSD et
       `.imagine`. Transformer la sélection se déforme au-dessus d'un calque lié à l'arrière-plan (#28320).

@@ -233,8 +233,7 @@ private slots:
                 QVERIFY(values(dlg) == before);
                 const auto fields = dlg.findChildren<QDoubleSpinBox*>();
                 QCOMPARE(fields.size(), 40);
-                area(dlg)->ensureWidgetVisible(fields.last());
-                QVERIFY(!fields.last()->visibleRegion().isEmpty());
+                QTRY_VERIFY((area(dlg)->ensureWidgetVisible(fields.last()), !fields.last()->visibleRegion().isEmpty())); // la disposition peut suivre
                 seen = true;
             });
             dlg.run(QStringLiteral("Haute"));
