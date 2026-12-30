@@ -1198,8 +1198,10 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
             img::cancellationPoint(); // l'encodeur s'est arrêté
             return put(bytes) || fail(tr("Impossible d’encoder cette image WebP."));
         }
-        // La bibliothèque ne dit rien de son calcul : la lecture des rangées n'en est qu'une part
-        bands.rows = [rows = std::move(bands.rows), h = bands.head.height](int y, int n, img::FlatImage& out) {
+        // La bibliothèque ne dit rien de son calcul : la lecture des rangées n'en est qu'une part. libjxl les demande au fur et
+        // à mesure de son calcul, sauf en 32 bits
+        const double part = jxl && bands.head.format.sample != img::SampleType::F32 ? 0.95 : 0.5;
+        bands.rows = [rows = std::move(bands.rows), h = bands.head.height, part](int y, int n, img::FlatImage& out) {
             img::cancellationPoint();
             const bool done = rows(y, n, out);
             img::progress(0.5 * (y + n) / std::max(1, h));

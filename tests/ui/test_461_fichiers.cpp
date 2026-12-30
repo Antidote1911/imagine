@@ -5,6 +5,7 @@
 #include "batchdialog.h"
 #include "camerarawdialog.h"
 #include "core/imagefile.h"
+#include "core/parallel.h"
 #include "documentio.h"
 #include "imageio.h"
 #include "imageprocessor.h"
@@ -62,6 +63,18 @@ private slots:
     // Traitement par lots de photos RAW : la première demande ses réglages dans Camera Raw et les suivantes les prennent ; la case
     // « Supprimer les boîtes… » et un traitement que personne ne regarde ouvrent sans question. Annuler : le fichier est en échec
     void batchAsksRawSettingsOnce()
+    // L'avancement d'un JPEG XL suit son calcul : libjxl demande les rangées au fur et à mesure
+    void jxlTellsItsProgress()
+    {
+        const img::Document doc = shaded(64, 4300, false);
+        std::atomic<int> at{0};
+        const img::ProgressScope scope(&at);
+        QString error;
+        imageio::WriteOptions options;
+        QVERIFY2(!imageio::write(doc, QStringLiteral("jxl"), options, error).isEmpty(), qPrintable(error));
+        QCOMPARE(at.load(), 950);
+    }
+
     {
         QTemporaryDir in;
         const auto bytes = bayerDng();
