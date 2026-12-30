@@ -653,13 +653,31 @@ QColor ColorPanel::rampColor(double x, double y) const
 
 void ColorPanel::pickRamp(double x, double y, bool other) { setColor(rampColor(x, y), other); }
 
+namespace {
+// La lecture sous le cube : le code au-dessus des trois valeurs quand le panneau est trop étroit pour une seule rangée
+class ColorBody final : public QWidget {
+public:
+    QBoxLayout* readout = nullptr;
+
+protected:
+    void resizeEvent(QResizeEvent*) override
+    {
+        if (!readout) return;
+        int need = -readout->spacing();
+        for (int i = 0; i < readout->count(); ++i) need += readout->itemAt(i)->minimumSize().width() + readout->spacing();
+        readout->setDirection(width() < need ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    }
+};
+} // namespace
+
 // Les vues du mode : cube et lecture, roue, ou une rangée par couche
 void ColorPanel::rebuild()
 {
     spins_.clear();
     hex_ = nullptr;
     auto* old = body_;
-    body_ = new QWidget;
+    auto* body = new ColorBody;
+    body_ = body;
     body_->setObjectName(QStringLiteral("colorBody"));
     auto* v = new QVBoxLayout(body_);
     v->setContentsMargins(0, 0, 0, 0);
@@ -683,7 +701,7 @@ void ColorPanel::rebuild()
         cube->setObjectName(QStringLiteral("colorCube"));
         v->addWidget(cube, 1);
         // Lecture : code hexadécimal, puis R, V et B
-        auto* row = new QHBoxLayout;
+        auto* row = body->readout = new QHBoxLayout;
         row->setSpacing(3);
         hex_ = new QLineEdit;
         hex_->setObjectName(QStringLiteral("colorHex"));
@@ -698,14 +716,17 @@ void ColorPanel::rebuild()
             else refresh();
         });
         row->addWidget(hex_);
-        row->addStretch();
+        auto* values = new QHBoxLayout;
+        values->setSpacing(3);
+        values->addStretch();
+        row->addLayout(values, 1);
         for (int i = 0; i < 3; ++i) {
             auto* s = spin(i, kRgbRows[i]);
             s->setToolTip(label(kRgbRows[i]));
             connect(s, &QSpinBox::valueChanged, this, [this] {
                 if (!syncing_) setColor(QColor(spins_[0]->value(), spins_[1]->value(), spins_[2]->value()));
             });
-            row->addWidget(s);
+            values->addWidget(s);
         }
         v->addLayout(row);
     } else if (m == Wheel) {
