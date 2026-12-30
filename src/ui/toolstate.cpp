@@ -10,6 +10,7 @@
 #include "core/psd/atn.h"
 #include "i18n.h"
 #include "preferences.h"
+#include "textrender.h"
 #include "shortcutsdialog.h"
 
 #include <cmath>
@@ -1136,8 +1137,15 @@ void TransformState::warpType(const img::TextContent& t)
 {
     img::Warp w;
     w.style = img::WarpStyle::Arc;
-    w.bounds = {box.left(), box.top(), box.right(), box.bottom()};
-    if (t.warped()) {
+    const auto frame = typeWarpBox(t);
+    const QRectF b = frame ? QRectF(frame->doc) : box;
+    w.bounds = {b.left(), b.top(), b.right(), b.bottom()};
+    if (t.cylindrical()) {
+        if (frame && t.drawsCylinder()) {
+            const auto v = frame->toDocument(*t.cylinder);
+            if (auto c = img::Warp::cylinder({v.begin(), v.end()}, w.bounds)) w = std::move(*c);
+        }
+    } else if (t.warped()) {
         w.style = static_cast<img::WarpStyle>(t.warpStyle);
         w.vertical = t.warpVertical;
         w.bend = t.warpBend;
@@ -1148,11 +1156,23 @@ void TransformState::warpType(const img::TextContent& t)
     typeWarp = true;
 }
 
+img::Warp TransformState::typeWarpAtRest() const
+{
+    img::Warp w = *warp;
+    if (w.style == img::WarpStyle::Cylinder) w.moveBy(-nudged[0], -nudged[1]);
+    return w;
+}
+
 void TransformState::resetWarp()
 {
     if (!warp) return;
     nudged = {0, 0};
-    if (typeWarp) return warpType({});
+    if (typeWarp) {
+        const img::Box bounds = warp->bounds;
+        warpType({});
+        warp->bounds = bounds;
+        return;
+    }
     warpFromBox();
     img::Warp flat;
     flat.bounds = warp->bounds;

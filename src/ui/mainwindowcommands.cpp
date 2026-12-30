@@ -1971,6 +1971,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      bool changed = false;
                      for (const auto& [k, was] : texts) {
                          img::TextContent n = was;
+                         if (p.cylindrical()) { // la boîte garde les cylindres, elle n'en fait pas (PhotoCraft #28577)
+                             s->setLayerText(k, n);
+                             continue;
+                         }
+                         n.cylinder.reset();
                          n.warpStyle = p.warpStyle;
                          n.warpVertical = p.warpVertical;
                          n.warpBend = p.warpBend;

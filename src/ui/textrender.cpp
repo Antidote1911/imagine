@@ -2422,8 +2422,7 @@ std::vector<QPolygonF> textRangeShapes(const TextLayoutInfo& info, int from, int
                 const int n = static_cast<int>(std::clamp(std::ceil(QLineF(a, b).length() / 4), 1.0, 512.0));
                 for (int i = 0; i < n; ++i) {
                     const QPointF p = a + (b - a) * i / n;
-                    const auto [x, y] = warp->map(p.x(), p.y());
-                    q << QPointF(x, y);
+                    q << bentPoint(*warp, p);
                 }
             };
             side(r.topLeft(), r.topRight());
@@ -2655,8 +2654,7 @@ void paintWarpedEmoji(QPainter& painter, const TextLayoutInfo& info, const std::
         const auto corner = [&](QPointF p) {
             const QPointF q = place.map(p);
             if (!warp) return q;
-            const auto [x, y] = warp->map(q.x(), q.y());
-            return QPointF(x, y);
+            return bentPoint(*warp, q);
         };
         const QPointF o = corner(b.topLeft()), u = (corner(b.topRight()) - o) / b.width(), v = (corner(b.bottomLeft()) - o) / b.height();
         painter.save();
@@ -2668,15 +2666,18 @@ void paintWarpedEmoji(QPainter& painter, const TextLayoutInfo& info, const std::
     });
 }
 
+// Un Cylindre plus petit que ses lettres les courbe quand même en douceur (PhotoCraft #28577)
+double cylinderStep(const img::Warp& w)
+{
+    return std::max(0.5, std::min(w.bounds[2] - w.bounds[0], w.bounds[3] - w.bounds[1]) / 32);
+}
+
 // Un contour passé par la déformation : aplati, ses segments recoupés (step au plus) pour que les droites se courbent
 QPainterPath warpPath(const QPainterPath& path, const img::Warp& w, double step)
 {
     QPainterPath out;
     out.setFillRule(Qt::WindingFill);
-    const auto map = [&w](QPointF p) {
-        const auto [x, y] = w.map(p.x(), p.y());
-        return QPointF(x, y);
-    };
+    const auto map = [&w](QPointF p) { return bentPoint(w, p); };
     for (const QPolygonF& poly : path.toSubpathPolygons()) {
         if (poly.size() < 2) continue;
         QPolygonF q;
@@ -2713,6 +2714,7 @@ Outlines outlinesOf(const TextLayoutInfo& info, const std::optional<img::Warp>& 
     std::vector<QPainterPath*> bent;
     forEachGlyph(info, [&](const QPainterPath& g, const Span& s) { out.letters[&s].push_back(g); });
     if (warp) {
+        if (warp->style == img::WarpStyle::Cylinder) step = std::min(step, cylinderStep(*warp));
         for (auto& [s, letters] : out.letters)
             for (QPainterPath& g : letters) bent.push_back(&g);
         img::parallelFor(bent.size(), [&](size_t i) { *bent[i] = warpPath(*bent[i], *warp, step); });
@@ -3435,11 +3437,20 @@ static void findLocalForms(TextLayoutInfo& info)
 
 static std::optional<QRectF> typeBox(const TextLayoutInfo& info);
 
+static QRectF warpBox(const img::TextContent& t, const TextLayoutInfo& info)
+{
+    return t.box || t.shape || info.vertical ? info.bounds : typeBox(info).value_or(info.bounds);
+}
+
 // Déformation du texte (Texte › Déformer le texte) sur la boîte de ses lignes ; rien si elle ne change rien. Une seule ligne
 // de texte de point : sur le cadre du texte, celui de Transformation manuelle (PhotoCraft #32423)
 std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInfo& info)
 {
     if (!t.warped() || info.onPath || info.bounds.isEmpty()) return std::nullopt;
+    if (t.cylindrical()) {
+        const QRectF b = warpBox(t, info);
+        return t.drawsCylinder() ? img::Warp::cylinder({t.cylinder->begin(), t.cylinder->end()}, {b.left(), b.top(), b.right(), b.bottom()}) : std::nullopt;
+    }
     img::Warp w;
     w.style = static_cast<img::WarpStyle>(t.warpStyle);
     w.bend = t.warpBend;
@@ -3447,9 +3458,50 @@ std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInf
     w.vDistort = t.warpVDistort;
     w.vertical = t.warpVertical;
     if (w.isIdentity()) return std::nullopt;
-    const QRectF box = t.box || t.shape || info.vertical ? info.bounds : typeBox(info).value_or(info.bounds);
+    const QRectF box = warpBox(t, info);
     w.bounds = {box.left(), box.top(), box.right(), box.bottom()};
     return w;
+}
+
+QPointF bentPoint(const img::Warp& w, QPointF p)
+{
+    if (w.style != img::WarpStyle::Cylinder) {
+        const auto [x, y] = w.map(p.x(), p.y());
+        return {x, y};
+    }
+    const double x = std::clamp(p.x(), w.bounds[0], w.bounds[2]), t = (p.y() - w.bounds[1]) / (w.bounds[3] - w.bounds[1]);
+    const auto a = w.map(x, w.bounds[1]), b = w.map(x, w.bounds[3]);
+    return {a.first + (b.first - a.first) * t, a.second + (b.second - a.second) * t};
+}
+
+std::optional<TypeWarpBox> typeWarpBox(const img::TextContent& t)
+{
+    const auto info = layoutText(t);
+    if (info->onPath || info->bounds.isEmpty()) return std::nullopt;
+    TypeWarpBox b;
+    b.text = warpBox(t, *info);
+    const QRectF r = matrixOf(t).mapRect(b.text);
+    // Un cadre hors des entiers n'a pas de pixel où s'arrondir
+    for (const double v : {r.left(), r.top(), r.right(), r.bottom()})
+        if (!(std::abs(v) < 1e9)) return std::nullopt;
+    const auto at = [](double v) { return static_cast<int>(std::lround(v)); };
+    b.doc = QRect(QPoint(at(r.left()), at(r.top())), QSize(at(r.right()) - at(r.left()), at(r.bottom()) - at(r.top())));
+    if (b.text.isEmpty() || b.doc.isEmpty()) return std::nullopt;
+    const bool upright = t.m[1] == 0 && t.m[2] == 0;
+    b.mirrorX = upright && t.m[0] < 0;
+    b.mirrorY = upright && t.m[3] < 0;
+    return b;
+}
+
+// Les profondeurs des ellipses sont en parts du demi-axe : elles suivent le changement de proportions. Un calque retourné échange
+// les silhouettes ou les bords, ce qui laisse sa forme au cylindre
+std::array<double, 7> TypeWarpBox::carried(const std::array<double, 7>& v, const QRectF& from, const QRectF& to) const
+{
+    const double sx = to.width() / from.width(), sy = to.height() / from.height(), k = sy / sx;
+    const auto x = [&](double at) { return mirrorX ? to.right() - (at - from.left()) * sx : to.left() + (at - from.left()) * sx; };
+    const auto y = [&](double at) { return mirrorY ? to.bottom() - (at - from.top()) * sy : to.top() + (at - from.top()) * sy; };
+    const double left = x(v[mirrorX ? 2 : 0]), right = x(v[mirrorX ? 0 : 2]), bottom = y(v[mirrorY ? 3 : 1]), top = y(v[mirrorY ? 1 : 3]);
+    return {left, bottom, right, top, mirrorY ? -v[5] * k : v[4] * k, mirrorY ? -v[4] * k : v[5] * k, v[6]};
 }
 
 namespace {
@@ -3915,7 +3967,8 @@ img::Path textOutline(const img::TextContent& t)
     const QTransform m = matrixOf(t);
     if (const auto w = textWarp(t, *info)) {
         // Texte déformé : les contours déformés (en segments droits)
-        const double step = std::max(0.25, t.size * 0.04);
+        double step = std::max(0.25, t.size * 0.04);
+        if (t.cylindrical()) step = std::min(step, cylinderStep(*w));
         forEachGlyph(*info, [&](const QPainterPath& g, const Span&) { appendOutline(warpPath(g, *w, step), m, out); });
         return out;
     }
@@ -3935,6 +3988,17 @@ bool pathHidesText(const TextLayoutInfo& info)
         hidden = hidden || (!ch.trimmed().isEmpty() && !info.glyphPlace(at.x() + glyphAdvance(font, glyph) / 2, at.y() + span.shift));
     });
     return hidden;
+}
+
+// Le même texte dans un autre espace : son Cylindre reste où il est dans le document (PhotoCraft #28577)
+static img::TextContent cylinderFrom(const img::TextContent& was, img::TextContent now)
+{
+    if (!now.cylinder) return now;
+    const auto at = was.unmap(now.m[4], now.m[5]);
+    if (!at) return now;
+    for (const size_t i : {0, 2}) (*now.cylinder)[i] -= at->first;
+    for (const size_t i : {1, 3}) (*now.cylinder)[i] -= at->second;
+    return now;
 }
 
 img::TextContent toParagraphText(const img::TextContent& t)
@@ -3958,7 +4022,7 @@ img::TextContent toParagraphText(const img::TextContent& t)
         const QPointF o = matrixOf(t).map(QPointF(b.right() - r.boxW + t.size * 0.25, b.top()));
         r.m[4] = o.x();
         r.m[5] = o.y();
-        return r;
+        return cylinderFrom(t, r);
     }
     // Largeur (règle de PhotoCraft) : la plus longue ligne, espaces de fin et retraits compris
     double sides = 0;
@@ -3995,7 +4059,7 @@ img::TextContent toParagraphText(const img::TextContent& t)
     const QPointF o = matrixOf(t).map(QPointF(left, -ascent));
     r.m[4] = o.x();
     r.m[5] = o.y();
-    return r;
+    return cylinderFrom(t, r);
 }
 
 bool hidesText(const img::TextContent& t)
@@ -4119,7 +4183,7 @@ img::TextContent toPointText(const img::TextContent& given)
     r.m[4] = d.x();
     r.m[5] = d.y();
     r.boxW = r.boxH = 0;
-    return r;
+    return cylinderFrom(t, r);
 }
 
 // Ce qu'une plage de police font et de style s prend au-dessus et au-dessous de la ligne de base (PhotoCraft #20136) :

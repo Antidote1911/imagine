@@ -4715,6 +4715,10 @@
         <source>Dupliquer les tracés</source>
         <translation>Duplicate Paths</translation>
     </message>
+    <message>
+        <source>Déformation impossible : le cylindre de ce texte ne peut pas être modifié. Texte &gt; Déformer le texte peut le remplacer.</source>
+        <translation>Could not warp: this type has a cylinder that can&apos;t be edited. Type &gt; Warp Text can replace it.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -30497,6 +30501,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Lab</source>
         <translation>Lab</translation>
     </message>
+    <message>
+        <source>Cylindre</source>
+        <translation>Cylinder</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -33191,6 +33199,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Impossible d&apos;utiliser l&apos;outil Déplacement basé sur le contenu : la zone sélectionnée est vide.</source>
         <translation>Could not use the Content-Aware Move Tool because the selected area is empty.</translation>
+    </message>
+    <message>
+        <source>Déformation impossible : un cylindre demande un texte aux lignes visibles, qui ne suit pas un tracé.</source>
+        <translation>Could not warp: a cylinder needs type with visible lines that is not on a path.</translation>
+    </message>
+    <message>
+        <source>Déformation impossible : le cylindre s&apos;étend trop loin du texte.</source>
+        <translation>Could not warp: the cylinder reaches too far past the type.</translation>
+    </message>
+    <message>
+        <source>Déformation impossible : le cylindre est trop grand pour être dessiné.</source>
+        <translation>Could not warp: the cylinder is too large to draw.</translation>
     </message>
 </context>
 <context>

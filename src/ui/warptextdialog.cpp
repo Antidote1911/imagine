@@ -42,6 +42,11 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
         if (k == 0 || k == 3 || k == 7 || k == 11) style->insertSeparator(style->count());
         style->addItem(warpIcon(static_cast<img::WarpStyle>(k + 2)), QObject::tr(names[k]), k + 2);
     }
+    // Un Cylindre vient d'un PSD ou de Transformation › Déformation : la boîte le garde, elle n'en fait pas (PhotoCraft #28577)
+    if (t.cylindrical()) {
+        style->insertSeparator(style->count());
+        style->addItem(warpIcon(img::WarpStyle::Cylinder), QObject::tr("Cylindre"), int(img::TextContent::kCylinder));
+    }
     style->setCurrentIndex(std::max(0, style->findData(int(t.warped() ? t.warpStyle : 0))));
     styleRow->addWidget(style, 1);
     left->addLayout(styleRow);
@@ -101,7 +106,8 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
 
     img::TextContent work = t;
     const auto update = [&] {
-        const bool on = style->currentData().toInt() != 0;
+        const int chosen = style->currentData().toInt();
+        const bool kept = chosen == img::TextContent::kCylinder, on = chosen != 0 && !kept;
         // Avec « Aucun », le reste est grisé et les champs sont vides, comme dans Photoshop (PhotoCraft #32425)
         for (QWidget* w : std::initializer_list<QWidget*>{horizontal, vertical}) w->setEnabled(on);
         for (int k = 0; k < 3; ++k) {
@@ -110,7 +116,13 @@ bool askWarpText(QWidget* parent, img::TextContent& t, const std::function<void(
             fields[k]->setEnabled(on);
             sliders[k]->setEnabled(on);
         }
-        work.warpStyle = static_cast<uint8_t>(style->currentData().toInt());
+        if (kept) {
+            work = t;
+            if (preview) preview(work);
+            return;
+        }
+        work.cylinder.reset();
+        work.warpStyle = static_cast<uint8_t>(chosen);
         work.warpVertical = vertical->isChecked();
         work.warpBend = static_cast<float>(fields[0]->value());
         work.warpHDistort = static_cast<float>(fields[1]->value());

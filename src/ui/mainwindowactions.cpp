@@ -686,11 +686,16 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
             // Un calque à la fois ; un texte ne prend que les styles de Déformer le texte
             if (!outline && !s->transformMembers().empty()) return false;
             const bool type = !outline && d.activeLayer()->text && !s->maskTransformTarget();
-            if (type && (d.hasSelection() || d.activeLayer()->text->has(img::TextContent::FauxBold) || warp->style == img::WarpStyle::Custom || warp->style == img::WarpStyle::Cylinder)) return false;
+            if (type && (d.hasSelection() || d.activeLayer()->text->has(img::TextContent::FauxBold) || warp->style == img::WarpStyle::Custom)) return false;
             if (!s->beginTransform(outline)) return false;
             if (type) {
+                if (const QString why = s->typeWarpRefusal(*warp); !why.isEmpty()) {
+                    s->endTransform(nullptr, method);
+                    actionsPanel_->setStepRefusal(why);
+                    return false;
+                }
                 const bool bent = s->endTransformType(*warp, 0, 0);
-                return bent || warp->isIdentity();
+                return bent || warp->isIdentity() || warp->style == img::WarpStyle::Cylinder;
             }
             // Sur un objet dynamique déjà déformé, elle remplace sa déformation, ou la retire si elle est plane (PhotoCraft) ; la
             // grille d'un objet tourné se reconnaît à sa boîte
@@ -1154,6 +1159,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
                 to.warpBend = static_cast<float>(op.v[2]);
                 to.warpHDistort = static_cast<float>(op.v[3]);
                 to.warpVDistort = static_cast<float>(op.v[4]);
+                to.cylinder.reset();
                 return to;
             },
             tr("Déformer le texte"));

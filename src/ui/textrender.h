@@ -136,6 +136,22 @@ struct TextLayoutInfo {
 int nextCharacter(const QString& s, int i);
 int previousCharacter(const QString& s, int i);
 std::optional<img::Warp> textWarp(const img::TextContent& t, const TextLayoutInfo& info);
+// Où une déformation de texte dessine un point : au-dessus et au-dessous de la boîte, un Cylindre continue la droite qui va d'un
+// bord à l'autre ; au-delà des côtés, il reste sur les silhouettes (PhotoCraft #28577)
+QPointF bentPoint(const img::Warp& w, QPointF p);
+// La boîte que courbe la déformation du texte, dans son espace et dans le document, au pixel : les valeurs d'un Cylindre passent de
+// l'une à l'autre (PhotoCraft #28577). Rien sur un tracé ni sans ligne
+struct TypeWarpBox {
+    QRectF text;
+    QRect doc;
+    bool mirrorX = false, mirrorY = false; // le calque retourne son texte
+    std::array<double, 7> toDocument(const std::array<double, 7>& values) const { return carried(values, text, doc); }
+    std::array<double, 7> toText(const std::array<double, 7>& values) const { return carried(values, doc, text); }
+
+private:
+    std::array<double, 7> carried(const std::array<double, 7>& v, const QRectF& from, const QRectF& to) const;
+};
+std::optional<TypeWarpBox> typeWarpBox(const img::TextContent& t);
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t);
 // Texte dynamique, disposition Bloc : la place que prennent les lignes en travers (hauteur, ou largeur en vertical) avec les
 // intervalles de dynamic, quand elles gardent leurs mots et remplissent le cadre ; rien pour un texte ordinaire

@@ -99,7 +99,7 @@ private slots:
         QVERIFY(!c->isTransforming());
         QCOMPARE(s->history().count(), states); // rien de changé, aucune étape
 
-        // La barre : pas de fractionnement, grille grisée, Personnalisé et Cylindre hors d'atteinte
+        // La barre : pas de fractionnement, grille grisée, Personnalisé hors d'atteinte ; Cylindre se choisit (PhotoCraft #28577)
         warp->trigger();
         auto* style = w.findChild<QComboBox*>(QStringLiteral("warpStyle"));
         QTRY_VERIFY(style && style->isVisible());
@@ -107,7 +107,8 @@ private slots:
         QVERIFY(!w.findChild<QComboBox*>(QStringLiteral("warpGrid"))->isEnabled());
         auto* model = qobject_cast<QStandardItemModel*>(style->model());
         QVERIFY(model);
-        for (const auto k : {img::WarpStyle::Custom, img::WarpStyle::Cylinder}) QVERIFY(!model->item(style->findData(int(k)))->isEnabled());
+        QVERIFY(!model->item(style->findData(int(img::WarpStyle::Custom)))->isEnabled());
+        QVERIFY(model->item(style->findData(int(img::WarpStyle::Cylinder)))->isEnabled());
         const auto pick = [&](img::WarpStyle k) {
             const int row = style->findData(int(k));
             style->setCurrentIndex(row);

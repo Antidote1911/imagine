@@ -500,8 +500,10 @@ struct TransformState {
     // document. Un fractionnement armé (bouton de la barre d'options ou commande du menu) se place au clic suivant.
     std::optional<img::Warp> warp;
     // Sur un calque de texte, warp ne tient qu'un style de Déformer le texte : le texte reste modifiable, sans grille ni poignée,
-    // et ne se déplace que de pixels entiers (PhotoCraft #3004, #12499, #27831)
+    // et ne se déplace que de pixels entiers (PhotoCraft #3004, #12499, #27831). Un Cylindre garde les siennes (#28577)
     bool typeWarp = false;
+    bool typeStyle() const { return typeWarp && warp && warp->style != img::WarpStyle::Cylinder; }
+    img::Warp typeWarpAtRest() const; // la déformation du texte avant son déplacement aux flèches
     void warpType(const img::TextContent& t); // celui du texte, ou Arc à 0
     QPointF typeShift() const { return {std::round(nudged[0]), std::round(nudged[1])}; }
     // La grille sans modification, là où la boîte ou le placement d'un objet dynamique la pose (PhotoCraft #27835) ; ses
