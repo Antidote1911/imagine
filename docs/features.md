@@ -2547,6 +2547,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **RAW photos** open without freezing the window, and Cancel stops the reading.
 - **JPEG 2000** and **separate-channel TIFF** files are written with less memory when it runs short.
 - A floating document **returned to the tab bar** is shown at once.
+- **Lens Blur**: noise has its full strength in 8-bit RGB.
+- **Shift+click** with the Brush continues the line after Layer from Background.
+- The **brush tip grid** shows the chosen preset, then keeps a scroll made by hand.
+- An **Adjustment Brush** tool preset keeps Add or Subtract, or its color if it has one.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, peinture et filtres, série 454 (`test_481_peinture.cpp`) : bruit du Flou de
+      l'objectif (#30685), Minimum refusé sur un calque vide (#30898), couleurs infinies dans Lueur diffuse (#28679), limites du
+      Seuil du
+      Flou de surface (#32142), Alt + Q dans Contraction, Maj + clic du Pinceau à travers l'arrière-plan, grille des pointes
+      (#28355),
+      couleur et mode des outils prédéfinis du Pinceau de réglage.
 - [x] Fenêtre flottante : l'image disparaissait avec l'affichage OpenGL, dont les programmes ne se refont pas dans un nouveau
       contexte.
       Vu sous X11 (Xvfb et openbox), pas couvert par un essai : l'écran des essais n'a pas d'OpenGL, série 453.
