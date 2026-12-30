@@ -580,7 +580,7 @@ struct Writer {
                 continue;
             }
             // Les pixels du calque, masques compris, sur leur cadre (le document pour un calque sans pixels)
-            img::Rect r = l.hasPixels() ? l.pixels.bounds() : doc.bounds();
+            img::Rect r = l.hasPixels() ? l.pixels.bounds().translated(l.x, l.y) : doc.bounds();
             if (!l.hasPixels() || l.pixels.fillValue().a != 0) r = r.united(doc.bounds());
             Picture p{i, l.mask && l.mask->shown() ? 3 : 2, {0, 0, 1, 1}, "data/layer" + std::to_string(pictures.size()) + ".png"};
             const auto tooLarge = [&](const img::Rect& b, double limit) { return static_cast<double>(b.w) * b.h * 8 > limit; };

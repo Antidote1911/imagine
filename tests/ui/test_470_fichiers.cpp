@@ -81,6 +81,24 @@ private slots:
         }
     }
 
+    // Un calque déplacé garde tous ses pixels : son cadre se cherchait là où il était avant
+    void openRasterKeepsMovedLayers()
+    {
+        img::Document doc(1500, 1200), back;
+        doc.addLayer("a");
+        doc.layer(0).pixels.fillRect({10, 10, 40, 30}, {200, 30, 30, 255});
+        for (const auto& [x, y] : {std::pair(900, 700), std::pair(-1000, 40), std::pair(1490, 0)}) {
+            doc.layer(0).x = x, doc.layer(0).y = y;
+            QString error;
+            QVERIFY2(orafile::decode(orafile::encode(doc, error), back, error), qPrintable(error));
+            const img::Rect r = back.layer(0).pixels.bounds();
+            QVERIFY(r.x <= x + 10 && r.right() >= x + 50);
+            QCOMPARE(back.layer(0).pixelAt(x + 10, y + 10), (img::Rgba8{200, 30, 30, 255}));
+            QCOMPARE(back.layer(0).pixelAt(x + 49, y + 39), (img::Rgba8{200, 30, 30, 255}));
+            QCOMPARE(back.layer(0).pixelAt(x + 50, y + 39).a, uint8_t(0));
+        }
+    }
+
     // Trop grand pour être relu : refusé avant d'écrire le moindre calque
     void openRasterRefusesATooLargeLayer()
     {
