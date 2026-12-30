@@ -59705,7 +59705,7 @@ static bool sameTable(const Document& d, const std::string& name)
 
 static void testColorModes()
 {
-    // Calque d'index : verrous d'un arrière-plan avec la palette Exacte seulement, libérés en quittant le mode (PhotoCraft #20026)
+    // Calque d'index : verrous d'un arrière-plan libérés en quittant le mode (PhotoCraft #20026)
     for (const bool profile : {false, true}) {
         Document d(4, 4);
         d.addLayer("Photo");
@@ -59717,9 +59717,21 @@ static void testColorModes()
         CHECK(convertToIndexed(d, o, "Index", "Fond") && isIndexLayer(d, 0) && d.layer(0).locks == (LockTransparency | LockPosition | LockAutoNest));
         CHECK(profile ? convertToProfile(d, IccProfile::builtin("srgb"), {}) : convertMode(d, ColorMode::Rgb, false, "Fond"));
         CHECK(!isIndexLayer(d, 0) && d.layer(0).locks == 0 && d.layer(0).pixels.pixel(0, 0).a == 0);
-        o.palette = PaletteKind::Uniform;
+        // Toutes les palettes qui ont une entrée transparente (PhotoCraft #29076)
         o.colors = 8;
-        CHECK(convertToIndexed(plain, o, "Index", "Fond") && plain.layer(0).locks == 0);
+        for (const PaletteKind kind : {PaletteKind::Selective, PaletteKind::Perceptual, PaletteKind::Adaptive, PaletteKind::Web, PaletteKind::Uniform}) {
+            Document each = plain;
+            o.palette = kind;
+            CHECK(convertToIndexed(each, o, "Index", "Fond") && isIndexLayer(each, 0) && each.layer(0).locks == (LockTransparency | LockPosition | LockAutoNest));
+            // Un fichier à calques est en RVB : il garde la transparence, pas les verrous
+            Document saved = each;
+            saved.channels.push_back({});
+            saved.channels.back().name = "Alpha 1";
+            saved.channels.back().mask = std::make_shared<Mask>(4, 4);
+            CHECK(PSDTEST(saved));
+            CHECK(profile ? convertToProfile(each, IccProfile::builtin("srgb"), {}) : convertMode(each, ColorMode::Rgb, false, "Fond"));
+            CHECK(each.layer(0).locks == 0 && each.layer(0).pixels.pixel(0, 0).a == 0);
+        }
     }
     CHECK(modeCases().size() > 200);
     const float step = 1.001f / 255;

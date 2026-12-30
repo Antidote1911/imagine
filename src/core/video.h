@@ -112,6 +112,7 @@ struct Footage {
     std::vector<VideoFrame> frames; // au format du document
     std::optional<float> fps;       // celle d'un GIF ou d'un WebP animé seul
     std::vector<std::string> warnings;
+    bool still = false;             // un seul fichier d'image fixe
 };
 std::string addVideoLayer(Document& doc, const Footage& footage, const std::string& path, const std::string& baseName);
 std::string replaceFootage(Document& doc, const Footage& footage, const std::string& path);

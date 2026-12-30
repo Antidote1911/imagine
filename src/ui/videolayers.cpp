@@ -119,6 +119,10 @@ bool MainWindow::newVideoLayerFromFile(const QString& given)
     }
     img::Footage footage;
     if (!loadFootage(s, absolute, title, footage)) return false;
+    if (footage.still && std::none_of(stem.begin(), stem.end(), [](QChar c) { return c >= u'0' && c <= u'9'; })) { // PhotoCraft #30185
+        QMessageBox::warning(this, title, tr("« %1 » est une image fixe qui ne fait pas partie d'une suite numérotée.").arg(QFileInfo(absolute).fileName()));
+        return false;
+    }
     if (!editVideo(tr("Ajouter un calque vidéo"), [&](img::Document& d) { return img::addVideoLayer(d, footage, absolute.toStdString(), (stem.isEmpty() ? tr("Vidéo") : stem).toStdString()); }))
         return false; // le panneau Montage garde sa visibilité (PhotoCraft 7d8ea2ad34)
     recorder::instead({{.kind = recorder::Kind::VideoFile, .v = {0}, .text = absolute.toStdString()}});
