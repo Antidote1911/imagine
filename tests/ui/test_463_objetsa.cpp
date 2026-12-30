@@ -198,6 +198,69 @@ private slots:
         }
         QVERIFY2(before > 0 && after > 0, qPrintable(QStringLiteral("%1 avant, %2 après").arg(before).arg(after)));
     }
+
+    // La Sélection de tracé déplace le tracé d'un texte par sa ligne, et le texte avec lui ; ses lettres glissent toujours le long du
+    // tracé, un calque verrouillé reste en place, et rien ne reste choisi que Suppr effacerait
+    void pathSelectionMovesTheTypePath463()
+    {
+        using img::Knot;
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            for (int i = 1; i <= 6; ++i) {
+                const QPointF p = from + (to - from) * i / 6;
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
+        };
+        img::TextContent line, area;
+        line.text = "abc", line.size = 20;
+        QVERIFY(img::putTextOnPath(line, img::Subpath{false, {Knot::corner(40, 150), Knot::corner(200, 150), Knot::corner(360, 150)}}, 20));
+        area.text = "un texte dans une forme", area.size = 14;
+        QVERIFY(img::putTextInArea(area, img::Path{{img::Subpath{true, {Knot::corner(50, 50), Knot::corner(200, 50), Knot::corner(200, 120), Knot::corner(50, 120)}}}}));
+        w.setTool(Tool::PathSelection);
+        for (const auto& [content, grab] : {std::pair{line, QPointF(280, 150)}, std::pair{area, QPointF(125, 120)}}) {
+            const int i = s->newTextLayer(content);
+            s->commit(QStringLiteral("Texte"));
+            const auto text = [&]() -> const img::TextContent& { return *s->doc().layer(i).text; };
+            const auto first = [&] { return img::typePath(text())->subpaths.front().knots.front().anchor; };
+            const auto was = first();
+            const img::TextContent before = text();
+            const img::Rect ink = img::contentBounds(s->doc().layer(i));
+            const int steps = s->history().index();
+            for (const Qt::KeyboardModifiers mods : {Qt::KeyboardModifiers(), Qt::KeyboardModifiers(Qt::AltModifier)}) {
+                drag(at(grab.x(), grab.y()), at(grab.x() + 30, grab.y() + 40), mods);
+                QCOMPARE(s->history().index(), steps + 1);
+                QVERIFY2(std::abs(first().x - was.x - 30) < 1.5 && std::abs(first().y - was.y - 40) < 1.5, qPrintable(QStringLiteral("%1 %2").arg(first().x - was.x).arg(first().y - was.y)));
+                QCOMPARE(img::typePath(text())->subpaths.size(), size_t(1)); // Alt n'en fait pas une copie
+                const img::Rect now = img::contentBounds(s->doc().layer(i));
+                QVERIFY(std::abs(now.x - ink.x - 30) <= 2 && std::abs(now.y - ink.y - 40) <= 2 && std::abs(now.w - ink.w) <= 2);
+                QCOMPARE(text().text, before.text);
+                QVERIFY(s->doc().paths.empty() && s->activePath() == -1 && s->editedPath() == -1 && !w.tools().typePathMoves);
+                s->undo();
+                QVERIFY(text() == before);
+            }
+            // Un clic ne change rien
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(grab.x(), grab.y()));
+            QVERIFY(s->history().index() == steps && !w.tools().typePathMoves);
+            s->setLayerLocks(i, img::LockPosition);
+            const int locked = s->history().index();
+            drag(at(grab.x(), grab.y()), at(grab.x() + 30, grab.y() + 40));
+            QCOMPARE(s->history().index(), locked);
+            QVERIFY(text() == before && !w.tools().typePathMoves);
+            s->setLayerLocks(i, 0);
+            s->setLayerVisible(i, false);
+        }
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest463ObjetsA> registered;

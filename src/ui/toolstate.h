@@ -685,6 +685,7 @@ struct ToolState {
     bool autoErase = false;            // crayon : « Effacement automatique »
     int autoEraseTurns = 0;            // combien de fois il a changé : la suite de Maj + clics s'arrête là (PhotoCraft #20512)
     void setAutoErase(bool on) { autoEraseTurns += on != std::exchange(autoErase, on); }
+    bool typePathMoves = false;  // la Sélection de tracé tient le tracé d'un texte, le temps d'un geste
     bool ignoreSymmetry = false; // Contour du tracé : sans la symétrie de peinture du document (Session::symmetry)
     bool mixerSymmetryWarned = false; // une alerte par session, tous documents confondus
     bool symmetryTool() const { return tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::Eraser; }

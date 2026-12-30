@@ -2392,6 +2392,7 @@ private:
     QPointF pathSelectionDelta(QPointF delta, Qt::KeyboardModifiers mods) const;
     QPointF alignedPathDelta(QPointF delta, bool locked) const;
     void pathRelease();
+    void letTypePathGo(); // la Sélection de tracé lâche le tracé d'un texte
     void clickOtherShape(QPointF pos);
     PathGrab freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const;
     bool penClosesAt(QPointF pos) const; // un appui de la Plume y ferme le sous-tracé en cours

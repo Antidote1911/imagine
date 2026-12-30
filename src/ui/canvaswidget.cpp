@@ -238,7 +238,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         return std::nullopt;
     };
     session->imageInterpolation = [tools] { return tools->imageInterpolation; };
-    session->aimsTypePath = [tools] { return picksSegments(tools->tool); };
+    session->aimsTypePath = [tools] { return picksSegments(tools->tool) || tools->typePathMoves; };
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
     connect(qApp, &QApplication::focusChanged, this, [this] { if (stepRun_ != this && !stepBarRun_) stepRun_ = nullptr; }); // une saisie finie
     // Verr. maj échange les curseurs précis et les autres (Préférences › Curseurs)
@@ -3394,6 +3394,7 @@ void CanvasWidget::toolChanged()
         path_.clear();
         drag_ = Drag::None;
     }
+    tools_->typePathMoves = false;
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     if (tools_->tool == Tool::SelectionBrush && !session_->transformingSelection()) antsTimer_.stop();
     else if (!ants_.empty() && !antsTimer_.isActive()) antsTimer_.start();
@@ -7478,8 +7479,10 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::PathEdit || drag_ == Drag::Freeform) {
         pathRelease();
+        letTypePathGo();
         return;
     }
+    letTypePathGo(); // un geste refusé
     if (drag_ == Drag::Puppet) {
         drag_ = Drag::None;
         if (isPuppetWarping()) puppetRelease();
@@ -13587,6 +13590,15 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
                         (tool == Tool::PathSelection && !pathLent_ && (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)) == Qt::ControlModifier);
     const bool hidden = tool == Tool::DeleteAnchorPoint && anchorsAway() && anchorsHidden_ >= 0;
     anchorsHidden_ = -1;
+    // La Sélection de tracé prend le tracé d'un texte par sa ligne, le temps du geste : il se déplace avec son texte (aide
+    // d'Adobe, « Déplacement d'un tracé avec du texte »). Ce qu'elle choisissait d'autre ne l'est plus
+    tools_->typePathMoves = false;
+    if (tool == Tool::PathSelection && !direct && !pathLent_ && showTargetPath_ && session_->activePath() == -1 && session_->hasTypePath())
+        if (const img::Path* typed = session_->pathAt(Session::kLayerPath); typed && pathHit(*typed, pos, false).part >= 0) {
+            pathSel_.clear();
+            session_->editPath(-1);
+            tools_->typePathMoves = true;
+        }
     aimPath(pos, tool, direct, mods);
     // Suppression de point, points cachés : le premier clic sur l'un d'eux le choisit et les montre (PhotoCraft #12769, #33484)
     const bool undrawn = !direct && tool == Tool::DeleteAnchorPoint && (hidden || shapeUndrawn());
@@ -13659,7 +13671,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             // Tout le composant ; Maj ajoute ; Alt + glisser déplace une copie des sous-tracés choisis (pathDrag)
             pathOnSelected_ = pathSel_.count({g.sub, 0}) > 0;
             if (!(mods & Qt::ShiftModifier) && !pathOnSelected_) pathSel_.clear();
-            pathDuplicate_ = (mods & Qt::AltModifier) && !(mods & (Qt::ShiftModifier | Qt::ControlModifier));
+            pathDuplicate_ = (mods & Qt::AltModifier) && !(mods & (Qt::ShiftModifier | Qt::ControlModifier)) && !tools_->typePathMoves;
             const auto [first, last] = p->componentOf(static_cast<size_t>(g.sub));
             for (size_t si = first; si < last; ++si)
                 for (int ki = 0; ki < static_cast<int>(p->subpaths[si].knots.size()); ++ki) pathSel_.insert({static_cast<int>(si), ki});
@@ -14602,6 +14614,14 @@ void CanvasWidget::pathRelease()
     update();
 }
 
+void CanvasWidget::letTypePathGo()
+{
+    if (!std::exchange(tools_->typePathMoves, false)) return;
+    pathSel_.clear();
+    emit pathSelectionChanged();
+    update();
+}
+
 bool CanvasWidget::editingLiveShape() const
 {
     if (session_->editedPath() != Session::kLayerPath) return false;
@@ -14877,6 +14897,8 @@ void CanvasWidget::paintPaths(QPainter& p)
         p.restore();
     };
     if (const img::Path* work = otherPath(mods_)) outlineOther(*work);
+    if (tools_->tool == Tool::PathSelection && !tools_->typePathMoves && showTargetPath_ && session_->activePath() == -1 && session_->hasTypePath() && !session_->isTransforming())
+        if (const img::Path* typed = session_->pathAt(Session::kLayerPath)) outlineOther(*typed);
     for (const int i : showTargetPath_ ? convertedShapes() : std::vector<int>()) outlineOther(session_->doc().layer(i).vmask->path);
     // Un autre outil ne montre que le tracé choisi, pas les composants collés dans le tracé de travail
     const bool edits = ToolState::pathTool(tools_->tool) || pathLent_ || lendsPathSelection(mods_);
