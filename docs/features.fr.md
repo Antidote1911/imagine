@@ -2753,6 +2753,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   catalan. La largeur d'un tel texte peut changer quand on le retouche.
 - **Importer des ensembles de données** ne crée plus deux ensembles du même nom, et l'info-bulle d'un motif donne
   toujours son mode.
+- **Ouvrir** un fichier et **Version précédente** ne figent plus la fenêtre et s'annulent.
+- Les grands fichiers **OpenRaster** se rouvrent. Imagine refuse d'écrire un fichier qu'il ne saurait pas relire, et
+  l'ancien reste.
+- Les TIFF, PNG et PSD à calques s'enregistrent plus vite.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

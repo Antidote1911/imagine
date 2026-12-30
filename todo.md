@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] TIFF, PNG et PSD : l'image n'est plus composée deux fois à l'enregistrement (100 Mpx : TIFF de 1,7 à 1,2 s, PSD de 5,3 à 4,0
+      s), mêmes octets, série 452.
+- [ ] Krita : la lecture d'un `.kra` garde sa limite de 1 Gio (lot 480).
+- [ ] Une copie de secours d'un document de plus de 1000 groupes emboîtés s'écrit encore, mais ne se relirait pas.
 - [ ] Langue du panneau Caractère : une forme de lettre plus large ou plus étroite de plus d'un vingtième de cadratin garde le
       dessin de Qt.
 - [x] Langue du panneau Caractère : texte vertical, « fi » séparé en turc et en azéri, « l·l » catalan resserré ; la largeur du
@@ -58,10 +62,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       est refusée avant le décodage, série 450.
 - [x] JPEG XL avec perte : distance divisée par deux, plus fidèle que l'ancien mode pour un fichier 2,6 fois plus léger, série
       450.
-- [ ] OpenRaster : Imagine peut enregistrer un fichier qu'il refuse de rouvrir, au-delà de 134 Mpx de calques en tout (lot 478).
-- [ ] Ouvrir et Version précédente lisent encore le fichier dans le fil de la fenêtre, qui se fige sur un grand document (lot
-      478).
-- [ ] Préréglages et actions abîmés (`.atn`, `.abr`, `.asl`, `.grd`, `.pat`, `.csh`) : à essayer comme les images (lot 478).
+- [x] OpenRaster : la mémoire libre fixe la limite de lecture, plus 1 Gio (134 Mpx) ; ce qui ne se rouvrirait pas est refusé avant
+      l'écriture et l'ancien fichier reste, série 452 (`test_478_fichiers.cpp`).
+- [x] Même règle pour `.imagine` (plus de 1000 groupes emboîtés, calque trop loin), PSD, PSB et TIFF (plus de 100 groupes
+      emboîtés), BMP, GIF, XBM et XPM, série 452.
+- [x] Ouvrir, Version précédente, les lots, Photomerge, HDR, les piles et les liens lisent les fichiers dans un autre fil, avec
+      Annuler, série 452.
+- [ ] Historique joint à un `.imagine` et métadonnées d'une photo RAW : encore lus dans le fil de la fenêtre (lot 480).
+- [x] Préréglages et actions abîmés : environ 960 000 lectures de fichiers abîmés, aucun défaut, série 452.
 - [x] Frappe dans un long texte en gros corps sur 12 000 × 9 000 : 1,5 s par touche, puis environ 0,1 s, série 450. Un texte
       tourné peut différer de l'ancien dessin de 4 sur 255 au plus, sur quelques pixels de bord.
 - [x] `parallelFor` garde ses fils d'une boucle à l'autre (`parallel.cpp`), série 450.
