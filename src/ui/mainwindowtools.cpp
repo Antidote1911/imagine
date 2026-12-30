@@ -211,7 +211,7 @@ void MainWindow::setTool(Tool tool)
     if (diagnostics::enabled()) diagnostics::record("tool.selected", currentSession(), &tools_);
     toolBox_->setCurrent(tool);
     if (toolPresetsPanel_ && toolPresetsPanel_->currentOnly()->isChecked()) toolPresetsPanel_->refresh();
-    if (statusInfo_ == StatusInfo::CurrentTool) updateStatus();
+    updateStatus();
     if (infoRow(StatusInfo::CurrentTool)) updateInfoStatus();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
     if (tool == Tool::AdjustmentBrush) {

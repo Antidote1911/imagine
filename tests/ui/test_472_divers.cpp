@@ -147,6 +147,86 @@ private slots:
         QCOMPARE(ripple, (QStringList{QStringLiteral("&Quantité :"), QStringLiteral("&Taille :")}));
         c->session()->setUnsaved(false);
     }
+
+    // Toutes les formes choisies, et celles d'un groupe ; une forme masquée n'en donne pas (PhotoCraft #30852)
+    void guidesFromShapes()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(200, 200, true)->session();
+        const auto shape = [&](double at) {
+            img::Path path;
+            img::Subpath sub;
+            sub.closed = true;
+            for (const auto [x, y] : {std::pair{at, at}, std::pair{at + 20, at}, std::pair{at + 20, at + 20}, std::pair{at, at + 20}})
+                sub.knots.push_back({.anchor = {x, y}, .in = {x, y}, .out = {x, y}});
+            path.subpaths = {sub};
+            return s->newShapeLayer(path, {}, QStringLiteral("Forme"), std::nullopt, QStringLiteral("Forme"));
+        };
+        QAction* guides = w.command(QStringLiteral("view.newGuidesFromShape"));
+        QVERIFY(!guides->isEnabled());
+        const int a = shape(10), b = shape(100);
+        QVERIFY(a >= 0 && b > a);
+        s->setLayerSelection({a, b}, b);
+        QTRY_VERIFY(guides->isEnabled());
+        guides->trigger();
+        QCOMPARE(int(s->doc().guides.size()), 8);
+        s->undo();
+        s->setLayerSelection({a, b}, b);
+        QVERIFY(s->groupSelected(QStringLiteral("Groupe 1")));
+        QVERIFY(s->doc().activeLayer()->group);
+        QTRY_VERIFY(guides->isEnabled());
+        guides->trigger();
+        QCOMPARE(int(s->doc().guides.size()), 8);
+        s->setUnsaved(false);
+    }
+
+    // Supprimer est grisé quand aucun calque ne resterait (PhotoCraft #30492)
+    void deleteKeepsALayer()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 40, true)->session();
+        QAction *del = w.command(QStringLiteral("layer.delete")), *hidden = w.command(QStringLiteral("layer.delete.hiddenLayers"));
+        QTRY_VERIFY(!del->isEnabled());
+        s->addLayer();
+        QTRY_VERIFY(del->isEnabled());
+        s->setLayerSelection({0, 1}, 1);
+        QTRY_VERIFY(!del->isEnabled());
+        s->setActiveLayer(1);
+        s->setLayerVisible(1, false);
+        QTRY_VERIFY(hidden->isEnabled());
+        s->setLayerVisible(0, false);
+        QTRY_VERIFY(!hidden->isEnabled());
+        s->setUnsaved(false);
+    }
+
+    // Chaque document garde son information ; un nouveau prend la dernière choisie (PhotoCraft #27867)
+    void statusItemPerDocument()
+    {
+        using Info = MainWindow::StatusInfo;
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setStatusInfo(Info::DocumentSizes);
+        CanvasWidget *a = w.newDocument(40, 40, true), *b = w.newDocument(50, 50, true);
+        auto* tabs = w.documentArea()->tabs();
+        w.setStatusInfo(Info::LayerCount);
+        QVERIFY(w.statusInfoText().startsWith(QStringLiteral("Calques")));
+        tabs->setCurrentIndex(w.documentArea()->indexOf(a));
+        QVERIFY(w.statusInfoText().startsWith(QStringLiteral("Doc :")));
+        QMenu* menu = w.findChild<QToolButton*>(QStringLiteral("statusInfoMenu"))->menu();
+        emit menu->aboutToShow();
+        QVERIFY(menu->actions().at(int(Info::DocumentSizes))->isChecked());
+        CanvasWidget* c = w.newDocument(60, 60, true);
+        QVERIFY(w.statusInfoText().startsWith(QStringLiteral("Calques")));
+        w.setStatusInfo(Info::DocumentDimensions, a); // depuis le cadre d'un autre document
+        QVERIFY(w.statusInfoText().startsWith(QStringLiteral("Calques")));
+        for (CanvasWidget* one : {a, b, c}) one->session()->setUnsaved(false);
+        w.setStatusInfo(Info::DocumentSizes);
+    }
 };
 static const UiTestsIn<UiTest472Divers> registered;
 

@@ -2607,6 +2607,31 @@ void Session::removeLayer(bool withContent, bool toColors, bool byKey)
            : board ? tr("Supprimer le plan de travail") : tr("Supprimer le groupe")); // PhotoCraft #30866
 }
 
+// Un document garde un calque (PhotoCraft #30492). Un groupe choisi seul reste permis : sa boîte peut ne supprimer que le groupe
+bool Session::deletesEveryLayer() const
+{
+    if (inQuickMask() || (activeIsGroup() && doc_.selectedLayers().size() == 1)) return false;
+    const std::vector<int> chosen = doc_.selectedLayers(), roots = doc_.childrenOf(-1);
+    return !roots.empty() && std::ranges::all_of(roots, [&](int i) { return !doc_.layer(i).artboard && std::ranges::find(chosen, i) != chosen.end(); });
+}
+
+std::vector<int> Session::guideShapes() const
+{
+    std::vector<int> out;
+    const auto take = [&](int i) {
+        const img::Layer& l = doc_.layer(i);
+        if (l.visible && l.shape && l.vmask && l.vmask->path.curveBounds() && std::ranges::find(out, i) == out.end()) out.push_back(i);
+    };
+    for (const int i : doc_.selectedLayers()) {
+        const img::Layer& l = doc_.layer(i);
+        if (!l.visible) continue;
+        if (l.group && !l.artboard && !l.frame)
+            for (const int k : doc_.childrenOf(i)) take(k);
+        else take(i);
+    }
+    return out;
+}
+
 bool Session::hasHiddenLayers() const
 {
     for (int i = 0; i < doc_.layerCount(); ++i)
@@ -2623,6 +2648,8 @@ bool Session::canRemoveHiddenLayers() const
         while (doc_.parentOf(top) >= 0) top = doc_.parentOf(top);
         if (!doc_.layer(top).artboard) return false;
     }
+    // Au moins un calque doit rester (PhotoCraft #30492)
+    if (std::ranges::none_of(doc_.childrenOf(-1), [&](int i) { return doc_.layer(i).visible || doc_.layer(i).artboard; })) return false;
     return hasHiddenLayers();
 }
 

@@ -1375,6 +1375,7 @@ void MainWindow::duplicateImage()
     }
     auto* session = new Session(std::move(copy), tr("Dupliquer l'image"));
     session->setUnsaved(true); // jamais enregistré : le fermer demande de l'enregistrer (PhotoCraft #29212)
+    session->setSlicesLocked(s->slicesLocked()); // PhotoCraft #30832
     // Un nom vidé : celui d'un nouveau document (PhotoCraft)
     session->setUntitledName(name->text().trimmed().isEmpty() ? tr("Sans titre %1").arg(++untitledCounter_) : name->text().trimmed());
     addCanvas(session);

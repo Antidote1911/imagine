@@ -655,8 +655,7 @@ void MainWindow::updateActions()
         const bool chosen = c && !c->selectedGuides().empty();
         commands_[QStringLiteral("view.clearSelectedGuides")]->setEnabled(chosen);
         commands_[QStringLiteral("view.editSelectedGuides")]->setEnabled(chosen);
-        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-        commands_[QStringLiteral("view.newGuidesFromShape")]->setEnabled(l && l->visible && l->shape && l->vmask && l->vmask->path.controlBounds().has_value()); // PhotoCraft #30853
+        commands_[QStringLiteral("view.newGuidesFromShape")]->setEnabled(s && !s->guideShapes().empty()); // PhotoCraft #30853
         // Les cibles du magnétisme suivent la case Magnétisme, comme dans Photoshop
         for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.slices", "view.snapTo.documentBounds",
                                "view.snapTo.all", "view.snapTo.none"})
@@ -1249,7 +1248,7 @@ void MainWindow::updateActions()
     const std::vector<int> picked = s ? s->doc().selectedLayers() : std::vector<int>{};
     // Calque › Supprimer nomme la cible, y compris si aucun calque n'est choisi (PhotoCraft #30493).
     const bool plainGroup = layer && layer->group && !layer->artboard && !layer->frame;
-    if (s && s->deletionLocked()) commands_[QStringLiteral("layer.delete")]->setEnabled(false);
+    if (s && (s->deletionLocked() || s->deletesEveryLayer())) commands_[QStringLiteral("layer.delete")]->setEnabled(false);
     commands_[QStringLiteral("layer.delete")]->setText(s && picked.size() != 1 ? tr("Calques") : plainGroup ? tr("Groupe") : tr("Calque"));
     // Arrière-plan d'après un calque : un seul calque choisi (PhotoCraft #17306), ni groupe ni réglage
     commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && picked.size() < 2 && !layer->group &&

@@ -2504,6 +2504,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Curves**, **Hue/Saturation** and **Black & White**: a button lets you click in the image and drag to adjust the tone
   or colour under the pointer. In Hue/Saturation, Ctrl adjusts the hue.
 - The **chiselled bevel** keeps its facets clean along oblique edges.
+- **Wind**, Blast method: streaks are solid and 10 to 50 pixels long, with gaps between them.
+- **New Guides From Shape** takes every selected shape, or the shapes of a group.
+- The **Timeline** panel has a button to return to the first frame. Each document keeps its own item in the **status
+  bar**; a new document takes the one picked last.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,

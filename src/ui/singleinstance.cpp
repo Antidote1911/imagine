@@ -81,20 +81,25 @@ SingleInstance::Launch SingleInstance::claim(const QStringList& files, int waitM
     return Launch::Alone;
 }
 
-// Faux avec sent : l'autre a disparu avant de répondre
+// Faux avec sent : l'autre a disparu avant de répondre, ou la demande est trop longue pour lui
 bool SingleInstance::hand(const QStringList& files, int waitMs, bool& sent)
 {
+    QJsonArray list;
+    for (const QString& f : files) list.append(QFileInfo(f).absoluteFilePath());
+    // Le jeton d'activation de ce lancement laisse un bureau Wayland mettre l'autre fenêtre devant
+    const QJsonObject request{{QStringLiteral("open"), list}, {QStringLiteral("activation"), qEnvironmentVariable("XDG_ACTIVATION_TOKEN")}};
+    const QByteArray line = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
+    if (list.size() > kMaxFiles || line.size() > kMaxBytes) { // l'autre refuserait la demande : ce lancement ouvre lui-même ses fichiers
+        sent = true;
+        return false;
+    }
     QLocalSocket socket;
     socket.connectToServer(name_);
     if (!socket.waitForConnected(std::clamp(waitMs, 1, 1000))) return false;
 #ifdef Q_OS_WIN
     AllowSetForegroundWindow(ASFW_ANY); // l'autre fenêtre peut alors passer devant
 #endif
-    QJsonArray list;
-    for (const QString& f : files) list.append(QFileInfo(f).absoluteFilePath());
-    // Le jeton d'activation de ce lancement laisse un bureau Wayland mettre l'autre fenêtre devant
-    const QJsonObject request{{QStringLiteral("open"), list}, {QStringLiteral("activation"), qEnvironmentVariable("XDG_ACTIVATION_TOKEN")}};
-    socket.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+    socket.write(line);
     sent = socket.waitForBytesWritten(std::max(waitMs, 1)) || socket.bytesToWrite() == 0;
     if (!sent) return false;
     QByteArray answer;

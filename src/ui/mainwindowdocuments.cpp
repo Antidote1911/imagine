@@ -48,6 +48,7 @@
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QColor>
@@ -306,6 +307,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             session->doc().maskOverlayOpacity = static_cast<uint8_t>(op);
         }
     }
+    if (session->statusItem < 0) session->statusItem = static_cast<int>(statusInfo_);
     auto* canvas = new CanvasWidget(session, &tools_);
     // Toutes les vues du document suivent le rapport enregistré et son historique.
     // La correction reste un choix d’affichage, sans effet sur les pixels enregistrés.
@@ -2108,11 +2110,42 @@ void MainWindow::syncCropPreview()
     if (c) updateTabTitle(c);
 }
 
-void MainWindow::setStatusInfo(StatusInfo info)
+QMenu* MainWindow::statusMenu(QWidget* button, std::function<CanvasWidget*()> view)
 {
+    auto* menu = new QMenu(button);
+    auto* group = new QActionGroup(menu);
+    const std::pair<StatusInfo, QString> items[] = {
+        {StatusInfo::DocumentSizes, tr("Tailles du document")},         {StatusInfo::DocumentProfile, tr("Profil du document")},
+        {StatusInfo::DocumentDimensions, tr("Dimensions du document")}, {StatusInfo::MeasurementScale, tr("Échelle de mesure")},
+        {StatusInfo::ScratchSizes, tr("Tailles du disque de travail")}, {StatusInfo::Efficiency, tr("Efficacité")},
+        {StatusInfo::Timing, tr("Durée")},                              {StatusInfo::CurrentTool, tr("Outil actif")},
+        {StatusInfo::Exposure32, tr("Exposition 32 bits")},             {StatusInfo::SaveProgress, tr("Progression de l'enregistrement")},
+        {StatusInfo::SmartObjects, tr("Objets dynamiques")},            {StatusInfo::LayerCount, tr("Nombre de calques")}};
+    for (const auto& [info, label] : items) {
+        QAction* a = menu->addAction(label);
+        a->setData(static_cast<int>(info));
+        a->setCheckable(true);
+        a->setActionGroup(group);
+        connect(a, &QAction::triggered, this, [this, info, view] { setStatusInfo(info, view()); });
+    }
+    connect(menu, &QMenu::aboutToShow, this, [this, menu, view] {
+        for (QAction* a : menu->actions()) a->setChecked(a->data().toInt() == static_cast<int>(statusInfoOf(view())));
+    });
+    return menu;
+}
+
+// Chaque document garde la sienne ; un nouveau document prend la dernière choisie (PhotoCraft #27867)
+MainWindow::StatusInfo MainWindow::statusInfoOf(const CanvasWidget* c) const
+{
+    return c && c->session()->statusItem >= 0 ? static_cast<StatusInfo>(c->session()->statusItem) : statusInfo_;
+}
+
+void MainWindow::setStatusInfo(StatusInfo info, CanvasWidget* view)
+{
+    if (!view) view = currentCanvas();
+    if (view) view->session()->statusItem = static_cast<int>(info);
     statusInfo_ = info;
     QSettings().setValue(QStringLiteral("status/info"), static_cast<int>(info));
-    for (QAction* a : infoButton_->menu()->actions()) a->setChecked(a == infoButton_->menu()->actions().value(static_cast<int>(info)));
     updateStatus();
 }
 
@@ -2130,7 +2163,7 @@ QString psBytes(double bytes)
 
 QString MainWindow::statusInfoText() const
 {
-    return statusInfoText(statusInfo_, currentCanvas());
+    return statusInfoText(statusInfoOf(currentCanvas()), currentCanvas());
 }
 
 QString MainWindow::statusInfoText(StatusInfo info, const CanvasWidget* c) const
@@ -2278,7 +2311,12 @@ void MainWindow::placeStatusBars()
             button->setIconSize(infoButton_->iconSize());
             button->setPopupMode(QToolButton::InstantPopup);
             button->setStyleSheet(infoButton_->styleSheet());
-            button->setMenu(infoButton_->menu());
+            button->setObjectName(QStringLiteral("paneInfoMenu"));
+            button->setMenu(statusMenu(button, [this, foot = feet[i].foot]() -> CanvasWidget* {
+                for (const DocumentArea::Foot& f : area_->feet())
+                    if (f.foot == foot) return static_cast<CanvasWidget*>(f.view);
+                return nullptr;
+            }));
             bar->addWidget(p.zoom);
             bar->addWidget(p.info);
             bar->addWidget(button);
@@ -2299,12 +2337,12 @@ void MainWindow::updateStatus()
             const auto* view = static_cast<const CanvasWidget*>(feet[i].view);
             if (!paneStatus_[i].bar || paneStatus_[i].bar->isHidden() || !view) continue;
             if (!paneStatus_[i].zoom->hasFocus()) paneStatus_[i].zoom->setText(percent(view));
-            paneStatus_[i].info->setText(statusInfoText(statusInfo_, view));
+            paneStatus_[i].info->setText(statusInfoText(statusInfoOf(view), view));
         }
     if (!zoomField_->hasFocus()) zoomField_->setText(c ? percent(c) : QString());
     zoomField_->setEnabled(c != nullptr);
     infoLabel_->setText(statusInfoText());
-    const bool exposes = c && statusInfo_ == StatusInfo::Exposure32 && c->session()->doc().color.format.sample == img::SampleType::F32;
+    const bool exposes = c && statusInfoOf(c) == StatusInfo::Exposure32 && c->session()->doc().color.format.sample == img::SampleType::F32;
     exposureSlider_->setVisible(exposes);
     if (exposes) {
         const QSignalBlocker block(exposureSlider_);

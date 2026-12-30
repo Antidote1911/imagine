@@ -1281,14 +1281,16 @@ public:
     // Barre d'état de Photoshop : champ du zoom (modifiable), informations du document choisies dans son menu
     enum class StatusInfo { DocumentSizes, DocumentProfile, DocumentDimensions, MeasurementScale, ScratchSizes, Efficiency, Timing, CurrentTool,
                             Exposure32, SaveProgress, SmartObjects, LayerCount };
-    void setStatusInfo(StatusInfo info);
+    void setStatusInfo(StatusInfo info, CanvasWidget* view = nullptr); // nul : le document actif
     QString statusInfoText() const;
     class QLineEdit* zoomField() const { return zoomField_; }
 private:
     class QLineEdit* zoomField_ = nullptr;
     class QToolButton* infoButton_ = nullptr;
     class QSlider* exposureSlider_ = nullptr; // « Exposition 32 bits » de la barre d'état, en centièmes de diaphragme
-    StatusInfo statusInfo_ = StatusInfo::DocumentSizes;
+    StatusInfo statusInfo_ = StatusInfo::DocumentSizes; // la dernière choisie, pour les documents à venir
+    StatusInfo statusInfoOf(const CanvasWidget* c) const;
+    QMenu* statusMenu(QWidget* button, std::function<CanvasWidget*()> view);
     QString statusInfoText(StatusInfo info, const CanvasWidget* canvas) const;
     bool infoRow(StatusInfo info) const { return infoRows_ & (1 << static_cast<int>(info)); }
     double lastDuration_ = -1; // durée de la dernière commande, en secondes (Durée)

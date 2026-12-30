@@ -18198,6 +18198,30 @@ static void testFilters()
     for (int y = 0; y < 4; ++y)
         for (int x = 11; x < 40; ++x) trail += wd[(y * 40 + x) * 4];
     CHECK(trail > 0);
+    // Bourrasque : des traînées unies de 10 à 50 pixels, ou aucune ; Vent s'estompe (PhotoCraft #32457)
+    {
+        const int w = 64, h = 96;
+        for (const auto [light, dark] : {std::pair{1.f, 0.f}, std::pair{128 / 255.f, 112 / 255.f}}) {
+            FloatImage base = flat(w, h, dark, dark, dark);
+            for (int y = 0; y < h; ++y)
+                for (int c = 0; c < 3; ++c) base[static_cast<size_t>(y * w * 4 + c)] = light;
+            FloatImage blast = base, wind = base;
+            img::wind(blast, w, h, 0, 0, img::WindMethod::Blast, false, 7);
+            img::wind(wind, w, h, 0, 0, img::WindMethod::Wind, false, 7);
+            std::set<int> lengths;
+            bool faded = false;
+            for (int y = 0; y < h; ++y) {
+                const auto value = [&](const FloatImage& p, int x) { return p[static_cast<size_t>((y * w + x) * 4)]; };
+                int n = 0;
+                while (n + 1 < w && value(blast, n + 1) == light) ++n;
+                for (int x = n + 1; x < w; ++x) CHECK(value(blast, x) == dark);
+                lengths.insert(n);
+                faded |= value(wind, 1) != light && value(wind, 1) != dark;
+            }
+            CHECK((lengths == std::set<int>{0, 10, 20, 30, 40, 50}));
+            CHECK(faded);
+        }
+    }
     // Désentrelacement : la ligne 2 (paire) prend la moyenne des lignes 1 et 3
     FloatImage di = flat(1, 3, 0, 0, 0);
     di[0] = 1;
@@ -34172,6 +34196,12 @@ static void testVariables()
         // Adapter, centré : 20 × 20 au milieu du cadre 40 × 20
         CHECK(contentBounds(d.layer(px)) == (Rect{30, 10, 20, 20}));
         CHECK(d.layer(px).pixelAt(40, 20) == (Rgba8{0, 0, 255, 255}));
+        // Une variable répétée : la première valeur, et un fichier absent de la seconde ne gêne pas
+        Document e = doc;
+        DataSet twice = set;
+        twice.values.push_back({"Titre", VarKind::Text, true, "Doublon"});
+        twice.values.push_back({"Img", VarKind::Pixels, true, "absent.png"});
+        CHECK(applyDataSet(e, v, twice, load, changed, bad) == ApplyResult::Applied && e.layer(tx).text->text == "Nouveau");
     }
     // Un texte de plusieurs paragraphes : tous prennent les réglages du premier (PhotoCraft #2742)
     {

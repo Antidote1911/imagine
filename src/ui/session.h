@@ -1737,6 +1737,9 @@ public:
     // Aligner (0 à 5 : bords supérieurs, centres verticaux, bords inférieurs, bords gauches, centres horizontaux,
     // bords droits) ou répartir (6 à 11, dans le même ordre) les tranches choisies
     bool alignSlices(int mode);
+    std::vector<int> guideShapes() const; // Nouveaux repères d'après la forme : les formes visibles choisies, ou celles des groupes choisis
+    bool deletesEveryLayer() const;       // Supprimer ne laisserait aucun calque
+    int statusItem = -1;                  // l'information de la barre d'état de ce document (PhotoCraft #27867)
     bool slicesLocked() const { return slicesLocked_; } // Affichage › Verrouiller les tranches
     // Repères : label vide = sans état d'historique (pendant un glisser)
     // Un nouveau repère sans couleur à lui prend celle des préférences du moment et la garde ; sur un plan de travail, il suit

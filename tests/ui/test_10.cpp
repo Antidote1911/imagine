@@ -4184,6 +4184,11 @@ private slots:
         QCOMPARE(frame(), at);
         button("timelineStop")->click();
         QCOMPARE(frame(), 0);
+        // Aller à la première image, d'un seul appui (PhotoCraft #32234)
+        button("timelineForward")->click();
+        button("timelinePlay")->click();
+        button("timelineFirst")->click();
+        QVERIFY(!panel->playing() && frame() == 0);
         // Un pas, un déplacement de la tête ou la fermeture du panneau arrêtent la lecture
         button("timelinePlay")->click();
         button("timelineForward")->click();

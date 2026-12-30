@@ -22332,8 +22332,12 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 <context>
     <name>PatternPicker</name>
     <message>
-        <source>%1 (%2 × %3 pixels)</source>
-        <translation>%1 (%2 × %3 pixels)</translation>
+        <source>(%1 × %2 pixels)</source>
+        <translation>(%1 × %2 pixels)</translation>
+    </message>
+    <message>
+        <source>(%1 × %2 pixels, mode %3)</source>
+        <translation>(%1 × %2 pixels, %3 mode)</translation>
     </message>
     <message>
         <source>Importer des motifs…</source>
@@ -45097,6 +45101,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Arrêter</source>
         <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Aller à la première image</source>
+        <translation>Go to First Frame</translation>
     </message>
     <message>
         <source>Reculer d&apos;une image (Gauche)</source>

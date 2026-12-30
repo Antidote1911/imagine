@@ -363,25 +363,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     infoButton_->setPopupMode(QToolButton::InstantPopup);
     infoButton_->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
     {
-        auto* menu = new QMenu(infoButton_);
-        auto* group = new QActionGroup(menu);
-        const std::pair<StatusInfo, QString> items[] = {
-            {StatusInfo::DocumentSizes, tr("Tailles du document")},         {StatusInfo::DocumentProfile, tr("Profil du document")},
-            {StatusInfo::DocumentDimensions, tr("Dimensions du document")}, {StatusInfo::MeasurementScale, tr("Échelle de mesure")},
-            {StatusInfo::ScratchSizes, tr("Tailles du disque de travail")}, {StatusInfo::Efficiency, tr("Efficacité")},
-            {StatusInfo::Timing, tr("Durée")},                              {StatusInfo::CurrentTool, tr("Outil actif")},
-            {StatusInfo::Exposure32, tr("Exposition 32 bits")},             {StatusInfo::SaveProgress, tr("Progression de l'enregistrement")},
-            {StatusInfo::SmartObjects, tr("Objets dynamiques")},            {StatusInfo::LayerCount, tr("Nombre de calques")}};
         statusInfo_ = static_cast<StatusInfo>(std::clamp(QSettings().value(QStringLiteral("status/info"), 0).toInt(), 0, 11));
-        for (const auto& [info, label] : items) {
-            QAction* a = menu->addAction(label);
-            a->setData(static_cast<int>(info));
-            a->setCheckable(true);
-            a->setChecked(info == statusInfo_);
-            a->setActionGroup(group);
-            connect(a, &QAction::triggered, this, [this, info] { setStatusInfo(info); });
-        }
-        infoButton_->setMenu(menu);
+        infoButton_->setMenu(statusMenu(infoButton_, [this] { return currentCanvas(); }));
     }
     statusBar()->addWidget(zoomField_);
     // Exposition 32 bits : un curseur qui ne change que l'aperçu ; un double-clic le remet à zéro

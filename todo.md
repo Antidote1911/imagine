@@ -40,6 +40,15 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Vague PhotoCraft du 30 décembre, suite, série 449 : Bourrasque en traînées unies de 10 à 50 pixels (#32457), repères d'après
+      plusieurs formes ou un groupe (#30852), Aller à la première image (#32234), information de la barre d'état propre à chaque
+      document (#27867), Supprimer grisé quand aucun calque ne resterait (#30492), verrou des tranches gardé par une copie
+      (#30832), mode dans l'info-bulle des motifs, première valeur d'une variable répétée.
+- [ ] Ouvrir en tant qu'objet dynamique ne prend qu'un fichier ; PhotoCraft en ouvre plusieurs, dans l'ordre choisi (#28779).
+- [ ] Info-bulle d'un motif : le mode n'est donné que pour un motif qui garde ses valeurs d'origine ; un motif RVB 8 bits n'en dit
+      rien.
+- [ ] Pinceau maintenu en place avec une courbe d'angle : PhotoCraft trace l'arc avant le point d'arrêt (dynamics.rs,
+      `a13686a54f`). À comparer.
 - [x] Photos RAW : Ombres, Hautes lumières, Clarté, Texture et Voile agissent en lumière de la scène, avant la courbe de
       l'appareil (#3815), série 448. Comparé à PhotoCraft sur une image fabriquée, un CR3 et un RAF : 0,17 niveau d'écart au plus
       (`testRawToneCurve468`).
