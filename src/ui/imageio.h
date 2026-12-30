@@ -30,6 +30,10 @@ bool read(const QString& path, const QByteArray& format, img::Document& doc, QSt
 // un document, il garde un pixel par unité (PhotoCraft #31734)
 bool svgLosesImage(const QByteArray& bytes); // une de ses images ne se lit pas : Qt dessine le reste sans rien dire
 QSize svgPageSize(const QByteArray& bytes, QSize drawn); // vide : la page est en pixels
+// Pourquoi Qt ne doit pas lire ces octets : un SVG piégé, compressé ou mis dans une image d'un autre, qui le bloquerait. Vide pour tout
+// autre SVG et pour une image. À demander avant toute lecture d'octets venus d'ailleurs
+QString svgTrap(const QByteArray& bytes);
+QByteArray plainSvg(const QByteArray& bytes, bool* whole = nullptr); // un .svgz décompressé ; whole faux : il est trop long, le début
 
 // Un SVG peut montrer une image du disque par son chemin, et Qt la lit. Pendant un pilotage externe (src/remote), aucun fichier
 // hors des dossiers accordés : un tel SVG est refusé, aussi dans un autre document (un objet dynamique, un calque)

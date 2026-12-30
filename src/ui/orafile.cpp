@@ -207,6 +207,10 @@ struct Reader {
             return -1;
         }
         QByteArray bytes(reinterpret_cast<const char*>(data->data()), static_cast<qsizetype>(data->size()));
+        if (const QString trap = imageio::svgTrap(bytes); !trap.isEmpty()) {
+            error = QStringLiteral("%1 : %2").arg(src, trap);
+            return -2;
+        }
         if (imageio::svgRefused(bytes)) {
             error = tr("%1 : image refusée, elle montre un autre fichier").arg(src);
             return -2;

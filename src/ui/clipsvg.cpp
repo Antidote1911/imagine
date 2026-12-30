@@ -5,7 +5,6 @@
 #include "imageio.h"
 
 #include <QCoreApplication>
-#include <QHash>
 #include <QLinearGradient>
 #include <QMimeData>
 #include <QPaintDevice>
@@ -41,61 +40,6 @@ QByteArray svgText(const QMimeData* data)
     if (text.startsWith("\xEF\xBB\xBF")) text.remove(0, 3);
     text = text.trimmed();
     return text.size() <= kMaxBytes && text.startsWith('<') && text.contains("<svg") ? text : QByteArray();
-}
-
-// Quelques lignes suffisent à un dessin pour se répéter un milliard de fois, par des <use> ou des motifs qui se contiennent : les
-// éléments une fois les renvois suivis, bornés, comme la profondeur
-bool explodes(const QByteArray& svg)
-{
-    constexpr double kMost = 1'000'000;
-    constexpr int kDeep = 512;
-    struct Node {
-        double own = 0, all = -1; // all : -1 pas compté, -2 en cours
-        std::vector<int> inside;
-        std::vector<QString> refs;
-    };
-    std::vector<Node> nodes(1);
-    QHash<QString, int> ids;
-    std::vector<int> open{0}; // un élément sans id compte avec celui qui le contient
-    static const QRegularExpression url(QStringLiteral("url\\(\\s*['\"]?#([^)'\"]+)"));
-    QXmlStreamReader xml(svg);
-    while (!xml.atEnd()) {
-        const auto token = xml.readNext();
-        if (token == QXmlStreamReader::EndElement) open.pop_back();
-        if (token != QXmlStreamReader::StartElement) continue;
-        if (open.size() > size_t(kDeep)) return true;
-        int at = open.back();
-        const auto attributes = xml.attributes();
-        for (const QXmlStreamAttribute& a : attributes)
-            if (a.name() == QLatin1String("id")) {
-                nodes[size_t(at)].inside.push_back(int(nodes.size()));
-                at = int(nodes.size());
-                nodes.emplace_back();
-                ids.insert(a.value().toString(), at);
-                break;
-            }
-        Node& n = nodes[size_t(at)];
-        ++n.own;
-        for (const QXmlStreamAttribute& a : attributes) {
-            if (a.name() == QLatin1String("href") && a.value().startsWith(u'#')) n.refs.push_back(a.value().mid(1).toString());
-            else if (a.value().contains(QLatin1String("url(")))
-                for (const auto& m : url.globalMatchView(a.value())) n.refs.push_back(m.captured(1));
-        }
-        open.push_back(at);
-    }
-    const auto count = [&](const auto& self, int i, int depth) -> double {
-        Node& n = nodes[size_t(i)];
-        if (n.all >= 0) return n.all;
-        if (n.all == -2) return 0; // un renvoi à soi-même, que Qt ne suit pas
-        if (depth > kDeep) return kMost + 1;
-        n.all = -2;
-        double all = n.own;
-        for (const int k : n.inside) all += self(self, k, depth + 1);
-        for (const QString& r : n.refs)
-            if (const auto k = ids.constFind(r); k != ids.cend()) all += self(self, *k, depth + 1);
-        return n.all = std::min(all, 2 * kMost);
-    };
-    return count(count, 0, 0) > kMost;
 }
 
 QSize sizeOf(const QSvgRenderer& renderer)
@@ -334,9 +278,9 @@ Drawing copied(const QMimeData* data)
     for (const QByteArray& svg : {data->data(kMime), svgText(data)}) { // un SVG natif illisible laisse la place au texte
         if (svg.isEmpty() || svg.size() > kMaxBytes) continue;
         Drawing d;
-        if (explodes(svg)) continue;
         if (imageio::svgRefused(svg)) continue; // piloté de l'extérieur : aucun dessin qui sort de lui-même
         d.svg = imageio::ownSvg(svg, &d.lost);
+        if (!imageio::svgTrap(d.svg).isEmpty()) continue;
         if (QSvgRenderer renderer; !d.svg.isEmpty() && renderer.load(d.svg) && !sizeOf(renderer).isEmpty()) return d;
     }
     return {};
