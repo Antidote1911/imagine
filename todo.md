@@ -38,13 +38,40 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.48.0
+### Après la version 0.49.0
 
+- [ ] Volet d'une icône sous Wayland : il peut passer sous une image flottante, Wayland ne laissant pas placer une fenêtre.
+- [ ] Fenêtres flottantes sous KDE (X11) : vérifier qu'elles restent quand une autre application est devant.
+- [ ] Déposer un fichier du bureau dans une fenêtre flottante : à essayer.
+- [x] Fenêtres, panneaux et boîtes essayés sur un écran X11 virtuel, série 455 (`test_486_calques.cpp`) : ordre et menu des
+      fenêtres flottantes, volet d'une icône au-dessus des images flottantes, boîtes bornées à l'écran avec défilement, premier
+      lancement sur un petit écran, panneau Couleur étroit.
+- [x] Réinitialiser l'espace de travail rend les barres d'options et d'outils masquées (#10071), série 455.
+- [ ] Tsume : un seul paragraphe de 6 000 caractères demande 57 à 72 ms par mise en page ; il faudrait resserrer mot par mot.
+- [ ] Tsume dans les actions (`mojiZume`) : l'unité, le pourcentage, est à vérifier sur une vraie action de Photoshop.
+- [ ] À 150 % dans une fenêtre étroite, les barres d'options de Texte et du Correcteur disparaissent au lieu de défiler (#26019).
+- [x] Texte et transformations essayés sur un écran X11 virtuel, série 455 (`test_488_objetsa.cpp`) : grille des glyphes vide avec
+      certaines polices, double-clic sur un style de texte, liste et champ des polices, « & » dans les onglets, flèche de la barre
+      d'état, menu d'un texte en transformation, touche Ctrl pendant la saisie.
+- [x] PNG RVB 16 bits à couleur transparente ouvert rayé (défaut de Qt), série 455 (`pngDeepColorKey488`).
+- [x] Tsume : seul le paragraphe modifié est recalculé ; lu et écrit dans les actions, série 455.
+- [ ] Copie de secours d'un calque placé à plus de 268 millions de pixels : elle s'écrit et ne se relit pas ; voir si l'on peut
+      aller si loin.
+- [x] Tracés et styles de texte, série 455 (`test_485_fichiers.cpp`) : la Sélection directe plie un segment courbe (#13214) ; les
+      tangentes de la Conversion de point s'aimantent aux repères et à la grille (#33382) ; Maj + clic et Alt + clic dans les
+      panneaux de styles (#31493).
+- [x] TIFF à calques en ordre Intel écrit au fur et à mesure, mêmes octets, environ un quart de mémoire en moins, série 455.
+- [x] Attente de l'historique sous un menu ouvert : dite dans la barre d'état, série 455.
 - [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, sélections et vues, série 455 (`test_484_objetsb.cpp`) : Définir une
       sélection garde
       le contour progressif et le lissage (#29272) ; une ellipse, une rangée ou une colonne avertit quand rien n'est sélectionné à
       plus
       de 50 % (#33069).
+
+### Version 0.49.0
+
+- [x] Second lancement pendant une ouverture longue : plantage possible, jamais dans une version publiée, vu par la vérification mémoire,
+      corrigé (`slowOpenFromLaunch`).
 - [x] Cylindre sur un texte (#28577) et Tsume (#32330), série 454 (`test_483_objetsa.cpp`) : panneau Caractère, styles, actions,
       PSD et
       `.imagine`. Transformer la sélection se déforme au-dessus d'un calque lié à l'arrière-plan (#28320).
@@ -80,7 +107,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       s), mêmes octets, série 452.
 - [x] Krita : la mémoire libre fixe la limite de lecture d'un `.kra`, plus 1 Gio ; ses messages sont traduits, série 453
       (`test_480_fichiers.cpp`).
-- [ ] Une copie de secours d'un document de plus de 1000 groupes emboîtés s'écrit encore, mais ne se relirait pas.
+- [x] Copie de secours de plus de 1000 groupes emboîtés : elle se relit, série 455 (`test_485_fichiers.cpp`).
 - [ ] Langue du panneau Caractère : une forme de lettre plus large ou plus étroite de plus d'un vingtième de cadratin garde le
       dessin de Qt.
 - [x] Langue du panneau Caractère : texte vertical, « fi » séparé en turc et en azéri, « l·l » catalan resserré ; la largeur du
@@ -305,7 +332,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Un calcul dont le premier nombre dépasse la limite du champ (« 1920/2 » dans un champ limité à 1000), série 438
       (`test_440_fichiers.cpp`).
 - [x] Panneau flottant réduit en icônes (#27828), série 443.
-- [ ] Panneau flottant réduit en icônes : à voir sous X11 et Wayland.
+- [ ] Panneau flottant réduit en icônes : à voir sous Wayland (X11 vu, série 455).
 - [x] Dossiers du panneau Styles réordonnables, ordre retenu (#3658), série 443 (`test_450_objetsa.cpp`).
 - [x] Atténuer : pas de 0,1 % avec Ctrl + flèche (#15106), sans objet : PhotoCraft avance aussi au pour cent.
 - [x] Peinture : les 445 anciens numéros PhotoCraft restants sont comparés (lots 456, 459 et 462). Vitrail garde sa formule,
@@ -332,7 +359,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       cadre d'une forme (#33981) ; tranche tracée aimantée aux autres, choisie d'un clic (#26602) ; « 400 px » dans les
       proportions du Recadrage (#32966) ; hauteur des lignes de la liste des polices (#32325) ; formes créées à la fin du
       sélecteur (#14296) ; icône de tracé dans Propriétés (#10787). Déjà conforme : #7833.
-- [ ] À voir sur un écran : poignées de côté d'un trait, icône des calques de forme (série 437).
+- [x] Poignées de côté d'un trait, icône des calques de forme (série 437) : vues sur un écran X11, série 455.
 - [x] Calques et outils, série 436 (`test_434_calques.cpp`) : liste d'un groupe d'outils ouverte en quittant le bouton (#2301) ;
       boutons sous les panneaux de préréglages (#10656) ; masque affiché avec son contour progressif (#5342) ; Baguette magique
       sur un masque ou une couche montrés (#2555) ; masque filtrant emporté par Taille de l'image, la rotation et le recadrage en
@@ -348,7 +375,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       d'un TIFF au-delà de 53 (#7415), nom exact d'abord dans Rechercher (#2160).
 - [x] Historique plein : Dernier filtre, module externe en erreur et étape Placer comparent l'identifiant de l'état et non son
       rang, série 435.
-- [ ] Barre de titre du système : à voir sous un vrai bureau (X11, Wayland, Windows).
+- [ ] Barre de titre du système : à voir sous Wayland et Windows (X11 vu, série 455).
 - [x] Rendu vidéo en GIF ou WebP animé, couche alpha et plage d'images (#3061, #14163), série 446.
 - [x] Anciens numéros PhotoCraft du domaine fichiers et boîtes : les 250 derniers ont un verdict, série 444. Écarts assumés :
       texte
@@ -482,6 +509,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sa valeur, avec une alerte (#14842, #14854). Essais ajoutés : effet d'un filtre non pris en charge gardé dans l'aperçu d'une
       transformation (#15448), appui au loin (#23555), dépôt d'effets sur un calque verrouillé (#26024), Copier le SVG (#18300),
       sauts dans l'historique entre deux modes de couleur et en Multicouche.
+- Contrôle avant publication de la 0.49.0 : 2755 essais ui et 608 essais de `core_test`. AddressSanitizer et UBSan : 3557 essais, un
+  plantage trouvé et corrigé, puis 116 essais choisis autour de la correction, sans erreur. ThreadSanitizer : 28 essais du cœur choisis
+  pour la dernière série, sans conflit.
 
 ### Version 0.48.0
 
@@ -697,7 +727,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#32735) ; Pinceau de réglage sur un calque masqué (#31672) ; outil prédéfini disparu (#32217) ; flamme Bougie (#30297) ;
       Gomme magique en 32 bits (#18065, #20165) ; Remplir en Couleurs indexées et en Bitmap (#17472, #17476) ; barre d'options
       flottante (#19792, #31319, #32017).
-- [ ] Barre d'options flottante : à voir sur un vrai écran (bord, prise de la poignée).
+- [x] Barre d'options flottante : vue sur un écran X11, fond rendu opaque, série 455.
 - [x] Dégradés sur un ton direct : comparés, PhotoCraft garde lui aussi les poids du RVB.
 - [x] Calques (`test_418_calques.cpp`) : filtres non recalculés nommés (#19463) ; composants d'une forme parmi d'autres calques
       (#18450) ; écrêtage de plusieurs calques et ligne entre deux calques (#1248, #1642) ; masque désactivé appliqué (#30521) ;
@@ -1149,7 +1179,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
-- [ ] À voir sur un écran : en-tête des Calques empilé, boîte de progression des commandes Image (série 290).
+- [x] En-tête des Calques empilé, boîte de progression des commandes Image (série 290) : vus sur un écran X11, série 455.
 - [x] Nouveautés de PhotoCraft jusqu'à 7fe3c25242, pixels et couches, série 293 :
       - changement de mode : réglages perdus, question en CMJN, Lab et 32 bits, choix gardé dans l'action (#28453, #28454) ;
       - Flou optimisé sans toucher à l'alpha (#31988) ; PBM en mode Bitmap (#31000) ; montage de 5 s (#32228) ;
@@ -1208,7 +1238,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
         (`148417d863`)
       - Déjà là ou sans objet : événements de script (#26761), icône de l'outil Cadre (#33939), Maj + Ctrl + Suppr (#32807), liens
         relatifs (#12239, #32581)
-- [ ] À voir sur un écran : courbe en tirets de la Plume de courbure
+- [x] Courbe en tirets de la Plume de courbure : vue sur un écran X11, série 455.
 - [x] Nouveautés de PhotoCraft jusqu'à a12052bcfc, pixels, peinture, filtres et styles, série 306 :
       - Exposition, Vibrance et Filtre photo en niveaux de gris, profil Gray Gamma 2.2 (#14633) ; Remplir en Lab ou CMJN, couleur choisie exacte (#25356) ;
       - Pinceau mélangeur, la charge suit le chemin parcouru (#13158) ;
@@ -1298,7 +1328,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - repères commentés entre plans de travail (#28347) ; titre de l'onglet (#28512) ; chemin recopié dans la recherche des menus
         (#27030) ; Rattacher au fichier (#31763).
 - [x] Texte peint en Couleurs indexées et Bitmap enregistré et rejoué dans les actions. Essai `recordPaintedType` (série 314).
-- [ ] À voir sur un écran : traits de la place de départ dans les autres plans de travail (série 294).
+- [x] Traits de la place de départ dans les autres plans de travail (série 294) : vus sur un écran X11, série 455.
 
 - Contrôle avant publication de la 0.46.0 : 1244 essais ui et `core_test` ; 1869 essais (interface et cœur) sous AddressSanitizer et UBSan, aucun défaut,
   22 minutes ; 116 sous ThreadSanitizer, aucun conflit. AppImage d'essai ouverte dans un compositeur sans écran, paquet Windows seulement construit.
@@ -1425,7 +1455,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Reste du lot 86, série 285 : couche seule en Multicouche (#28410, #28416), cible jointe (#28560), Plume avec Ctrl+Maj, vignettes
       au rapport des pixels (#27931). Sources de Calculs : déjà là.
 - [x] Calque Lumière (#6543) : déjà là, `Adjustment::Kind::Light`, avec les courbes mesurées de craft-libs. Ligne périmée retirée des restes, série 311.
-- [ ] À voir sur un écran : panneaux Calques et Couches, boutons grisés, panneau Infos (série 274).
+- [x] Panneaux Calques et Couches, boutons grisés, panneau Infos (série 274) : vus sur un écran X11, série 455.
 - [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, peinture, série 275 :
       - annuler garde les calques choisis juste avant l'étape (#1356) ; avec plusieurs calques choisis, le Pinceau et la Gomme
         refusent, avec un message (#31937) ; les touches de commande sont ignorées pendant un trait (#31184) ;
@@ -1447,7 +1477,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       - repères par plan de travail (#26787, #27081), place de départ (#28344), poignées de Déplacement (#28324) ;
       - texte : vrais gras et italique (#28584), styles (#27586, #27590, #31495), première ligne sans « d » (#27108) ;
       - Dupliquer vers un plan de travail (#27138), annotations d'un PDF (#11796), tracé de détourage non ASCII (#29188).
-- [ ] À voir sur un écran : poignées de Déplacement, repères de plan, plumes avec Ctrl+Alt (série 276).
+- [x] Poignées de Déplacement, repères de plan, plumes avec Ctrl+Alt (série 276) : vus sur un écran X11, série 455.
 - [x] Changements de PhotoCraft de `a12f180f62` à `286535521e`, interface, série 277 :
       - documents : barre d'état par volet (#28304), ancrage des fenêtres flottantes (#26018), titre au survol (#27795) ;
       - plein écran avec barre de menus (#31565, #31531), avertissement du plein écran (#32420) ;
@@ -2580,8 +2610,8 @@ est terminée. Les écarts qui restent sont en section 7.
       tous les objets trouvés par la détection du sujet ; il remplace un masque existant
 - [x] Fenêtre › Disposition : les fenêtres flottantes sont de vraies fenêtres, qui sortent de la principale, série 453. Sous
       Wayland, elles restent dans la zone des documents.
-- [ ] À voir sur un écran : fenêtres flottantes sous X11, Windows et macOS (ordre, clavier, carte graphique, plusieurs écrans),
-      série 453.
+- [ ] À voir sur un écran : fenêtres flottantes sous Windows et macOS, et avec plusieurs écrans (X11 vu avec Openbox sur un seul
+      écran, série 455).
 - [ ] Menus personnalisés : onze couleurs, série 202 ; couleurs de fond proches de celles de Photoshop, pas relevées ;
       les ensembles enregistrés (fichiers .mnu du dossier menu-sets) nomment les commandes par leur identifiant d'Imagine
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
@@ -8904,8 +8934,9 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       Écarts gardés : une copie vers un plan de travail s'écrit dans un `.atn` par une étape propre à Imagine, avec un
       avertissement, là où PhotoCraft refuse ; un style créé pendant une saisie reste après son annulation ; Contour du tracé refusé
       aussi au Pinceau sur un calque masqué par son groupe ; résolutions des Préférences à partir de 1.
-- [ ] À voir sur un écran : flèche noire de la transformation, page Unités et règles, cadre de recadrage caché (série 247).
-- [ ] Repères commentés centrés sur le bord avec OpenGL (#25436) : portés, à voir sur un écran.
+- [x] Flèche noire de la transformation, page Unités et règles, cadre de recadrage caché (série 247) : vus sur un écran X11, série
+      455.
+- [x] Repères commentés centrés sur le bord avec OpenGL (#25436) : vus sur un écran X11, série 455.
 - [x] Rangées d'onglets et gouttières plus claires, comme PhotoCraft (`craft-libs` #11020), série 239.
 - [x] Retour haptique de certaines souris (#25897) : écarté, Qt n'a pas d'équivalent.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.

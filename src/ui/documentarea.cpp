@@ -169,6 +169,7 @@ public:
         setAttribute(Qt::WA_ShowWithoutActivating); // plusieurs s'ouvrent à la suite : seule l'active prend le clavier
         setAcceptDrops(true);
         setWindowFlags(kind());
+        setAttribute(Qt::WA_X11NetWmWindowTypeDialog); // KDE cache les fenêtres d'outils quand une autre application est devant
         setFrameShape(QFrame::Box);
         setStyleSheet(kFrameStyle.arg(QStringLiteral("1px solid #1e1e1e")));
         auto* l = new QVBoxLayout(this);
@@ -280,6 +281,7 @@ public:
         }
         return QFrame::event(e);
     }
+    // Qt::Tool : les raccourcis de la fenêtre principale y répondent aussi
     static Qt::WindowFlags kind() { return apart() ? Qt::Tool | Qt::FramelessWindowHint : Qt::SubWindow; }
     // Sa place, vue de la zone des documents
     QRect place() const { return isWindow() ? geometry().translated(-area->mapToGlobal(QPoint())) : geometry(); }
@@ -320,7 +322,7 @@ public:
     }
     void sync() // le titre de la vue montrée, et la hauteur selon la rangée d'onglets
     {
-        title->setText(pane->tabText(pane->currentIndex()));
+        title->setText(pane->tabToolTip(pane->currentIndex()));
         setToolTip(pane->tabToolTip(pane->currentIndex()));
         setWindowTitle(title->text()); // la liste des fenêtres du système (PhotoCraft #24803)
         fitRow();
@@ -447,7 +449,7 @@ void DocumentArea::addOverflow(QTabWidget* tabs)
         for (int i = 0; i < tabs->count(); ++i) {
             QWidget* view = viewOfTab(tabs->tabBar(), i);
             if (!view || !tabs->isTabVisible(i)) continue;
-            QString text = views.value(keyOf(view)) > 1 || !nameOf ? tabs->tabText(i) : nameOf(view);
+            QString text = views.value(keyOf(view)) > 1 || !nameOf ? tabs->tabToolTip(i) : nameOf(view);
             text.replace(QLatin1Char('&'), QLatin1String("&&"));
             auto* action = menu->addAction(text, this, [this, view = QPointer<QWidget>(view)] {
                 if (!view || indexOf(view) < 0) return;
@@ -879,7 +881,7 @@ bool DocumentArea::tabDragEvent(QObject* watched, QEvent* event)
                 ghost_->setAttribute(Qt::WA_TransparentForMouseEvents);
                 ghost_->setStyleSheet(QStringLiteral("background: #3a3a3a; border: 1px solid #1e1e1e; padding: 4px 10px;"));
             }
-            ghost_->setText(tabs_->tabText(indexOf(drag_.view)));
+            ghost_->setText(tabs_->tabToolTip(indexOf(drag_.view)));
             ghost_->adjustSize();
         }
         ghost_->move((ghost_->isWindow() ? at : window()->mapFromGlobal(at)) + QPoint(12, 6));
@@ -900,19 +902,20 @@ bool DocumentArea::tabDragEvent(QObject* watched, QEvent* event)
 
 void DocumentArea::setTitle(QWidget* view, const QString& title)
 {
-    const QString& toolTip = title;
+    const QString& toolTip = title; // le titre tel quel ; dans l'onglet, une esperluette soulignerait le caractère suivant
+    const QString label = QString(title).replace(QLatin1Char('&'), QLatin1String("&&"));
     const int i = indexOf(view);
     if (i < 0) return;
-    tabs_->setTabText(i, title);
+    tabs_->setTabText(i, label);
     tabs_->setTabToolTip(i, toolTip);
     for (QTabWidget* pane : panes_)
         if (const int k = pane->indexOf(view); k >= 0) {
-            pane->setTabText(k, title);
+            pane->setTabText(k, label);
             pane->setTabToolTip(k, toolTip);
         }
     for (const QPointer<FloatFrame>& f : floats_)
         if (const int k = f->pane->indexOf(view); k >= 0) {
-            f->pane->setTabText(k, title);
+            f->pane->setTabText(k, label);
             f->pane->setTabToolTip(k, toolTip);
             f->sync();
         }
@@ -1220,17 +1223,34 @@ void DocumentArea::putAwayFrames()
 void DocumentArea::restoreFrames()
 {
     if (!std::exchange(putAway_, false)) return;
-    for (const QPointer<FloatFrame>& f : floats_) {
-        f->fill(false, {});
-        f->reveal();
-    }
+    for (const QPointer<FloatFrame>& f : floats_) f->fill(false, {});
+    revealFrames();
+}
+
+// Dans leur empilement : montrées dans un autre ordre, le document actif restait derrière sous X11
+void DocumentArea::revealFrames()
+{
+    const std::vector<QPointer<FloatFrame>> order(stacked_.begin(), stacked_.end());
+    for (const QPointer<FloatFrame>& f : order) f->reveal();
+    if (!isVisible()) return;
+    const auto stack = [this, order] {
+        for (const QPointer<FloatFrame>& f : order)
+            if (f && f->isVisible()) f->raise();
+    };
+    stack();
+    if (!apart()) return;
+    // Le gestionnaire de fenêtres place et active à son idée celles qu'il vient de recevoir : la fenêtre active revient ensuite devant
+    QTimer::singleShot(150, this, [this, stack] {
+        if (putAway_) return;
+        stack();
+        if (FloatFrame* f = frameOf(documentAt(tabs_->currentIndex()))) f->lift();
+    });
 }
 
 void DocumentArea::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
-    if (!putAway_)
-        for (const QPointer<FloatFrame>& f : floats_) f->reveal();
+    if (!putAway_) revealFrames();
 }
 
 void DocumentArea::hideEvent(QHideEvent* event)

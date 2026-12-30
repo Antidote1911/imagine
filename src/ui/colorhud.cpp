@@ -37,7 +37,7 @@ ColorHud::ColorHud(const QColor& start, float hue, Shape shape, QPoint at, QWidg
     s_ = start.hsvSaturationF();
     v_ = start.valueF();
     const QPoint corner = at - field_.topLeft() - QPoint(static_cast<int>(s_ * static_cast<float>(field_.width())), static_cast<int>((1 - v_) * static_cast<float>(field_.height())));
-    if (parent->windowType() == Qt::Tool) { // une fenêtre flottante, parfois petite : il en sort
+    if (parent->windowType() == Qt::Tool || parent->objectName() == QLatin1String("floatingDocument")) { // une fenêtre flottante, parfois petite : il en sort
         setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint);
         setAttribute(Qt::WA_TranslucentBackground);
         move(parent->mapToGlobal(corner));

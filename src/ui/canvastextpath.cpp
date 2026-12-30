@@ -74,7 +74,7 @@ QCursor CanvasWidget::typeCursor(QPointF pos) const
         return Qt::IBeamCursor;
     };
     // Les poignées du cadre d'un texte de paragraphe : la flèche de leur côté
-    if (const int handle = hover_ && !(QGuiApplication::keyboardModifiers() & Qt::ControlModifier) ? drag_ == Drag::TextFrame ? (textFrame_.part == kTextPivot ? -1 : textFrame_.part - 10) : drag_ == Drag::None ? textBoxHandleAt(pos) : -1 : -1; handle >= 0) {
+    if (const int handle = hover_ && !(QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier) ? drag_ == Drag::TextFrame ? (textFrame_.part == kTextPivot ? -1 : textFrame_.part - 10) : drag_ == Drag::None ? textBoxHandleAt(pos) : -1 : -1; handle >= 0) {
         static constexpr int xs[8] = {-1, 0, 1, 1, 1, 0, -1, -1}, ys[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
         const auto& a = text_->t.m;
         const double x = xs[handle], y = ys[handle];
@@ -82,7 +82,7 @@ QCursor CanvasWidget::typeCursor(QPointF pos) const
     }
     if (text_ || !hover_ || (drag_ != Drag::None && drag_ != Drag::TextBox)) return plain();
     const QPointF doc = toDoc(pos);
-    if (drag_ == Drag::None && !(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0) return plain();
+    if (drag_ == Drag::None && !(QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier) && textLayerAt(doc) >= 0) return plain();
     // Bouton tenu : ce que ferait le relâchement, tant que le glisser ne trace pas un cadre (PhotoCraft #6230)
     const auto target = drag_ == Drag::None ? textPathTarget(doc) : textDragIsClick() ? textPathTarget(textStart_) : std::nullopt;
     if (!target) return tools_->tool == Tool::Type ? paintcursors::newText(devicePixelRatioF()) : plain();

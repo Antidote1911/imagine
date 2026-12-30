@@ -1198,7 +1198,7 @@ void MainWindow::syncTextOptions()
     if (glyphsPanel_) {
         // Au point d'insertion, ou sans calque de texte, la police que montre l'outil
         const img::CharStyle& shown = !glyph.isEmpty() ? glyphStyle : l && l->text && !c->isEditingText() ? static_cast<const img::CharStyle&>(*l->text) : tools_.textShown;
-        glyphsPanel_->setFontFamily(QString::fromStdString(shown.family), QString::fromStdString(shown.style));
+        glyphsPanel_->setFontFamily(shown.family.empty() ? defaultFontFamily() : QString::fromStdString(shown.family), QString::fromStdString(shown.style));
     }
 }
 
@@ -2765,7 +2765,9 @@ void MainWindow::updateTaskBar()
             }
         }
     }
-    if (kind.isEmpty()) {
+    // Ces barres se retirent pendant un geste sur l'image, qu'elles couvriraient (PhotoCraft, in_gesture)
+    const bool away = c && c->gesturing() && QStringList{QStringLiteral("shape"), QStringLiteral("frame"), QStringLiteral("cutout"), QStringLiteral("mask"), QStringLiteral("gradient")}.contains(kind);
+    if (kind.isEmpty() || away) {
         if (taskBar_) taskBar_->hide();
         return;
     }

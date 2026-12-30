@@ -30,6 +30,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <list>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -1311,7 +1312,7 @@ struct Tightened {
 };
 
 // room : la place de la ligne la plus étroite, où un mot plus long se coupe n'importe où ; breaks : les coupures permises
-Tightened tighten(const TextLayoutInfo& info, const QString& para, int offset, QTextOption opt, bool rtl, bool aliased, const std::set<int>& apart, double room, const std::vector<bool>& breaks)
+Tightened tightenNow(const TextLayoutInfo& info, const QString& para, int offset, QTextOption opt, bool rtl, bool aliased, const std::set<int>& apart, double room, const std::vector<bool>& breaks)
 {
     Tightened out;
     const auto styleAt = [&](int i) -> const Span& { return info.spanAt(offset + i); };
@@ -1397,6 +1398,65 @@ Tightened tighten(const TextLayoutInfo& info, const QString& para, int offset, Q
         if (!changed) break;
     }
     return out;
+}
+
+// Resserrer un paragraphe demande jusqu'à quatre mises en page : les autres paragraphes d'un long texte, que la frappe ne touche pas,
+// gardent leur résultat.
+Tightened tighten(const TextLayoutInfo& info, const QString& para, int offset, const QTextOption& opt, bool rtl, bool aliased, const std::set<int>& apart, double room, const std::vector<bool>& breaks)
+{
+    struct Known {
+        QString para;
+        std::vector<Span> spans; // dans le paragraphe
+        QFont font;
+        Qt::LayoutDirection direction = Qt::LeftToRight;
+        bool rtl = false, aliased = false;
+        std::set<int> apart;
+        double room = 0;
+        std::vector<bool> breaks;
+        Tightened result;
+    };
+    Known key{para, {}, info.font, opt.textDirection(), rtl, aliased, apart, room, breaks, {}};
+    const int size = static_cast<int>(para.size());
+    bool any = false;
+    for (const Span& s : info.spans) {
+        const int a = std::max(0, s.start - offset), b = std::min(size, s.end - offset);
+        if (a >= b) continue;
+        any = any || s.style.tsumeShare() > 0;
+        key.spans.push_back(s);
+        key.spans.back().start = a;
+        key.spans.back().end = b;
+    }
+    if (!any) return {};
+    const auto sameSpan = [](const Span& a, const Span& b) {
+        return a.start == b.start && a.end == b.end && a.style == b.style && a.font == b.font && a.shift == b.shift && a.letter == b.letter && a.word == b.word;
+    };
+    const auto same = [&](const Known& k) {
+        return k.para == key.para && k.direction == key.direction && k.rtl == key.rtl && k.aliased == key.aliased && k.room == key.room && k.font == key.font && k.apart == key.apart &&
+               k.breaks == key.breaks && std::ranges::equal(k.spans, key.spans, sameSpan);
+    };
+    constexpr qsizetype kMost = 100000; // caractères gardés
+    static std::atomic<int> changes{0};
+    static const bool watched = qGuiApp && QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, [] { ++changes; });
+    Q_UNUSED(watched)
+    thread_local std::list<Known> known; // le dernier servi en tête ; un QFont ne se partage pas entre deux fils
+    thread_local qsizetype kept = 0;
+    thread_local int seen = 0;
+    if (const int now = changes; std::exchange(seen, now) != now) {
+        known.clear();
+        kept = 0;
+    }
+    if (const auto it = std::ranges::find_if(known, same); it != known.end()) {
+        known.splice(known.begin(), known, it);
+        return it->result;
+    }
+    key.result = tightenNow(info, para, offset, opt, rtl, aliased, apart, room, breaks);
+    kept += size;
+    known.push_front(std::move(key));
+    while (known.size() > 1 && kept > kMost) {
+        kept -= known.back().para.size();
+        known.pop_back();
+    }
+    return known.front().result;
 }
 
 // Les glyphes de la langue de chaque caractère, à la place de ceux de Qt

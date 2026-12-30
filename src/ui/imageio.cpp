@@ -33,6 +33,7 @@
 #include <QImageWriter>
 #include <QPainter>
 #include <QRegion>
+#include <QRgba64>
 #include <QUrl>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -98,6 +99,25 @@ PngHead pngHead(const QByteArray& b)
         at += n + 12;
     }
     return h;
+}
+
+// La couleur transparente d'un PNG RVB 16 bits, ôtée du fichier : Qt se trompe de largeur de pixel quand elle y est. Le premier
+// bloc sain compte ; rien si elle vient après les pixels
+std::optional<std::array<quint16, 3>> takeColorKey(QByteArray& b)
+{
+    if (!b.startsWith("\x89PNG") || b.size() < 33 || b[24] != 16 || b[25] != 2) return std::nullopt;
+    const auto* p = reinterpret_cast<const uchar*>(b.constData());
+    for (qsizetype at = 8; at + 12 <= b.size();) {
+        const qsizetype n = qFromBigEndian<quint32>(p + at);
+        if (n > b.size() - at - 12 || !std::memcmp(p + at + 4, "IDAT", 4)) break;
+        if (n == 6 && !std::memcmp(p + at + 4, "tRNS", 4) && crc32(0, p + at + 4, 10) == qFromBigEndian<quint32>(p + at + 14)) {
+            const std::array key{qFromBigEndian<quint16>(p + at + 8), qFromBigEndian<quint16>(p + at + 10), qFromBigEndian<quint16>(p + at + 12)};
+            b.remove(at, n + 12);
+            return key;
+        }
+        at += n + 12;
+    }
+    return std::nullopt;
 }
 
 // Densité que disent les métadonnées d'un JPEG, d'un PNG ou d'un WebP : le paquet XMP, puis le bloc EXIF
@@ -800,6 +820,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     }
     QByteArray data = file.readAll();
     if (rawio::matches(path, wanted, data)) return rawio::open(path, data, doc, error, warnings, nullptr);
+    const auto colorKey = takeColorKey(data);
     const std::string background = Session::tr("Arrière-plan").toStdString(), layer = Session::tr("Calque 0").toStdString();
     const QByteArray& format = chosen;
     img::FlatImage flat;
@@ -930,7 +951,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             }
         }
     }
-    if (openPng) {
+    if (openPng && !colorKey) {
         const QSize size = reader.size();
         if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&
             (!turned || reader.transformation() == QImageIOHandler::TransformationNone)) {
@@ -956,6 +977,14 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     img::cancellationPoint();
     if (image.isNull()) {
         return false;
+    }
+    if (colorKey) {
+        image.convertTo(QImage::Format_RGBA64);
+        for (int y = 0; y < image.height(); ++y) {
+            auto* row = reinterpret_cast<QRgba64*>(image.scanLine(y));
+            for (int x = 0; x < image.width(); ++x)
+                if (std::array{row[x].red(), row[x].green(), row[x].blue()} == *colorKey) row[x].setAlpha(0);
+        }
     }
     // Un GIF dont l'image ne couvre pas l'écran : le reste est transparent, Qt le remplit d'une couleur (PhotoCraft #30999)
     if (int x = 0, y = 0, w = 0, h = 0; data.startsWith("GIF8") && img::gifFirstFrame(bytesOf(data.first(std::min(data.size(), qsizetype(65536)))), x, y, w, h))
@@ -1191,9 +1220,8 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
             std::string why;
             if (keep) {
                 std::vector<std::string> messages;
-                // L'ordre Intel se fait sur la pile entière
-                const bool mac = options.tiffLayout.bigEndian(true);
-                if (!img::tiffLayerData(doc, options.tiffLayerZip, head.alpha, options.embed, layers, why, messages, head.xmp, mac, false, !mac)) return fail(QString::fromStdString(why));
+                const bool intel = !options.tiffLayout.bigEndian(true);
+                if (!img::tiffLayerData(doc, options.tiffLayerZip, head.alpha, options.embed, layers, why, messages, head.xmp, true, false, intel)) return fail(QString::fromStdString(why));
                 if (layers.write)
                     layers.write = [write = std::move(layers.write)](const img::FileSink& s) {
                         const img::ProgressPart part(0.5, 1);

@@ -161,6 +161,7 @@ private:
     QWidget* lastUsed(const QWidget* except = nullptr) const; // le document ouvert utilisé le plus récemment
     QList<QPointer<QWidget>> used_;                           // du plus ancien au plus récent
     int visits_ = 0;
+    void revealFrames();
     void restoreFrames();              // toutes, avant de les disposer autrement
     void showLastTab();
     void showBehindFloat(); // sous une fenêtre flottante active, les onglets montrent un document ancré, pas une page vide

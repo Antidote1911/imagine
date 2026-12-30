@@ -24,13 +24,25 @@ namespace {
 QString current = QStringLiteral("fr");
 
 // Les textes de Qt Advanced Docking System sont en anglais : ce traducteur fournit leur version française
-// (comme dans DollyDbg).
+// (comme dans DollyDbg). La boîte de fichiers de Qt (sans boîte du système) a aussi des libellés que son catalogue français
+// ne traduit pas, leur raccourci ayant changé.
 class AdsFrench : public QTranslator {
 public:
     using QTranslator::QTranslator;
     QString translate(const char* context, const char* sourceText, const char*, int) const override
     {
-        if (!context || !sourceText || (std::strncmp(context, "ads::", 5) != 0 && std::strcmp(context, "QObject") != 0)) return {};
+        if (!context || !sourceText) return {};
+        if (std::strcmp(context, "QFileDialog") == 0 || std::strcmp(context, "QAbstractFileIconProvider") == 0) {
+            static const QHash<QByteArray, QString> files{
+                {"&Look in:", QStringLiteral("&Voir dans :")},
+                {"Files of &type:", QStringLiteral("Fichiers de &type :")},
+                {"Drive", QStringLiteral("Lecteur")},
+                {"Folder", QStringLiteral("Dossier")},
+                {"Unknown", QStringLiteral("Inconnu")},
+            };
+            return files.value(QByteArray(sourceText));
+        }
+        if (std::strncmp(context, "ads::", 5) != 0 && std::strcmp(context, "QObject") != 0) return {};
         static const QHash<QByteArray, QString> fr{
             {"Bottom", QStringLiteral("Bas")},
             {"Close", QStringLiteral("Fermer")},

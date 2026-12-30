@@ -325,8 +325,10 @@ void TypeTaskBar::refresh(bool mask)
                              vertical ? tr("Aligner le texte en bas") : tr("Aligner le texte à droite")};
     for (int i = 0; i < 3; ++i) {
         align_[i]->setChecked(tools_->textAlign() == i);
-        if (align_[i]->toolTip() != tips[i]) {
+        // « Centrer le texte » se dit pareil dans les deux sens : l'icône a son propre témoin
+        if (align_[i]->toolTip() != tips[i] || align_[i]->property("vertical").toBool() != vertical) {
             align_[i]->setToolTip(tips[i]);
+            align_[i]->setProperty("vertical", vertical);
             const char* name = i == 0 ? "text-align-start" : i == 1 ? "text-align-center" : "text-align-end";
             const QPixmap px = icons::get(QLatin1String(name)).pixmap(18, 18);
             align_[i]->setIcon(vertical ? QIcon(px.transformed(QTransform().rotate(90))) : icons::get(QLatin1String(name)));

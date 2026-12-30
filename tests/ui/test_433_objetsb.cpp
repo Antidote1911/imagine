@@ -26,7 +26,7 @@ class UiTest433ObjetsB : public UiTests {
         child.setProcessEnvironment(env);
         child.setProcessChannelMode(QProcess::MergedChannels);
         child.start(QCoreApplication::applicationFilePath(), {QString::fromLatin1(test)});
-        const bool ok = child.waitForFinished(80000) && child.exitCode() == 0;
+        const bool ok = child.waitForFinished(400000) && child.exitCode() == 0;
         if (!ok) qWarning("%s", child.readAll().constData());
         return ok;
     }

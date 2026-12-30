@@ -503,8 +503,9 @@ void MainWindow::openFromLaunch(const QStringList& files)
     if (launched_.isEmpty() || launchTimer_) return;
     const auto open = [this] {
         if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || QApplication::mouseButtons() != Qt::NoButton || asides_ > 0 || actionsPanel_->playing()) return;
-        launchTimer_->deleteLater();
-        launchTimer_ = nullptr;
+        // Arrêté d'abord : une ouverture longue fait tourner la boucle avant qu'il soit supprimé
+        launchTimer_->stop();
+        std::exchange(launchTimer_, nullptr)->deleteLater();
         for (const QString& path : std::exchange(launched_, {})) openFile(path);
     };
     launchTimer_ = new QTimer(this);
@@ -1443,7 +1444,12 @@ void MainWindow::saveAll()
     statusBar()->showMessage(report, 10000);
     if (!remaining.isEmpty() && (!saveAllStopped_ || !errors.isEmpty())) { // après Annuler, le bilan de la barre d'état suffit
         QStringList lines;
+        constexpr int kShown = 20; // plus de lignes sortiraient de l'écran
         for (const auto& doc : remaining) {
+            if (lines.size() == kShown && remaining.size() > kShown + 1) {
+                lines << tr("… et %n autre(s)", nullptr, static_cast<int>(remaining.size()) - kShown);
+                break;
+            }
             const QString reason = errors.value(doc);
             lines << (reason.isEmpty() ? doc->title() : tr("%1 : %2").arg(doc->title(), reason));
         }

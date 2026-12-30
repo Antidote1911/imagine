@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.48.0 LANGUAGES CXX)
+project(Imagine VERSION 0.49.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -393,6 +393,7 @@ target_link_libraries(imagine_webp PRIVATE Qt6::Gui imagine_core ${WEBPDEMUX_LIB
 add_library(imagine_ui STATIC
     src/ui/startfolder.h  src/ui/startfolder.cpp
     src/ui/theme.h        src/ui/theme.cpp
+    src/ui/screenfit.h    src/ui/screenfit.cpp
     src/ui/titlebar.h     src/ui/titlebar.cpp
     src/ui/colordialogs.h src/ui/colordialogs.cpp src/ui/colorcommands.cpp
     src/ui/panelicons.h   src/ui/panelicons.cpp src/ui/panelcolumns.cpp src/ui/screenmodes.cpp src/ui/floatingoptions.cpp

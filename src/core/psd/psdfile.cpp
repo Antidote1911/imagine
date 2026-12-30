@@ -332,15 +332,15 @@ void parseLayers(const Extent& d, bool big, File& f)
     f.mergedAlpha = signedCount < 0;
 }
 
-void putExtent(Output& out, const Extent& e)
+void putExtent(Output& out, const Extent& e, uint64_t from = 0)
 {
     constexpr uint64_t kPart = 1 << 22;
     Bytes hold;
-    for (uint64_t at = 0; at < e.size(); at += kPart) out.put(e.bytes(at, std::min(kPart, e.size() - at), hold));
+    for (uint64_t at = from; at < e.size(); at += kPart) out.put(e.bytes(at, std::min(kPart, e.size() - at), hold));
 }
 
 // La liste des calques, puis leurs pixels, compressés au fur et à mesure : les longueurs se remplissent après.
-void writeLayers(Output& out, const File& f)
+void writeLayers(Output& out, const File& f, const IntelOrder* intel = nullptr)
 {
     const bool big = f.header.big;
     const uint64_t start = out.pos();
@@ -374,6 +374,7 @@ void writeLayers(Output& out, const File& f)
         for (const Block& b : l.blocks) writeBlock(w, b, big, true);
         w.end(extra);
     }
+    const std::vector<int> rows = intel ? intel->list(w.out) : std::vector<int>();
     out.put(w.out);
     double all = 0, done = 0;
     const auto area = [](const LayerRecord& l) { return 1.0 + static_cast<double>(l.rect.w) * l.rect.h; };
@@ -382,15 +383,27 @@ void writeLayers(Output& out, const File& f)
     for (const LayerRecord& l : f.layers)
         for (const Channel& c : l.channels) {
             const uint64_t at = out.pos();
-            if (c.plane) writePlane(out, static_cast<Compression>(c.compression), *c.plane, big);
+            if (c.plane) writePlane(out, static_cast<Compression>(c.compression), *c.plane, big, intel);
             else {
                 Writer head;
                 head.u16(c.compression);
+                const Extent packed = c.packed();
+                uint64_t table = 0; // les longueurs des rangées RLE suivent l'ordre du fichier
+                if (intel) {
+                    std::ranges::reverse(head.out);
+                    const uint64_t width = big ? 4 : 2;
+                    if (c.compression == static_cast<uint16_t>(Compression::Rle)) table = static_cast<uint64_t>(rows[k]) * width;
+                    Bytes hold;
+                    const View counts = packed.bytes(0, table, hold);
+                    head.out.insert(head.out.end(), counts.begin(), counts.end());
+                    reverseEach(std::span(head.out).subspan(2), width);
+                }
                 out.put(head.out);
-                putExtent(out, c.packed());
+                putExtent(out, packed, table);
             }
             Writer length;
             length.length(out.pos() - at, big);
+            if (intel) std::ranges::reverse(length.out);
             out.patch(lengths[k++], length.out);
             progress((done += area(l)) / all);
         }
@@ -399,16 +412,17 @@ void writeLayers(Output& out, const File& f)
 }
 
 // Le bloc global qui porte les calques : la même chose que writeBlock, sans les garder en mémoire
-void writeLayerBlock(Output& out, std::string_view key, const File& f)
+void writeLayerBlock(Output& out, std::string_view key, const File& f, const IntelOrder* intel = nullptr)
 {
     const bool big = f.header.big, wide = big && longLength(key);
     Writer w;
     w.tag(blockSignature({"8BIM", std::string(key), nullptr}, big));
     w.tag(key);
+    if (intel) reverseEach(w.out, 4);
     out.put(w.out);
     const uint64_t start = out.begin(wide);
-    writeLayers(out, f);
-    out.end(start, wide);
+    writeLayers(out, f, intel);
+    out.end(start, wide, intel);
 }
 
 } // namespace
@@ -708,7 +722,7 @@ Bytes imageSourceData(const File& f)
     return bytes;
 }
 
-void imageSourceData(Output& out, const File& f)
+void imageSourceData(Output& out, const File& f, const IntelOrder* intel)
 {
     Writer w;
     const auto& h = f.header;
@@ -716,12 +730,13 @@ void imageSourceData(Output& out, const File& f)
     w.u8(0);
     const char* key = h.depth == 32 ? "Lr32" : h.depth == 16 ? "Lr16" : "Layr";
     out.put(w.out);
-    writeLayerBlock(out, key, f);
+    writeLayerBlock(out, key, f, intel);
     w.out.clear();
     // Sans l'incrustation des masques, Photoshop ne lit que l'image fusionnée ; à défaut, la sienne (PhotoCraft #9095)
     static const Bytes usual{0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 50, 128, 0};
     writeBlock(w, {"8BIM", "LMsk", share(f.globalMask.empty() ? usual : f.globalMask)}, h.big, false);
     for (const auto& b : f.blocks) writeBlock(w, b, h.big, false);
+    if (intel) intel->blocks(w.out);
     out.put(w.out);
 }
 

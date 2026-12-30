@@ -419,6 +419,7 @@ private slots:
             e = img::BrushSettings{};
             e.size = 20;
             e.hardness = 0;
+            e.smoothing.amount = 0; // son retard dépend du temps entre les points
             e.pressureSize = false;
             e.opacity = opacity;
             e.flow = flow;

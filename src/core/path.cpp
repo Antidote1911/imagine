@@ -318,6 +318,58 @@ PathPoint segmentPoint(const Subpath& s, size_t seg, double t)
     return {k0 * a.anchor.x + k1 * a.out.x + k2 * b.in.x + k3 * b.anchor.x, k0 * a.anchor.y + k1 * a.out.y + k2 * b.in.y + k3 * b.anchor.y};
 }
 
+bool dragSegment(Subpath& s, size_t seg, double t, double dx, double dy, bool constrained)
+{
+    const size_t n = s.knots.size();
+    if (n < 2 || seg >= n || (!s.closed && seg + 1 >= n)) return false;
+    Knot a = s.knots[seg], b = s.knots[(seg + 1) % n];
+    const auto dist = [](PathPoint p, PathPoint q) { return std::hypot(p.x - q.x, p.y - q.y); };
+    if (dist(a.out, a.anchor) <= 1e-9 && dist(b.in, b.anchor) <= 1e-9) {
+        for (Knot* k : {&a, &b})
+            for (PathPoint* p : {&k->anchor, &k->in, &k->out}) *p = {p->x + dx, p->y + dy};
+    } else if (constrained) {
+        const auto unit = [&](PathPoint h, PathPoint o) {
+            const double l = dist(h, o);
+            return l < 1e-9 ? PathPoint{0, 0} : PathPoint{(h.x - o.x) / l, (h.y - o.y) / l};
+        };
+        const auto cross = [](PathPoint p, PathPoint q) { return p.x * q.y - p.y * q.x; };
+        const PathPoint va = unit(a.out, a.anchor), vb = unit(b.in, b.anchor);
+        const double det = cross(va, vb);
+        if (std::abs(det) < 0.35) {
+            // Presque parallèles, ou l'une rentrée : la longueur qu'aurait la tangente si son bout suivait la souris
+            const auto along = [&](PathPoint& h, PathPoint o, PathPoint v) {
+                const double x = h.x - o.x + dx, y = h.y - o.y + dy, l = std::copysign(std::hypot(x, y), x * v.x + y * v.y);
+                h = {o.x + v.x * l, o.y + v.y * l};
+            };
+            along(a.out, a.anchor, va);
+            along(b.in, b.anchor, vb);
+        } else {
+            const PathPoint d{dx * 8 / 3, dy * 8 / 3}; // le milieu de la courbe suit
+            const double da = cross(d, vb) / det, db = cross(va, d) / det;
+            a.out = {a.out.x + va.x * da, a.out.y + va.y * da};
+            b.in = {b.in.x + vb.x * db, b.in.y + vb.y * db};
+        }
+    } else {
+        t = std::isfinite(t) ? std::clamp(t, 0.05, 0.95) : 0.5; // près d'un ancrage, la course serait sans borne
+        const double u = 1 - t, k = 1 / (3 * t * u * (u * u + t * t));
+        a.out = {a.out.x + dx * u * k, a.out.y + dy * u * k};
+        b.in = {b.in.x + dx * t * k, b.in.y + dy * t * k};
+        // Un point lisse garde ses tangentes alignées ; l'autre garde sa longueur
+        const auto align = [&](PathPoint o, PathPoint moved, PathPoint& other) {
+            const double l = dist(other, o), m = dist(moved, o);
+            if (l > 1e-9 && m > 1e-9) other = {o.x - (moved.x - o.x) / m * l, o.y - (moved.y - o.y) / m * l};
+        };
+        if (a.smooth) align(a.anchor, a.out, a.in);
+        if (b.smooth) align(b.anchor, b.in, b.out);
+    }
+    for (const Knot& k : {a, b})
+        for (const PathPoint& p : {k.anchor, k.in, k.out})
+            if (!std::isfinite(p.x) || !std::isfinite(p.y)) return false;
+    s.knots[seg] = a;
+    s.knots[(seg + 1) % n] = b;
+    return true;
+}
+
 PathPoint lockHandle(PathPoint anchor, PathPoint p)
 {
     const double dx = p.x - anchor.x, dy = p.y - anchor.y, ax = std::abs(dx), ay = std::abs(dy), band = std::numbers::sqrt2 - 1;

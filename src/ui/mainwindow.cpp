@@ -24,6 +24,7 @@
 #include "core/silentpath.h"
 #include "core/smartobject.h"
 #include "docksizes.h"
+#include "dropmarks.h"
 #include "documentarea.h"
 #include "documentio.h"
 #include "fieldcalc.h"
@@ -284,10 +285,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     dm_ = new DM(pages_);
     pages_->addWidget(dm_);
     dm_->setStyleSheet(dm_->styleSheet() + theme::dockStyleSheet());
+    for (auto* place : dm_->findChildren<ads::CDockOverlay*>()) new DropMarks(place);
     connect(dm_, &DM::dockAreaCreated, this, &MainWindow::installPanelMenu);
     auto* floatingParent = new FloatingParent(this);
     connect(dm_, &DM::floatingWidgetCreated, floatingParent,
-            [floatingParent](ads::CFloatingDockContainer* f) { f->installEventFilter(floatingParent); });
+            [floatingParent](ads::CFloatingDockContainer* f) {
+                // Qt ne dit au gestionnaire de fenêtres X11 à quelle fenêtre elle appartient que pour ce genre de fenêtre : sinon, un
+                // panneau rétabli avec l'espace de travail restait derrière la principale
+                if (QGuiApplication::platformName() == QLatin1String("xcb")) {
+                    f->setWindowFlag(Qt::Tool); // les raccourcis de la fenêtre principale y répondent aussi
+                    f->setAttribute(Qt::WA_X11NetWmWindowTypeDialog); // KDE cache les fenêtres d'outils quand une autre application est devant
+                }
+                f->installEventFilter(floatingParent);
+            });
 
     // Une fenêtre qui reçoit son premier widget OpenGL après son affichage est recréée (elle clignote) :
     // ce widget vide lui donne dès le départ le bon type de surface.
@@ -2224,7 +2234,7 @@ void MainWindow::selectWorkspace(const QString& id)
     if (!kBuiltinWorkspaces.contains(id) && !(id.startsWith(QLatin1String("custom:")) && customWorkspaces().contains(id.mid(7)))) return;
     if (id != workspace_) {
         if (panelsHidden_ != 0) togglePanels(true); // la barre d'options masquée par Tab n'est pas celle de l'espace
-        // Chaque espace garde sa barre d'options, montrée ou masquée, même après Réinitialiser (PhotoCraft #31226)
+        // Chaque espace garde sa barre d'options, montrée ou masquée (PhotoCraft #31226)
         keepOptionsBarShown();
         storeWorkspaceChanges(); // Photoshop garde les changements d'un espace jusqu'à Réinitialiser
         const QString left = std::exchange(workspace_, id);
@@ -2256,6 +2266,9 @@ void MainWindow::resetWorkspace()
     setOptionsPlace(false);
     if (const auto own = ownToolbar(workspace_)) setToolbarLayout(*own);
     if (!workspace_.startsWith(QLatin1String("custom:"))) toolBox_->showOneColumn(); // PhotoCraft #13045
+    // Les deux barres reviennent, même masquées (PhotoCraft #10071)
+    optionsBar_->show();
+    toolBox_->show();
 }
 
 QStringList MainWindow::customWorkspaces() const { return QSettings().value(QStringLiteral("workspace/custom")).toStringList(); }
@@ -2567,6 +2580,11 @@ void MainWindow::fitIconColumn()
         ads::CFloatingDockContainer* floating = area->dockContainer()->floatingWidget();
         strip.dock->setFeatures(floating ? ads::CDockWidget::NoTab | ads::CDockWidget::DockWidgetClosable : ads::CDockWidget::DockWidgetFeatures(ads::CDockWidget::NoTab));
         if (floating) {
+            // Au bord d'une fenêtre plus large qu'elle (son titre, le volet ouvert) : la mise en page la centrait, et le volet s'éloignait
+            if (QLayoutItem* all = area->dockContainer()->layout()->itemAt(0)) {
+                all->setAlignment(area->dockContainer()->openedDockAreas().size() == 1 ? Qt::AlignLeading : Qt::Alignment());
+                area->dockContainer()->layout()->invalidate();
+            }
             if (!strip.icons->flyout() && area->dockContainer()->openedDockAreas().size() == 1) floating->resize(area->width(), floating->height());
             continue;
         }

@@ -926,7 +926,7 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     stack_->addWidget(pen_ = penPage(Tool::Pen));
     stack_->addWidget(freeformPen_ = penPage(Tool::FreeformPen));
     stack_->addWidget(curvaturePen_ = penPage(Tool::CurvaturePen));
-    stack_->addWidget(pathSelect_ = pathSelectPage());
+    stack_->addWidget(pathSelect_ = scrollableRow(pathSelectPage()));
     for (Tool t : {Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape})
         stack_->addWidget(shapePage(t));
     for (Tool t : {Tool::Type, Tool::VerticalType, Tool::VerticalTypeMask, Tool::HorizontalTypeMask}) stack_->addWidget(typePage(t));
@@ -2472,7 +2472,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.antialias = new QComboBox;
     page.antialias->setObjectName(QStringLiteral("textAntialias"));
     page.antialias->setToolTip(tr("Définir la méthode de lissage"));
-    page.antialias->addItems({tr("Aucun"), tr("Net"), tr("Vif"), tr("Fort"), tr("Doux"), tr("LCD Windows"), tr("Windows")}); // libellés du menu Texte › Lissage
+    page.antialias->addItems({tr("Sans"), tr("Net"), tr("Précis"), tr("Fort"), tr("Léger"), tr("Windows LCD"), tr("Windows")}); // libellés du menu Texte › Lissage
     l->addWidget(page.antialias);
     // Alignement : à gauche, au centre, à droite (en haut, au centre, en bas pour le texte vertical)
     const char* alignIcons[3] = {"text-align-start", "text-align-center", "text-align-end"};
@@ -3263,8 +3263,8 @@ QCheckBox* OptionsBar::alignEdgesCheck()
 }
 
 // Sélection de tracé, Sélection directe : Sélectionner, puis Remplissage, Contour, L, lien et H de la forme choisie, grisés
-// sans elle, opérations, alignement, disposition, Aligner les bords, options ; Contraindre les dimensions du tracé n'est
-// que dans la barre de la Sélection de tracé (PhotoCraft #13808, #22745, #33507)
+// sans elle, opérations, alignement, disposition, Aligner les bords, options, Contraindre le déplacement du tracé
+// (PhotoCraft #13808, #22745, #33507)
 QWidget* OptionsBar::pathSelectPage()
 {
     auto* w = new QWidget;
@@ -3293,13 +3293,13 @@ QWidget* OptionsBar::pathSelectPage()
     l->addWidget(alignEdgesCheck());
     QFormLayout* form = nullptr;
     l->addWidget(pathOptionsGear(form));
-    // Gardée seulement : son effet pendant un glisser n'est pas mesuré (PhotoCraft #13279)
-    auto* constrain = new QCheckBox(tr("Contraindre les dimensions du tracé"));
+    // Avec la Sélection directe, un segment courbe garde la direction de ses tangentes (PhotoCraft #13214) ; avec la Sélection de
+    // tracé, gardée seulement : son effet pendant un glisser n'est pas mesuré (PhotoCraft #13279)
+    auto* constrain = new QCheckBox(tr("Contraindre le déplacement du tracé"));
     constrain->setObjectName(QStringLiteral("pathConstrainDragging"));
     connect(constrain, &QCheckBox::clicked, this, [this](bool on) { tools_->constrainPathDragging = on; });
     styleSyncs_.push_back([this, constrain] {
         constrain->setChecked(tools_->constrainPathDragging);
-        constrain->setVisible(tools_->tool != Tool::DirectSelection);
     });
     l->addWidget(constrain);
     l->addStretch();

@@ -143,6 +143,10 @@ PathPoint segmentPoint(const Subpath& s, size_t seg, double t);
 // Maj sur une tangente tirée seule : l'axe ou la diagonale le plus proche de l'ancrage, en gardant le x de p (règle
 // mesurée de PhotoCraft), ou son y sur la verticale
 PathPoint lockHandle(PathPoint anchor, PathPoint p);
+// Un segment tiré par son point de paramètre t : droit, ses deux ancrages suivent ; courbe, ses deux tangentes, de sorte que ce point
+// suive la souris. constrained, « Contraindre le déplacement du tracé » : les tangentes gardent leur direction et ne changent que de
+// longueur, où que la courbe soit saisie (règles mesurées de PhotoCraft, #13214). Faux, sans rien changer : hors de portée
+bool dragSegment(Subpath& s, size_t seg, double t, double dx, double dy, bool constrained = false);
 PathPoint lockPulledHandle(PathPoint anchor, PathPoint p); // tirée du point lui-même
 // Segment le plus proche de p à moins de tol pixels : son numéro et le paramètre t du point le plus proche
 std::optional<std::pair<size_t, double>> hitSegment(const Subpath& s, PathPoint p, double tol);
