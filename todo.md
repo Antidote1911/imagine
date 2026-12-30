@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Lot calques de la série 448 (`test_464_calques.cpp`) : roue dentée de l'Ellipse, à part de celle du Rectangle (#13233) ;
+      barre d'espace dans Conversion de point (#33082) ; Créer un tracé prend la sélection dans la même étape (#31561) ; alertes
+      du Flou optimisé, Effilé du Flou de tracé, facteur des Proportions des pixels (#31997, #31527, #27906) ; menu d'un calque
+      Niveaux (#25709) ; Réinitialiser garde le CMJN ou le Lab de Niveaux, Courbes et Mélangeur de couches ; échelle des glyphes,
+      défilement du panneau, police des récents (#30332, #30342).
+- [ ] Objet dynamique sans pixel au masque filtrant peint : le masque semble perdu dans un PSD, sans avertissement. À essayer (lot
+      471).
 - [x] EXIF des RAW RW2, ORF, RAF et CR3 gardé (#7791) ; liste d'une case d'outils après 0,15 s (#4788) ; icône de l'outil Dégradé
       ; sélecteur de couleur : code court complété, nombre hors plage ramené avec une alerte, 360° lu 0, point cliqué gardé en
       Couleurs Web (#16739 à #16744, #19724 à #19727), série 448.

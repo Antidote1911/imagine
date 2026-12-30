@@ -2701,6 +2701,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   moins de mémoire à l'ouverture.
 - **Sélecteur de couleur** : un code court est complété, et un nombre hors plage prend la valeur la plus proche avec une
   alerte.
+- La roue dentée de l'outil **Ellipse** propose Cercle, Taille fixe, Proportionnel et À partir du centre, à part de ceux
+  du Rectangle.
+- Avec **Conversion de point**, la **barre d'espace** déplace le point pendant que vous tirez ses tangentes.
+- **Créer un tracé** remplace la sélection par le tracé, en une seule étape d'historique.
+- Le menu du panneau **Propriétés** d'un calque **Niveaux** enregistre et charge ses préréglages, ouvre les options
+  automatiques et montre l'écrêtage.
+- Panneau **Glyphes** : deux boutons agrandissent ou réduisent les glyphes sans changer les cases, et un glyphe récent
+  garde sa police.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le
