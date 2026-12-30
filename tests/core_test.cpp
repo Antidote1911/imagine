@@ -41708,6 +41708,31 @@ static void testCurvesLightAndSumsCostTheirArea()
                     if (a != b || fa != fb) std::fprintf(stderr, "  calque %d, fond %d, profondeur %d, mode %d\n", only, ground, static_cast<int>(depth), static_cast<int>(mode));
                 }
             }
+    // Ce que le calque ne peint pas reste au bit près, à demi transparent ou plus clair que le blanc
+    for (const int what : {CurvedPixels, CurvedAdjustment, ComparedAdjustment, CurvedFilter, ComparedSums}) {
+        Document with = scene(420, 300, ColorMode::Rgb, 1, 1, what, false);
+        const auto exposed = [](float stops) { return std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Exposure, .exposure = stops}); };
+        if (with.layer(1).adjustment) with.layer(1).adjustment = exposed(-1); // Inverser n'existe pas en 32 bits
+        CHECK(convertDepth(with, SampleType::F32, false, "Fond", "Fusion") && with.layerCount() == 2);
+        Layer brighter;
+        brighter.adjustment = exposed(2);
+        const std::vector<Layer> three{with.layer(0), brighter, with.layer(1)};
+        with.restore(three, 0);
+        Document without = with;
+        without.layer(2).visible = false;
+        const auto shown = curveShown(with), plain = curveShown(without);
+        CHECK(std::ranges::any_of(plain, [](float v) { return v > 1; }));
+        const Rect in{-12, -2, 66, 52}; // autour de shape(0)
+        bool same = true, painted = false;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 420; ++x) {
+                const size_t at = (static_cast<size_t>(y) * 420 + static_cast<size_t>(x)) * 4;
+                const bool equal = std::equal(shown.begin() + static_cast<std::ptrdiff_t>(at), shown.begin() + static_cast<std::ptrdiff_t>(at) + 4, plain.begin() + static_cast<std::ptrdiff_t>(at));
+                if (x >= in.x && x < in.right() && y >= in.y && y < in.bottom()) painted |= !equal;
+                else same &= equal;
+            }
+        CHECK(same && painted);
+    }
     // Ce qu'un filtre à somme glissante lit suffit, partout dans une grande zone
     const Rect all{5, 9, 830, 610};
     std::vector<float> image(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
@@ -41738,10 +41763,11 @@ static void testCurvesLightAndSumsCostTheirArea()
             CHECK(cut(full, all, part) == cut(small, wide, part));
         }
     }
-    // Le temps de calcul (processeur) suit la surface. Moins pour un réglage sur un fond à demi transparent : sa couleur compte partout
+    // Le temps de calcul (processeur) suit la surface
     for (const auto& [only, mode, ground] : {std::tuple{CurvedPixels, ColorMode::Rgb, 0}, {CurvedAdjustment, ColorMode::Rgb, 0}, {ComparedAdjustment, ColorMode::Rgb, 0}, {Exposure, ColorMode::Rgb, 0},
                                              {Sums, ColorMode::Rgb, 0}, {CurvedPixels, ColorMode::Rgb, 1}, {CurvedGroup, ColorMode::Rgb, 1}, {CurvedPixels, ColorMode::Lab, 0},
-                                             {CurvedPixels, ColorMode::Lab, 1}}) {
+                                             {CurvedPixels, ColorMode::Lab, 1}, {CurvedFilter, ColorMode::Rgb, 1}, {CurvedFilter, ColorMode::Rgb, 2}, {ComparedSums, ColorMode::Rgb, 1},
+                                             {CurvedAdjustment, ColorMode::Rgb, 1}, {ComparedAdjustment, ColorMode::Rgb, 1}}) {
         const auto best = [&](bool everywhere) {
             Document d = scene(1500, 1000, ColorMode::Rgb, ground, 4, only, everywhere);
             if (mode != ColorMode::Rgb) CHECK(convertMode(d, mode, false, "Fond"));
