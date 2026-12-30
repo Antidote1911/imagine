@@ -6,6 +6,7 @@
 #include "core/copyfile.h"
 #include "core/document.h"
 
+#include <QDateTime>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -17,6 +18,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class MainWindow;
@@ -97,6 +99,7 @@ private:
         uint64_t saved = 0, writing = 0; // révisions ; 0 : aucune
         bool exact = false;              // l'état du document même, pas celui d'avant un aperçu
         QStringList contents;            // Info::contents de la dernière copie
+        std::optional<std::pair<qint64, QDateTime>> stamp; // la version du fichier que cette copie connaît
         std::shared_ptr<std::atomic<bool>> cancel;
     };
     struct Loaded {

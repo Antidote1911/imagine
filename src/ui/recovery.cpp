@@ -448,12 +448,13 @@ void Recovery::run()
     due_ = false;
     // Toutes les clés d'abord : la copie d'un document cite celles de ses contenus ouverts à part
     for (Session* s : open)
-        if (s->isModified() && !find(s)) tracks_.push_back({s, store_.newKey(), 0, 0, false, {}, {}});
+        if (s->isModified() && !find(s)) tracks_.push_back({s, store_.newKey(), 0, 0, false, {}, {}, {}});
     for (Session* s : open) {
         if (!s->isModified()) continue;
         Track& t = *find(s);
         const bool exact = !pressed && quiet(s);
-        if (t.writing || (t.saved == s->revision() && (t.exact || !exact) && t.contents == contentsOf(s))) continue;
+        // Un enregistrement fini depuis, sans la dernière retouche, donne au fichier une version que la copie doit connaître
+        if (t.writing || (t.saved == s->revision() && (t.exact || !exact) && t.contents == contentsOf(s) && t.stamp == s->fileStamp())) continue;
         save(t, exact);
     }
 }
@@ -473,6 +474,7 @@ void Recovery::save(Track& t, bool exact)
     t.writing = s->revision();
     t.exact = exact;
     t.contents = contentsOf(s);
+    t.stamp = s->fileStamp();
     t.cancel = std::make_shared<std::atomic<bool>>(false);
     // Les tuiles sont partagées : une copie du document ne coûte que ses tables. Pendant un aperçu ou une transformation, le
     // dernier état d'historique : jamais des pixels que l'utilisateur n'a pas validés
@@ -562,7 +564,8 @@ void Recovery::admit(const Loaded& l)
     const bool home = active && w_->pages_->currentWidget() == w_->home_;
     const RecoveryStore::Info& info = l.entry.info;
     auto* s = new Session(std::move(*l.doc), MainWindow::tr("Ouvrir"));
-    s->setRecovered(info.name, info.path, info.size < 0 ? std::nullopt : std::optional(std::pair(info.size, QDateTime::fromMSecsSinceEpoch(info.modified))));
+    // Version inconnue (-1) : aucun fichier ne l'a, et le remplacer se demande
+    s->setRecovered(info.name, info.path, info.path.isEmpty() ? std::nullopt : std::optional(std::pair(info.size, QDateTime::fromMSecsSinceEpoch(info.modified))));
     s->setUpright(info.upright);
     s->setRawOriginal(info.raw);
     fresh_ << l.entry.key;
@@ -573,7 +576,7 @@ void Recovery::admit(const Loaded& l)
     QStringList cited;
     for (const auto& [child, layer] : info.contents) cited << child;
     cited.sort();
-    tracks_.push_back(Track{s, l.entry.key, s->revision(), 0, true, cited, {}});
+    tracks_.push_back(Track{s, l.entry.key, s->revision(), 0, true, cited, s->fileStamp(), {}});
     w_->layersPanel_->collapseEffects(s->doc());
     w_->addCanvas(s);
     // Les prochains « Sans titre » n'en reprennent pas le nom
