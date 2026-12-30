@@ -417,6 +417,7 @@ public:
     // Calque › Supprimer › Calques masqués : les calques et groupes masqués, avec leur contenu
     bool hasHiddenLayers() const;
     bool canRemoveHiddenLayers() const;
+    bool goesWithHidden(int i) const; // il part avec Supprimer › Calques masqués
     QString fillPathRefusal(int index, double feather, const std::vector<int>& subs = {}); // vide : il y a de quoi remplir
     void removeHiddenLayers();
     static std::string copySuffix();
