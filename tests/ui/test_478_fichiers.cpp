@@ -264,12 +264,37 @@ private slots:
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) ++said, box->accept();
         });
         close.start(20);
-        w.openAsSmartObject(paths);
+        const auto choose = [&](const QStringList& files) { // dans la boîte de Qt
+            QStringList names;
+            for (const QString& f : files) names << QLatin1Char('"') + f + QLatin1Char('"');
+            QTimer::singleShot(100, &w, [names] {
+                if (auto* box = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                    box->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(names.join(QLatin1Char(' ')));
+                    static_cast<QDialog*>(box)->accept();
+                }
+            });
+            w.openAsSmartObject();
+        };
+        choose(paths);
         QCOMPARE(said, 1);
         const auto* tabs = w.findChild<DocumentArea*>()->tabs();
         QCOMPARE(tabs->count(), 2);
         QVERIFY(tabs->tabText(0).startsWith(QStringLiteral("zeta-1")) && tabs->tabText(1).startsWith(QStringLiteral("alpha-1")));
         QVERIFY(w.currentSession()->title() == QStringLiteral("alpha-1") && w.currentSession()->doc().layer(0).smart);
+        // Annuler la lecture d'un grand fichier : les suivants ne s'ouvrent pas
+        const QString big = dir.filePath(QStringLiteral("grande.png"));
+        QImage image(6000, 4000, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) reinterpret_cast<QRgb*>(image.scanLine(y))[x] = qRgb(200, (x * y) & 255, (x ^ y) & 255);
+        QVERIFY(image.save(big, "png", 90));
+        QTimer press;
+        connect(&press, &QTimer::timeout, &w, [&] {
+            if (auto* box = w.findChild<QProgressDialog*>(QStringLiteral("asideDialog"))) box->cancel();
+        });
+        press.start(2);
+        choose({big, paths[0]});
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(said, 1);
     }
 
     // Ouvrir et Version précédente : lus dans un autre fil, la fenêtre répond ; Annuler garde tout

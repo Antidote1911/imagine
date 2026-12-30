@@ -142,6 +142,15 @@ void compositeWithEffects(const LayerStyle& style, const GlobalLight& light, Ble
                           Rect big, Rect frame, Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, const uint8_t* shape = nullptr,
                           bool blendInterior = false);
 
+// D'où vient la forme des effets d'un calque (PhotoCraft effect_outline). Celle d'un calque de forme rempli est son tracé, pas ses
+// pixels : un contour suit tout le tracé, même là où un dégradé s'efface, et passe le bord du document avec lui
+enum class EffectShape {
+    Content, // l'alpha du contenu
+    Path,    // le tracé : pathEffectShape
+    Line,    // l'alpha d'une forme sans fond, au tracé adouci ou au trait qui en déborde : un contour ne se voit pas à travers elle
+    Layer    // tout le calque, quand ses parties transparentes ne définissent pas la forme
+};
+
 // Le même calcul en deux temps, pour les tuiles : les cartes des effets (forme, ombres, lueurs, biseaux, distances des
 // contours), coûteuses, calculées une fois sur une zone (le calque et la portée de ses effets), puis découpées au
 // rectangle d'une tuile et peintes sur lui ; content (et shape) sur la zone des cartes passées à paintEffects.
@@ -152,7 +161,8 @@ struct EffectMaps {
 // strokesEnd : la forme vue par les contours s'arrête à ce rectangle (calque de remplissage : la zone de travail, PhotoCraft #16209)
 std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, const GlobalLight& light, const uint8_t* content, Rect area, Rect frame,
                                                     const uint8_t* shape = nullptr, std::optional<Rect> strokesEnd = std::nullopt);
-std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r); // à passer à paintEffects
+// À passer à paintEffects. from : le même qu'à lui ; soft : la forme n'a pas de bord net à deviner (contour progressif, masque…)
+std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r, EffectShape from = EffectShape::Content, bool soft = false);
 // Les cartes de before après un changement de la forme : changed, les rectangles à relire, et values, ce qu'elle y vaut
 // maintenant. Rien n'est refait au-delà de la portée des effets. La zone peut changer avec le cadre du calque : hors d'elle, la
 // forme est vide. Rend before si rien ne change, et rien si tout est à recalculer
@@ -161,11 +171,12 @@ std::shared_ptr<const EffectMaps> updateEffectMaps(const std::shared_ptr<const E
 // De combien agrandir la partie non vide de la forme pour que les cartes calculées sur cette seule zone soient, au bit près,
 // celles qu'elles seraient sur area ; rien : il les faut sur area entière
 std::optional<int> effectMapsAround(const LayerStyle& style, Rect area);
+// from : d'où vient la forme. Dans Path et Layer, la transparence du contenu y agit comme une opacité de fond.
 // vectorStroke : le contour d'un calque de forme (RVBA droit sur la zone des cartes), peint par-dessus les effets intérieurs
 // et sous l'effet Contour ; textGamma : le gamma où se fond un calque de texte (blend.h) ; quand le calque se fond d'abord dans ce qui est dessous, il prend le mode du calque (PhotoCraft
 // paint_vector_stroke, #21901)
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity, uint8_t fill, const uint8_t* content, Rect frame,
-                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride = false, bool blendInterior = false,
+                  Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, EffectShape from = EffectShape::Content, bool blendInterior = false,
                   std::optional<Rect> gradientBox = std::nullopt, const float* vectorStroke = nullptr, bool strokeOnCanvas = false, float textGamma = 1);
 // Les mêmes en virgule flottante, couleurs droites (documents 16 et 32 bits, CMJN, Lab, gris). shape : la forme sur area ;
 // color : une couleur sRVB des effets vers les tampons ; quantum : niveaux d'un dégradé tramé (0 : aucun arrondi) ;
@@ -182,7 +193,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                                                     const EffectColor& color, bool raster = true, std::optional<Rect> strokesEnd = std::nullopt,
                                                     bool cmyk = false); // cmyk : les dégradés vont d'un arrêt à l'autre dans les encres
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
-                  PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
+                  PxF* out, Rect r, EffectShape from, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
                   const float* vectorStroke = nullptr, bool strokeOnCanvas = false);
 
 // Enregistrement dans le fichier natif

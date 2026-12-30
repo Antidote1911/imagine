@@ -583,15 +583,8 @@ OwnFilesOnly::~OwnFilesOnly() { --ownFilesOnly; }
 bool svgRefused(const QByteArray& bytes)
 {
     if (ownFilesOnly == 0) return false;
-    QByteArray text = bytes;
-    if (bytes.startsWith("\x1f\x8b")) { // .svgz
-        std::vector<uint8_t> out;
-        std::string why;
-        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return true;
-        text = arrayOf(out);
-    }
     // Le même lecteur XML que celui de Qt SVG : il s'arrête à la même erreur
-    QXmlStreamReader xml(text);
+    QXmlStreamReader xml(plainSvg(bytes));
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
         if (token == QXmlStreamReader::ProcessingInstruction && xml.processingInstructionTarget() == QLatin1String("xml-stylesheet")) return true;
@@ -651,14 +644,8 @@ QByteArray ownSvg(const QByteArray& bytes, bool* lost)
 
 bool svgLosesImage(const QByteArray& bytes)
 {
-    QByteArray text = bytes;
-    if (bytes.startsWith("\x1f\x8b")) { // .svgz
-        std::vector<uint8_t> out;
-        std::string why;
-        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return false;
-        text = arrayOf(out);
-    }
-    QXmlStreamReader xml(text);
+    if (!svgTrap(bytes).isEmpty()) return false; // sa lecture le refusera, et dira pourquoi
+    QXmlStreamReader xml(plainSvg(bytes));
     if (!xml.readNextStartElement() || xml.name() != QLatin1String("svg")) return false;
     while (!xml.atEnd()) {
         if (xml.readNext() != QXmlStreamReader::StartElement || xml.name() != QLatin1String("image")) continue;
@@ -681,14 +668,7 @@ bool svgLosesImage(const QByteArray& bytes)
 
 QSize svgPageSize(const QByteArray& bytes, QSize drawn)
 {
-    QByteArray text = bytes;
-    if (bytes.startsWith("\x1f\x8b")) { // .svgz
-        std::vector<uint8_t> out;
-        std::string why;
-        if (!img::gunzipXcf(bytesOf(bytes), out, why)) return {};
-        text = arrayOf(out);
-    }
-    QXmlStreamReader xml(text);
+    QXmlStreamReader xml(plainSvg(bytes));
     if (!xml.readNextStartElement() || xml.name() != QLatin1String("svg")) return {};
     // Un côté : sa longueur à 72 pixels par pouce ; 0 s'il manque, -1 en pixels ou en % : la page garde alors sa taille (PhotoCraft #31734)
     const auto side = [&](const char* name) {
@@ -902,6 +882,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         }
     }
 
+    if (error = svgTrap(data); !error.isEmpty()) return false;
     if (svgRefused(data)) {
         error = tr("ce SVG montre un autre fichier : il ne s'ouvre pas pendant un pilotage externe");
         return false;
