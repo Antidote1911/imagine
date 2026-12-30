@@ -377,6 +377,40 @@ private slots:
         QVERIFY(asked);
     }
 
+    // Une ouverture qui laisse tourner la boucle plus longtemps que l'attente d'un second lancement : elle ne recommence pas
+    void slowOpenFromLaunch()
+    {
+        QTemporaryDir dir;
+        const QString one = dir.filePath(QStringLiteral("un.png")), two = dir.filePath(QStringLiteral("deux.png"));
+        QVERIFY(noise(12, 8, 40).save(one) && noise(12, 8, 90).save(two));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openFile(one) && w.openFile(two));
+        auto* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
+        QVERIFY(tabs);
+        int waits = 0;
+        connect(tabs, &QTabWidget::currentChanged, this, [&] {
+            ++waits;
+            QEventLoop loop; // un minuteur à supprimer y vit encore
+            QTimer::singleShot(700, &loop, &QEventLoop::quit);
+            loop.exec();
+        });
+        const auto launch = [&](const QString& file) { // de la boucle principale, comme une vraie demande
+            QEventLoop main;
+            QTimer::singleShot(0, &main, [&] {
+                w.openFromLaunch({file});
+                main.quit();
+            });
+            main.exec();
+        };
+        launch(one);
+        QTRY_COMPARE(w.currentSession()->path(), one);
+        QCOMPARE(waits, 1);
+        launch(two); // l'attente resservira
+        QTRY_COMPARE(w.currentSession()->path(), two);
+        QCOMPARE(waits, 2);
+    }
+
     // Un second lancement donne ses fichiers au premier et s'arrête ; le premier fermé, le suivant prend sa place (PhotoCraft #3708)
     void secondLaunchHandsItsFiles()
     {
