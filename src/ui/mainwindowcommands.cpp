@@ -779,6 +779,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.newAdjustmentLayer.exposure"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Exposure, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.clarityDehaze"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::ClarityDehaze, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.grain"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Grain, true); }}},
+        {QStringLiteral("layer.newAdjustmentLayer.rawDevelop"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::CameraRaw, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.vibrance"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::Vibrance, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.hueSaturation"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::HueSaturation, true); }}},
         {QStringLiteral("layer.newAdjustmentLayer.colorBalance"), {[this] { newAdjustmentLayer(img::Adjustment::Kind::ColorBalance, true); }}},

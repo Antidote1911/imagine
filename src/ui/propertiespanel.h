@@ -158,6 +158,7 @@ private:
         std::optional<int> page; // calque montré au lieu du calque actif ; -1 : aucune propriété
         int path;
         std::vector<int> components;
+        img::ColorMode mode; // ce que permet un réglage en dépend
         bool operator==(const Target&) const = default;
     };
     Target target_{};

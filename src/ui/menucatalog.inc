@@ -321,6 +321,7 @@
 {"Calque/Nouveau calque de réglage", "Couleur et vibrance…", "", "layer.newAdjustmentLayer.vibrance", "Layer/New Adjustment Layer", "Color and vibrance…"},
 {"Calque/Nouveau calque de réglage", "Clarté et correction du voile…", "", "layer.newAdjustmentLayer.clarityDehaze", "Layer/New Adjustment Layer", "Clarity and dehaze…"},
 {"Calque/Nouveau calque de réglage", "Grain…", "", "layer.newAdjustmentLayer.grain", "Layer/New Adjustment Layer", "Grain…"},
+{"Calque/Nouveau calque de réglage", "Développement RAW…", "", "layer.newAdjustmentLayer.rawDevelop", "Layer/New Adjustment Layer", "RAW Develop…"},
 {"Calque/Nouveau calque de réglage", "---", "", "---", "Layer/New Adjustment Layer", "---"},
 {"Calque/Nouveau calque de réglage", "Niveaux…", "", "layer.newAdjustmentLayer.levels", "Layer/New Adjustment Layer", "Levels…"},
 {"Calque/Nouveau calque de réglage", "Courbes…", "", "layer.newAdjustmentLayer.curves", "Layer/New Adjustment Layer", "Curves…"},

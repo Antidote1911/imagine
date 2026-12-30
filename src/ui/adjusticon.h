@@ -16,6 +16,7 @@ inline QString adjustmentIcon(img::Adjustment::Kind kind)
     case K::Exposure: return QStringLiteral("aperture");
     case K::ClarityDehaze: return QStringLiteral("sparkles");
     case K::Grain: return QStringLiteral("spray-can");
+    case K::CameraRaw: return QStringLiteral("camera");
     case K::Vibrance: return QStringLiteral("triangle");
     case K::HueSaturation: return QStringLiteral("palette");
     case K::ColorBalance: return QStringLiteral("sliders-horizontal");

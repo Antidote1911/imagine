@@ -12571,6 +12571,14 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Développement RAW</source>
+        <translation>RAW Develop</translation>
+    </message>
+    <message>
+        <source>Préparation de l&apos;image…</source>
+        <translation>Preparing the image…</translation>
+    </message>
+    <message>
         <source>Le fichier est enregistré, mais le système n&apos;a pas pu mettre son dossier sur disque (%1) : une coupure de courant maintenant pourrait rendre l&apos;ancien.</source>
         <translation>The file is saved, but the system could not flush its folder to disk (%1): a power cut now could bring the old file back.</translation>
     </message>
@@ -25544,6 +25552,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>Développement RAW</source>
+        <translation>RAW Develop</translation>
+    </message>
+    <message>
+        <source>Développement RAW (%1)</source>
+        <translation>RAW Develop (%1)</translation>
+    </message>
+    <message>
+        <source>Réglages modifiés : %1</source>
+        <translation>Changed settings: %1</translation>
+    </message>
+    <message>
+        <source>Aucun réglage : l&apos;image reste la même.</source>
+        <translation>No settings: the image stays the same.</translation>
+    </message>
+    <message>
+        <source>Modifier les réglages…</source>
+        <translation>Edit Settings…</translation>
+    </message>
+    <message>
+        <source>Ouvrir ces réglages dans la fenêtre de développement RAW</source>
+        <translation>Open these settings in the RAW develop window</translation>
+    </message>
     <message>
         <source>Commande</source>
         <translation>Command</translation>

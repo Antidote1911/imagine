@@ -782,7 +782,7 @@ private slots:
         MainWindow w;
         w.show();
         const QStringList all{"brightnessContrast", "levels", "curves", "exposure", "vibrance", "colorBalance", "photoFilter", "channelMixer", "invert",
-                              "clarityDehaze", "grain", "hueSaturation", "blackWhite", "posterize", "threshold", "gradientMap", "selectiveColor", "colorLookup"};
+                              "clarityDehaze", "grain", "rawDevelop", "hueSaturation", "blackWhite", "posterize", "threshold", "gradientMap", "selectiveColor", "colorLookup"};
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto refused = [&](Session* s) {
@@ -821,8 +821,8 @@ private slots:
             }
             QCOMPARE(greyed, 8); // Correction sélective (PhotoCraft #31870) et Teinte/Saturation (#25661) aussi
         }
-        QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance", "blackWhite"}));
-        QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer", "blackWhite"}));
+        QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance", "rawDevelop", "blackWhite"}));
+        QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer", "rawDevelop", "blackWhite"}));
         // Gris 32 bits (PhotoCraft #28271)
         QCOMPARE(refused(open(Grayscale, D::F32)),
                  (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer", "invert", "blackWhite", "posterize", "threshold", "gradientMap", "colorLookup"}));

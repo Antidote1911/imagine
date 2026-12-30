@@ -1270,7 +1270,7 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::fieldLeft, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->setFocus();
     });
-    connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
+    connect(layersPanel_, &LayersPanel::editAdjustment, this, [this](int layer) { editAdjustmentLayer(layer); });
     connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
     connect(layersPanel_, &LayersPanel::editSmartFilterRequested, this, [this](int layer, int k) {
         QTimer::singleShot(0, this, [this, layer, k] { editSmartFilter(layer, k); }); // après le double-clic
@@ -1362,7 +1362,7 @@ void MainWindow::createDocks()
     connect(propertiesPanel_, &PropertiesPanel::rulerUnitRequested, this, &MainWindow::setRulerUnit);
     connect(propertiesPanel_, &PropertiesPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(propertiesPanel_, &PropertiesPanel::mergeShapesRequested, this, [this] { combineShapes(-1); });
-    connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
+    connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, [this](int layer) { editAdjustmentLayer(layer); });
     connect(propertiesPanel_, &PropertiesPanel::smartInterpolationRequested, this, &MainWindow::setSmartInterpolation);
     connect(layersPanel_, &LayersPanel::thumbnailClicked, propertiesPanel_, &PropertiesPanel::showLayerMask);
     connect(layersPanel_, &LayersPanel::propertiesRequested, this, &MainWindow::showProperties);

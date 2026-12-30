@@ -1762,7 +1762,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
                 l.color = static_cast<uint8_t>(o.color);
             },
             name, tr(k->name), static_cast<img::BlendMode>(o.mode), o.opacity, true, true);
-        if (at >= 0) editAdjustmentLayer(at);
+        if (at >= 0) editAdjustmentLayer(at, false);
         return at >= 0;
     }
     if (const img::Layer* l = s->doc().activeLayer(); l && l->smart && !s->grayTarget()) return std::nullopt; // un filtre dynamique : par sa boîte

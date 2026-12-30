@@ -437,7 +437,7 @@ add_library(imagine_ui STATIC
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
     src/ui/documentio.h src/ui/documentio.cpp
-    src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp
+    src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp src/ui/developlayer.h src/ui/developlayer.cpp
     src/ui/updater.h src/ui/updater.cpp
     src/ui/filtergallery.h src/ui/filtergallery.cpp
     src/ui/textstylespanel.h src/ui/textstylespanel.cpp
