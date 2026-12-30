@@ -10,6 +10,7 @@
 #include "../geometry.h"
 #include "../imagefile.h"
 #include "../layermask.h"
+#include "../parallel.h"
 #include "../tifflayers.h"
 #include "../paintnetblend.h"
 #include "../smartobject.h"
@@ -17,7 +18,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <new>
+#include <optional>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -84,26 +87,48 @@ const Layer* soleLayer(const Document& doc)
 }
 
 // Seul endroit qui compose : l'image du document entier, une rangée de tuiles à la fois, au format du document et aussi précise
-// que le compositeur le permet. each(tuiles, zone) ; les tuiles y sont à leur place dans le document
-template <class F> void composeBands(const Document& doc, F each)
+// que le compositeur le permet. make(tuiles, zone) dans le fil qui a composé la rangée, plusieurs à la fois ; each(son résultat,
+// zone) dans l'ordre et dans le fil appelant. Les tuiles sont à leur place dans le document
+template <class M, class F> void composeBands(const Document& doc, M make, F each)
 {
     const ColorMode m = doc.color.format.mode;
     const bool exact = !doc.color.format.plainRgb8() && m != ColorMode::Indexed && m != ColorMode::Bitmap && m != ColorMode::Multichannel;
-    std::vector<float> v;
-    std::vector<uint8_t> band;
-    for (int y = 0; y < doc.height(); y += kTile) {
-        const Rect r{0, y, doc.width(), std::min(kTile, doc.height() - y)};
+    const auto rowOf = [&](int k) { return Rect{0, k * kTile, doc.width(), std::min(kTile, doc.height() - k * kTile)}; };
+    const auto compose = [&](const Rect& r) {
         TileBuffer out;
         if (exact) {
-            v.assign(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(doc.color.format.channels()), 0.f);
+            std::vector<float> v(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * static_cast<size_t>(doc.color.format.channels()), 0.f);
             mergedNative(doc, r, v.data());
             writeNative(out, doc.color, r, v.data());
         } else {
-            band.assign(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0);
+            std::vector<uint8_t> band(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0);
             doc.composite(r, band.data(), r.w * 4);
             out.writeRect(r, band.data(), r.w * 4);
         }
-        each(out, r);
+        return make(std::move(out), r);
+    };
+    // Autant de rangées à la fois que de cœurs, sans que leurs pixels en virgule flottante passent un demi-gigaoctet
+    const int rows = (doc.height() + kTile - 1) / kTile;
+    const size_t bytes = static_cast<size_t>(doc.width()) * kTile * 4 * sizeof(float);
+    const int atOnce = static_cast<int>(std::clamp<size_t>((size_t{512} << 20) / bytes, 1, threadCount()));
+    for (int from = 0; from < rows; from += atOnce) {
+        cancellationPoint();
+        const int n = std::min(atOnce, rows - from);
+        std::vector<std::optional<decltype(compose(Rect{}))>> made(static_cast<size_t>(n));
+        std::vector<std::exception_ptr> failed(static_cast<size_t>(n));
+        onThreads(n, [&](int k) {
+            const CancelScope none(nullptr); // rien ne sort d'un fil par une exception
+            std::optional<SerialScope> alone;
+            if (n > 1) alone.emplace();
+            try {
+                made[static_cast<size_t>(k)] = compose(rowOf(from + k));
+            } catch (...) {
+                failed[static_cast<size_t>(k)] = std::current_exception();
+            }
+        });
+        for (const std::exception_ptr& e : failed)
+            if (e) std::rethrow_exception(e);
+        for (int k = 0; k < n; ++k) each(*made[static_cast<size_t>(k)], rowOf(from + k));
     }
 }
 
@@ -112,7 +137,7 @@ std::pair<TileBuffer, Rect> mergedImage(const Document& doc)
 {
     if (const Layer* l = soleLayer(doc)) return {l->pixels, doc.bounds().translated(-l->x, -l->y)};
     TileBuffer out;
-    composeBands(doc, [&](const TileBuffer& band, const Rect&) {
+    composeBands(doc, [](TileBuffer band, const Rect&) { return band; }, [&](const TileBuffer& band, const Rect&) {
         for (const auto& [key, t] : band.tiles()) out.setTile(tileKeyX(key), tileKeyY(key), t);
     });
     return {std::move(out), doc.bounds()};
@@ -881,8 +906,7 @@ void Writing::merged()
     } else {
         // Composée une seule fois : chaque bande est compressée tout de suite. Là où elle est opaque, le blanc n'y change rien
         planes.resize(static_cast<size_t>(colors) + 1);
-        composeBands(shown, [&](const TileBuffer& band, const Rect& r) {
-            std::vector<Bytes> raw = takePlanes(band, color_, r);
+        composeBands(shown, [&](const TileBuffer& band, const Rect& r) { return takePlanes(band, color_, r); }, [&](std::vector<Bytes>& raw, const Rect&) {
             merged_.alpha |= !opaquePlane(raw.back(), color_.format.sample);
             for (int k = 0; k < colors && white; ++k) matteOnWhite(raw[static_cast<size_t>(k)].data(), raw.back(), color_, k);
             for (size_t k = 0; k < raw.size(); ++k) packBand(planes[k].packed, c, raw[k], h.rowBytes(h.width), h.big);
