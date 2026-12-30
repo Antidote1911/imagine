@@ -5703,6 +5703,7 @@ private slots:
                 QTRY_VERIFY_WITH_TIMEOUT(live->settled() && s->render() == rest, 60000);
             });
             w.command(command)->trigger();
+            s->finishLate(); // un long calcul finit après la fermeture de la boîte
             QVERIFY(ran);
         };
         open(End::Cancel);
@@ -5719,6 +5720,7 @@ private slots:
         if (command.startsWith(QStringLiteral("filter."))) {
             // Le même filtre, sans boîte
             w.command(QStringLiteral("filter.lastFilter"))->trigger();
+            s->finishLate();
             QCOMPARE(s->render(), kept);
         }
     }
