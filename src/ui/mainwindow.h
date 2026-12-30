@@ -176,7 +176,8 @@ public:
     bool refusesPlacing(const Session* s); // sans calques où importer : le dit
     void placeFile(bool linked, const QString& path = {}); // path : sans boîte de choix (tests)
     void placeFiles(const QStringList& paths); // Importer et incorporer, dans l'ordre de la boîte
-    void openAsSmartObject(const QString& path = {});
+    void openAsSmartObject(const QStringList& paths = {}); // vide : demandés
+    void openAsSmartObject(const QString& path);
     void updateLinkedContent(bool all);
     bool relinkSmartObject(const QString& path = {});
     void embedLinked(bool all);
@@ -1207,8 +1208,8 @@ private:
     QStringList launched_;           // d'openFromLaunch, encore à ouvrir
     QTimer* launchTimer_ = nullptr;
     int asides_ = 0; // attentes d'awaitAside en cours
-    Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool readStopped_ = false; // Annuler a arrêté la dernière lecture de readDocument
+    Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;
     QHash<QString, Session::PartialFilter> smartPartialCache_; // leurs calculs partiels, demandés à la modification d'un filtre

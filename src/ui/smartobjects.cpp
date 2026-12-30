@@ -1018,10 +1018,19 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
     }
 }
 
-void MainWindow::openAsSmartObject(const QString& given)
+// Chaque fichier choisi devient un document, dans l'ordre choisi, le dernier devant ; un fichier illisible n'arrête pas les
+// suivants, Annuler oui (PhotoCraft #28779)
+void MainWindow::openAsSmartObject(const QStringList& given)
 {
-    const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Ouvrir en tant qu'objet dynamique"), lastDir(), openFilters()) : given;
-    if (path.isEmpty()) return;
+    for (const QString& path : given.isEmpty() ? QFileDialog::getOpenFileNames(this, tr("Ouvrir en tant qu'objet dynamique"), lastDir(), openFilters()) : given) {
+        readStopped_ = false;
+        openAsSmartObject(path);
+        if (readStopped_) return;
+    }
+}
+
+void MainWindow::openAsSmartObject(const QString& path)
+{
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     QString why;
     img::Document doc;
