@@ -169,7 +169,7 @@ void apply(QApplication& app)
     app.setStyleSheet(QStringLiteral(
         // Bulles d'aide : texte clair sur fond sombre, quelles que soient les couleurs du thème du bureau (GTK…)
         "QToolTip { color: #dedede; background-color: #323232; border: 1px solid #4a4a4a; padding: 3px; }"
-        "QToolBar { border: none; spacing: 2px; padding: 3px; }"
+        "QToolBar { background: #323232; border: none; spacing: 2px; padding: 3px; }" // opaque : posée sur l'image quand elle flotte
         "QToolBar QToolButton { padding: 5px 8px; border-radius: 4px; }"
         "QToolBar #patternStampOptions QToolButton { padding: 5px 2px; }"
         "QToolBar QToolButton:hover { background: #424242; }"
@@ -191,6 +191,7 @@ void apply(QApplication& app)
         "QComboBox QAbstractItemView { background: #323232; border: 1px solid #1e1e1e; outline: none;"
         " selection-background-color: #378ef0; selection-color: white; }"
         "QAbstractSpinBox { padding-right: 16px; }"
+        "QAbstractSpinBox[buttonSymbols=\"NoButtons\"] { padding-right: 6px; }" // pas de flèches : toute la place au nombre
         "QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { border: none; width: 14px;"
         " subcontrol-origin: border; }"
         "QAbstractSpinBox::up-button { subcontrol-position: top right; margin: 1px 2px 0 0; }"
@@ -205,6 +206,7 @@ void apply(QApplication& app)
         "QMenuBar::item:selected { background: #424242; }"
         "QMenu { background: #323232; border: 1px solid #1e1e1e; padding: 4px 0; }"
         "QMenu::item { padding: 4px 24px 4px 24px; }"
+        "QMenu::icon { padding-left: 5px; }" // pas collée au bord du menu
         "QMenu::item:selected { background: #378ef0; color: white; }"
         "QMenu::item:disabled { color: #808080; background: transparent; }"
         "QMenu::separator { height: 1px; background: #1e1e1e; margin: 4px 0; }"
