@@ -314,6 +314,43 @@ private slots:
         QCOMPARE(a, b);
         s->setUnsaved(false);
     }
+
+    // Un cran de molette sur le corps part de la taille écrite : depuis 100 pt, la plus proche de la liste, 72 pt
+    void sizeWheelFollowsValue467()
+    {
+        MainWindow w;
+        CanvasWidget* c = opened(w, 600, 400);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::Type);
+        img::TextContent t;
+        t.text = "Corps";
+        t.size = 100;
+        t.m = {1, 0, 0, 1, 50, 200};
+        const int at = s->newTextLayer(t);
+        s->commit(QStringLiteral("Texte"));
+        s->setActiveLayer(at);
+        QTest::qWait(50);
+        QComboBox* size = nullptr;
+        for (QComboBox* b : w.findChildren<QComboBox*>(QStringLiteral("textSize")))
+            if (b->isVisible()) size = b;
+        QVERIFY(size);
+        QTRY_COMPARE(size->currentText(), QStringLiteral("100 pt"));
+        const auto turn = [&](int notches) {
+            const QPointF p = size->rect().center();
+            QWheelEvent e(p, size->mapToGlobal(p), {}, {0, notches * 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(size, &e);
+            return s->doc().layer(at).text->size;
+        };
+        QCOMPARE(turn(-1), 100.f);
+        QCOMPARE(turn(1), 72.f);
+        QCOMPARE(turn(1), 60.f);
+        QCOMPARE(turn(-1), 72.f);
+        size->setEditText(QStringLiteral("33 pt"));
+        emit size->lineEdit()->editingFinished();
+        QCOMPARE(turn(-1), 36.f);
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest467ObjetsA> registered;
