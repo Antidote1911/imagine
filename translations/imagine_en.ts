@@ -20325,11 +20325,15 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>None</translation>
     </message>
     <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
         <source>Net</source>
         <translation>Sharp</translation>
     </message>
     <message>
-        <source>Vif</source>
+        <source>Précis</source>
         <translation>Crisp</translation>
     </message>
     <message>
@@ -20337,11 +20341,11 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Strong</translation>
     </message>
     <message>
-        <source>Doux</source>
+        <source>Léger</source>
         <translation>Smooth</translation>
     </message>
     <message>
-        <source>LCD Windows</source>
+        <source>Windows LCD</source>
         <translation>Windows LCD</translation>
     </message>
     <message>
@@ -20605,7 +20609,7 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>All Layers</translation>
     </message>
     <message>
-        <source>Contraindre les dimensions du tracé</source>
+        <source>Contraindre le déplacement du tracé</source>
         <translation>Constrain path dragging</translation>
     </message>
     <message>
@@ -34414,10 +34418,6 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Aucun style de caractère</source>
         <translation>No Character Style</translation>
-    </message>
-    <message>
-        <source>Cliquez pour appliquer, Alt + clic pour effacer les remplacements, double-cliquez pour les options de style</source>
-        <translation>Click to apply, Alt+click to clear overrides, double-click for style options</translation>
     </message>
     <message>
         <source>Sélectionnez du texte pour appliquer un style de caractère</source>

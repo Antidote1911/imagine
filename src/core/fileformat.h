@@ -92,8 +92,9 @@ bool encodeDocument(const Document& doc, const StorePiece& store, std::vector<ui
 std::vector<uint8_t> deflatePiece(std::span<const uint8_t> raw); // comme le fait encodeDocument
 // Renvoie false et remplit error (texte pour l'utilisateur) si les données ne sont pas un document valide.
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error);
-// De même, sans garder le fichier en mémoire
-bool decodeDocument(const FileSource& source, Document& doc, std::string& error);
+// De même, sans garder le fichier en mémoire. copy : une copie de secours, qui tient ce que tenait le programme, donc aussi plus de
+// groupes l'un dans l'autre que n'en garde un enregistrement
+bool decodeDocument(const FileSource& source, Document& doc, std::string& error, bool copy = false);
 
 // Où est l'historique d'un fichier, sans lire le document ; rien s'il n'en a pas. size nulle : il devrait y être
 struct HistoryPlace {

@@ -990,11 +990,12 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         return v;
     }
     if (canvas->isEditingText()) return textContextItems(canvas, docPos);
-    if (tool == Tool::Type || tool == Tool::VerticalType)
+    const bool boxed = canvas->isTransforming(); // son menu passe avant celui du texte dessous
+    if (!boxed && (tool == Tool::Type || tool == Tool::VerticalType))
         if (const int i = canvas->textLayerUnder(docPos); i >= 0) return textLayerContextItems(canvas, i);
     // Dans la forme active, seule choisie, d'un document sans texte ni sélection : le même menu, où seules les deux
     // recherches de texte vivent (PhotoCraft #27745)
-    if (const img::Layer* l = d.activeLayer(); tool == Tool::Type && l && l->shape && !d.hasSelection() && d.selectedLayers().size() == 1 &&
+    if (const img::Layer* l = d.activeLayer(); !boxed && tool == Tool::Type && l && l->shape && !d.hasSelection() && d.selectedLayers().size() == 1 &&
                                                std::ranges::none_of(d.layers(), [](const img::Layer& t) { return t.text != nullptr; }) &&
                                                std::ranges::count(s->layersAt(QPoint(qFloor(docPos.x()), qFloor(docPos.y()))), d.active())) {
         const auto off = [&](const char* id) { v.push_back({QString(), commands_[QLatin1String(id)]->text(), {}, false}); };
@@ -1014,7 +1015,7 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
         v.push_back({QString(), tr("Style de calque…"), {}, false});
         return v;
     }
-    if (canvas->isTransforming()) {
+    if (boxed) {
         // Transformation en cours (PhotoCraft #16728, #16732) : les entrées du menu mesuré, dans ses groupes ; aucune
         // n'est cochée. Un objet dynamique incorporé a le menu du placement, qui commence par Placer et Annuler.
         const img::Layer& l = s->floatingLayer();

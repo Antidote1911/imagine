@@ -355,10 +355,11 @@ uint64_t Output::begin(bool big)
     return pos_;
 }
 
-void Output::end(uint64_t start, bool big)
+void Output::end(uint64_t start, bool big, bool intel)
 {
     Writer w;
     w.length(pos_ - start, big);
+    if (intel) std::ranges::reverse(w.out);
     patch(start - (big ? 8 : 4), w.out);
 }
 
@@ -371,11 +372,17 @@ void packBand(PackedPlane& plane, Compression c, View raw, size_t row, bool big)
     plane.bands.push_back(std::move(band));
 }
 
-void writePlane(Output& out, Compression c, const PlaneSource& plane, bool big)
+void reverseEach(std::span<uint8_t> bytes, size_t width)
+{
+    for (size_t at = 0; at + width <= bytes.size(); at += width) std::ranges::reverse(bytes.subspan(at, width));
+}
+
+void writePlane(Output& out, Compression c, const PlaneSource& plane, bool big, bool intel)
 {
     const auto head = [&](Compression k) {
         Writer w;
         w.u16(static_cast<uint16_t>(k));
+        if (intel) std::ranges::reverse(w.out);
         out.put(w.out);
     };
     const uint64_t start = out.pos();
@@ -389,7 +396,11 @@ void writePlane(Output& out, Compression c, const PlaneSource& plane, bool big)
             Bytes packed;
             if (fits && (fits = packRows(band, row, big, counts, packed))) out.put(packed);
         });
-        if (fits) return out.patch(table, countTable(counts, big));
+        if (fits) {
+            Bytes lengths = countTable(counts, big);
+            if (intel) reverseEach(lengths, big ? 4 : 2);
+            return out.patch(table, lengths);
+        }
         out.truncate(start);
         head(Compression::Raw);
     }

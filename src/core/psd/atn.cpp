@@ -1685,6 +1685,13 @@ constexpr struct {
 // Ce que Photoshop y ajoute pour lui-même : le rang du réglage changé et la portée, toujours tout le texte
 constexpr std::string_view kStyleHints[] = {"textOverrideFeatureName", "typeStyleOperationType"};
 
+// Le Tsume d'une étape, en pour cent
+std::optional<float> tsumeOf(const Value& v)
+{
+    if (!v.isNumber() || !(v.number >= 0 && v.number <= 100) || (v.number != 0 && (v.type != Value::Type::Unit || v.text != "#Prc"))) return std::nullopt;
+    return static_cast<float>(v.number / 100);
+}
+
 std::optional<TextOptions> styleChange(const Descriptor& d, bool paragraph)
 {
     using P = CharPatch;
@@ -1768,6 +1775,7 @@ std::optional<TextOptions> styleChange(const Descriptor& d, bool paragraph)
         else if (key == "HrzS") number(plain(1, 1000), c.hscale, P::HScale);
         else if (key == "VrtS") number(plain(1, 1000), c.vscale, P::VScale);
         else if (key == "Bsln") number(points(-1296, 1296), c.baselineShift, P::Shift);
+        else if (key == "mojiZume") number(tsumeOf(v), c.tsume, P::Tsume);
         else if (key == "Trck") {
             const auto t = plain(-1000, 10000);
             if (!t) return std::nullopt;
@@ -2033,7 +2041,7 @@ struct Neutral {
 };
 constexpr Neutral kNeutralChar[] = {
     {"Scrp", 0, ""}, {"Krng", 0, ""}, {"oldStyle", 0, ""}, {"proportionalNumbers", 0, ""}, {"Rtt ", 1, ""}, {"baselineDirection", 0, "withStream"},
-    {"mojiZume", 0, ""}, {"gridAlignment", 0, "roman"}, {"noBreak", 0, ""}, {"Fl  ", 1, ""}, {"Strk", 0, ""}, {"characterRotation", 0, ""}, {"otbaseline", 0, "Nrml"},
+    {"gridAlignment", 0, "roman"}, {"noBreak", 0, ""}, {"Fl  ", 1, ""}, {"Strk", 0, ""}, {"characterRotation", 0, ""}, {"otbaseline", 0, "Nrml"},
     {"baseline", 0, "Nrml"}, {"altligature", 0, ""}, {"alternateLigatures", 0, ""}, {"fractions", 0, ""}, {"ordinals", 0, ""}, {"swash", 0, ""}, {"titling", 0, ""},
     {"stylisticAlternates", 0, ""}, {"ornaments", 0, ""}, {"figureStyle", 0, "Nrml"}, {"proportionalMetrics", 0, ""}, {"kana", 0, ""}, {"italics", 0, ""}, {"ruby", 0, ""},
     {"japaneseAlternate", 0, "defaultForm"}, {"enableWariChu", 0, ""}, {"jiDori", 0, ""}, {"fontCaps", 0, "Nrml"},
@@ -2064,6 +2072,11 @@ std::optional<CharStyle> charOf(const Descriptor& d)
     c.tracking = static_cast<int>(num(d, "Trck", 0));
     c.baselineShift = static_cast<float>(num(d, "Bsln", 0));
     if (!d.flag("autoLeading", true)) c.leading = static_cast<float>(num(d, "Ldng", 0));
+    if (const Value* v = d.get("mojiZume")) {
+        const auto tsume = tsumeOf(*v);
+        if (!tsume) return std::nullopt;
+        c.tsume = *tsume;
+    }
     if (!(c.hscale > 0) || !(c.vscale > 0)) return std::nullopt;
     if (d.flag("syntheticBold", false)) c.styles |= CharStyle::FauxBold;
     if (d.flag("syntheticItalic", false)) c.styles |= CharStyle::FauxItalic;
@@ -2080,7 +2093,7 @@ std::optional<CharStyle> charOf(const Descriptor& d)
     if (const Value* v = d.get("AtKr"); v && v->type == Value::Type::Enum && v->id != "metricsKern") return std::nullopt;
     if (const Value* v = d.get("AtKr"); v && v->type == Value::Type::Boolean && v->number == 0) return std::nullopt;
     for (const auto& [key, v] : d.items) {
-        static constexpr std::string_view read[] = {"FntN", "FntS", "Sz  ", "Clr ", "HrzS", "VrtS", "Trck", "Bsln", "autoLeading", "Ldng", "syntheticBold", "syntheticItalic", "Undl", "strikethrough", "ligature", "contextualLigatures"};
+        static constexpr std::string_view read[] = {"FntN", "FntS", "Sz  ", "Clr ", "HrzS", "VrtS", "Trck", "Bsln", "autoLeading", "Ldng", "syntheticBold", "syntheticItalic", "Undl", "strikethrough", "ligature", "contextualLigatures", "mojiZume"};
         if (std::ranges::find(read, key) != std::end(read) || std::ranges::find(kIdleChar, key, [](const char* k) { return std::string_view(k); }) != std::end(kIdleChar)) continue;
         const auto at = std::ranges::find(kNeutralChar, key, [](const Neutral& n) { return std::string_view(n.key); });
         if (at == std::end(kNeutralChar)) return std::nullopt;
@@ -3441,6 +3454,7 @@ std::optional<Event> styleEvent(const Op& o)
             if (c.leading > 0) to.with("Ldng", pt(c.leading));
         }
         if (f & P::Tracking) to.with("Trck", Value::integer(c.tracking));
+        if (f & P::Tsume) to.with("mojiZume", Value::unit("#Prc", double{c.tsume} * 100));
         if (f & P::Kern) to.with("AtKr", Value::enumeration("AtKr", c.kerning == CharStyle::Kerning::Optical ? "opticalKern" : "metricsKern"));
         if (f & P::Shift) to.with("Bsln", pt(c.baselineShift));
         if (f & P::Color) to.with("Clr ", Value::obj(colorToDesc(c.color)));
@@ -5272,6 +5286,7 @@ std::optional<Op> newTextOp(const TextContent& t, int width, int height, double 
     style.with("Undl", t.has(CharStyle::Underline) ? flag(true) : Value::enumeration("Undl", "underlineOff"));
     style.with("strikethrough", t.has(CharStyle::Strikethrough) ? flag(true) : Value::enumeration("strikethrough", "strikethroughOff"));
     style.with("ligature", flag(t.hasFeature(CharStyle::Liga))).with("contextualLigatures", flag(t.hasFeature(CharStyle::Calt))).with("Clr ", Value::obj(colorToDesc(t.color)));
+    if (t.tsume != 0) style.with("mojiZume", Value::unit("#Prc", double{t.tsume} * 100));
     // Photoshop compte les caractères en unités UTF-16
     const auto end = Value::integer(static_cast<int>(toUtf16(t.text).size()) + 1);
     Descriptor run("Txtt"), para("paragraphStyleRange"), look("paragraphStyle");

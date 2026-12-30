@@ -125,9 +125,10 @@ QRectF CanvasWidget::textFrame(const img::TextContent& t, const TextLayoutInfo& 
     return r;
 }
 
+// L'état vrai du clavier, pas celui du dernier événement : sous X11, l'appui sur Ctrl ne se compte pas encore lui-même
 bool CanvasWidget::textMoveKeyHeld() const
 {
-    return ToolState::typeTool(tools_->tool) && !spaceDown_ && (QGuiApplication::keyboardModifiers() & Qt::ControlModifier);
+    return ToolState::typeTool(tools_->tool) && !spaceDown_ && (QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier);
 }
 
 namespace {

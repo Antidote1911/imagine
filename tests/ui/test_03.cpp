@@ -8141,6 +8141,7 @@ private slots:
         // Calque de texte actif : le glyphe va à la fin, en un état d'historique, et rejoint les récents
         img::TextContent t;
         t.text = "Suite ";
+        t.family = "DejaVu Sans"; // le panneau prend la police du calque actif
         t.size = 30;
         t.m = {1, 0, 0, 1, 20, 100};
         const int layer = s->newTextLayer(t);
