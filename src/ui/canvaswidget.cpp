@@ -11639,6 +11639,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 
 void CanvasWidget::releaseAt(QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods)
 {
+    const auto forget = qScopeGuard([this] { pixelFrames_.clear(); });
     if (buttons == Qt::NoButton && (drag_ == Drag::FrameEdit || frameTransform_)) {
         if (drag_ == Drag::FrameEdit) frameDrag(at, mods);
         else dragTransform(toDoc(at), mods);

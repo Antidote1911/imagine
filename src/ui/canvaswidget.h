@@ -815,6 +815,12 @@ private:
         img::Rect canvas, shown, snaps;
     };
     mutable std::unordered_map<uint64_t, ShapeFrames> shapeFrames_;
+    // Cadres des pixels d'un calque, depuis sa place, le temps d'un geste : chaque mouvement les demande plusieurs fois
+    struct PixelFrame {
+        img::TileBuffer pixels;
+        img::Rect frame;
+    };
+    mutable std::unordered_map<uint64_t, PixelFrame> pixelFrames_;
     img::Rect snapBounds(const img::Layer& l, bool shown = false) const;
     img::Rect movedBounds(bool shown) const;
     // Les lettres d'un texte de point, mesurées une fois par texte ; nul pour un autre calque (PhotoCraft #19858)

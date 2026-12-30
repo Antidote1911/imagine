@@ -140,6 +140,28 @@ private slots:
             }
     }
 
+    // Déplacement : les cadres des autres calques, lus une fois par geste, attirent à chaque mouvement ; un calque peint entre deux
+    // gestes attire par ses nouveaux bords
+    void moveReadsFramesOnce477()
+    {
+        MoveBench b;
+        QVERIFY(b.open());
+        const int other = b.box(600, 100, 100, 100);
+        const int moved = b.box(100, 300, 100, 100);
+        b.s->setActiveLayer(moved);
+        const auto x = [&] { return img::contentBounds(b.s->doc().layer(moved)).x; };
+        b.send(QEvent::MouseButtonPress, {150, 350});
+        for (const double by : {100., 250., 397., 300., 397.}) b.send(QEvent::MouseMove, {150 + by, 350}); // le bord droit à 597
+        QCOMPARE(x(), 500);
+        b.send(QEvent::MouseMove, {150 + 380, 350});
+        QCOMPARE(x(), 480);
+        b.send(QEvent::MouseButtonRelease, {150 + 380, 350});
+        b.s->doc().layer(other).pixels.fillRect({-50, 0, 60, 100}, {10, 20, 30, 255});
+        QCOMPARE(img::contentBounds(b.s->doc().layer(other)).x, 550);
+        b.drag({530, 350}, {-33, 0}); // le bord droit à 547
+        QCOMPARE(x(), 450);
+    }
+
     // Jeux de données importés : deux lignes du même nom donnent deux noms (PhotoCraft 3ce929d8ea)
     void dataSetNames477()
     {
