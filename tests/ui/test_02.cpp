@@ -6446,9 +6446,10 @@ private slots:
         w.command(QStringLiteral("layer.flattenImage"))->trigger();
         if (mode == QLatin1String("bitmap")) w.command(QStringLiteral("image.mode.grayscale"))->trigger();
         w.command(QStringLiteral("image.mode.") + mode)->trigger();
-        QTRY_VERIFY(!QApplication::activeModalWidget());
+        // Le minuteur reste en marche : la question peut venir après un calcul, et la conversion finir après sa boîte
+        QTRY_VERIFY_WITH_TIMEOUT(!QApplication::activeModalWidget() && s->doc().color.format.mode != img::ColorMode::Rgb, 10000 * kPatience);
         boxes.stop();
-        QVERIFY(s->doc().color.format.mode != img::ColorMode::Rgb);
+        s->finishLate();
         QVERIFY(s->setHistorySource(s->history().index()));
         const bool table = mode == QLatin1String("indexedColor") || mode == QLatin1String("bitmap");
         s->doc().layer(0).pixels.fillRect({200, 150, 200, 150}, table ? img::Rgba8{0, 0, 0, 255} : img::Rgba8{90, 90, 90, 255});
