@@ -23044,14 +23044,17 @@ static void testCutCurves()
         mapPath(p, [&](double x, double y) { return std::pair{x * zoom / unit, y * zoom / unit}; });
         return pathCoverage(p, r);
     };
-    for (int family = 0; family < 9; ++family) {
+    // Refusés avant le lot 479 : milieu d'une arête sur un rebroussement (les trois premiers), puis copies presque confondues
+    constexpr std::pair<int, int> once[] = {{4, 19925}, {4, 21103}, {4, 49976}, {5, 23891}, {5, 34372}, {5, 52494}};
+    for (int k = 0; k < 9 + 6; ++k) {
         double worst = 0;
         int refused = 0;
-        for (int n = 0; n < 60; ++n) {
-            dice.seed(static_cast<uint32_t>(family * 1000 + n));
+        const int family = k < 9 ? k : once[k - 9].first, first = k < 9 ? 0 : once[k - 9].second, count = k < 9 ? 60 : 1;
+        for (int n = first; n < first + count; ++n) {
+            dice.seed(static_cast<uint32_t>(k < 9 ? family * 1000 + n : family * 10'000'000 + n));
             Path p;
             p.rule = pick(0, 2) ? FillRule::NonZero : FillRule::EvenOdd;
-            for (int count = pick(2, 4); count-- > 0;) {
+            for (int parts = pick(2, 4); parts-- > 0;) {
                 Subpath s = shape(family, p);
                 s.op = p.subpaths.empty() ? PathOp::Combine : static_cast<PathOp>(pick(0, 4));
                 p.subpaths.push_back(std::move(s));
