@@ -1378,6 +1378,75 @@ static void testRawFiles()
     CHECK(rawIsDng(dng) && !rawIsDng({}) && !rawPreview(other, image) && !rawPreview({}, image));
 }
 
+// Une photo RAW qu'on ouvre : Ombres, Hautes lumières, Clarté, Texture et Voile en lumière linéaire (PhotoCraft #3815)
+static void testRawTone462()
+{
+    using namespace img;
+    constexpr int w = 300, h = 120;
+    const auto image = [](int iw, int ih, auto light) {
+        std::vector<float> px(size_t(iw) * size_t(ih) * 4, 0.5f);
+        for (int y = 0; y < ih; ++y)
+            for (int x = 0; x < iw; ++x)
+                for (int c = 0; c < 3; ++c) px[(size_t(y) * size_t(iw) + size_t(x)) * 4 + size_t(c)] = std::pow(float(light(x, y, c)), 1 / 1.8f);
+        return px;
+    };
+    const auto bands = [](float scale) { return [scale](int x, int, int) { return scale * std::array{1 / 128.f, 1 / 16.f, 0.5f}[size_t(x * 3 / w)]; }; };
+    // Le gain au pixel (x, y), en diaphragmes
+    const auto gain = [](const std::vector<float>& before, const std::vector<float>& after, int iw, int x, int y, int c = 0) {
+        const size_t i = (size_t(y) * size_t(iw) + size_t(x)) * 4 + size_t(c);
+        return 1.8f * std::log2(after[i] / before[i]);
+    };
+    const auto run = [](std::vector<float> px, int iw, int ih, const CameraRaw& p, bool raw = true) {
+        cameraRawDevelop(px, iw, ih, p, {.encodingGamma = 1.8f, .raw = raw});
+        return px;
+    };
+    const auto px = image(w, h, bands(1));
+    {
+        const auto out = run(px, w, h, {.shadows = 100});
+        const float dark = gain(px, out, w, 50, 60), mid = gain(px, out, w, 150, 60), bright = gain(px, out, w, 250, 60);
+        CHECK(dark > 1.8f && dark < 2.3f && mid > 0 && mid < dark && bright < 0.06f);
+        for (int x = 50; x < 150; ++x) CHECK(gain(px, out, w, x, 60) <= dark + 5e-3f && gain(px, out, w, x, 60) >= mid - 5e-3f); // sans halo
+        CHECK(out[3] == 0.5f); // l'alpha reste
+        CHECK(out != run(px, w, h, {.shadows = 100}, false)); // le filtre garde son calcul
+    }
+    {
+        const auto out = run(px, w, h, {.highlights = -100});
+        const float dark = gain(px, out, w, 50, 60), bright = gain(px, out, w, 250, 60);
+        CHECK(dark < 0 && dark > -0.15f && bright < -0.8f && bright > -1.3f);
+    }
+    // L'exposition n'y change rien
+    for (const CameraRaw& p : {CameraRaw{.shadows = 100}, CameraRaw{.highlights = 40, .shadows = -60, .texture = -40, .clarity = 50}}) {
+        const auto low = image(w, h, bands(0.25f));
+        const auto a = run(px, w, h, p), b = run(low, w, h, p);
+        for (int x : {20, 99, 101, 150, 201, 280}) CHECK(std::abs(gain(px, a, w, x, 60) - gain(low, b, w, x, 60)) < 5e-3f);
+    }
+    // Clarté et Texture : l'amplitude d'un détail
+    const auto swing = [&](int iw, int ih, float amp, float period, const CameraRaw& p) {
+        const auto detail = image(iw, ih, [&](int x, int, int) { return std::exp2(-2.5f + amp * std::sin(float(x) * 6.2831853f / period)); });
+        const auto out = run(detail, iw, ih, p);
+        const auto range = [&](const std::vector<float>& v) {
+            float lo = 100, hi = -100;
+            for (int x = iw / 4; x < 3 * iw / 4; ++x) {
+                const float l = 1.8f * std::log2(v[(size_t(ih / 2) * size_t(iw) + size_t(x)) * 4]);
+                lo = std::min(lo, l), hi = std::max(hi, l);
+            }
+            return hi - lo;
+        };
+        return range(out) / range(detail);
+    };
+    const float up = swing(1232, 200, 0.25f, 40, {.clarity = 100}), down = swing(1232, 200, 0.25f, 40, {.clarity = -100});
+    CHECK(up > 1.5f && up < 3.5f && down < 0.8f && down > 0.1f);
+    const float fine = swing(2464, 160, 0.1f, 6, {.texture = 100}), coarse = swing(2464, 160, 0.1f, 600, {.texture = 100});
+    CHECK(fine > 1.15f && coarse < 1.05f && fine > coarse + 0.1f);
+    // Voile : le ciel voilé garde sa couleur, le sol s'assombrit ; à l'inverse, un voile uni
+    const std::array<std::array<float, 3>, 2> haze{{{0.55f, 0.6f, 0.7f}, {0.12f, 0.08f, 0.03f}}};
+    const auto hazy = image(400, 300, [&](int, int y, int c) { return haze[y < 150 ? 0 : 1][size_t(c)]; });
+    const auto clear = run(hazy, 400, 300, {.dehaze = 100}), veiled = run(hazy, 400, 300, {.dehaze = -100});
+    const auto light = [](const std::vector<float>& v, int x, int y, int c) { return std::pow(v[(size_t(y) * 400 + size_t(x)) * 4 + size_t(c)], 1.8f); };
+    for (int c = 0; c < 3; ++c) CHECK(std::abs(light(clear, 200, 40, c) - haze[0][size_t(c)]) < 0.02f && light(veiled, 200, 260, c) > haze[1][size_t(c)]);
+    CHECK(light(clear, 200, 260, 2) < 0.03f && light(clear, 200, 260, 0) <= 0.121f);
+}
+
 static void testCameraRaw()
 {
     CrHistogram counts;
@@ -60292,6 +60361,7 @@ static void testEllipseEdge()
     X(testRawHighlightsXTrans462) \
     X(testFieldBlurLevels456) \
     X(testCameraLook) \
+    X(testRawTone462) \
     X(testCameraRaw) \
     X(testRasterCodecs) \
     X(testPrintLayout) \

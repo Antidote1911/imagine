@@ -33,6 +33,11 @@ class CameraRawPreview : public QWidget
         gamma_ = gamma;
         toned_.clear();
     }
+    void setRaw() // la photo RAW qu'on ouvre, et non le filtre
+    {
+        raw_ = true;
+        toned_.clear();
+    }
     int toneRuns() const { return toneRuns_; } // développements de la lumière et des tons, pour les essais
     double zoom() const;
     bool refined() const { return !detail_.rgb.isNull(); }
@@ -95,6 +100,7 @@ class CameraRawPreview : public QWidget
     QImage overlay_;
     bool floating_, failed_ = false;
     float gamma_ = 0;
+    bool raw_ = false;
     img::CameraRaw settings_;
     QFutureWatcher<Frame> watcher_;
     QTimer delay_;

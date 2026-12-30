@@ -73,6 +73,7 @@ struct CrInputs {
     float pixelScale = 1;     // aperçu sur une image réduite : les rayons en pixels sont multipliés par lui
     float encodingGamma = 0;  // courbe du document : 0 pour celle du sRVB, sinon le gamma d'une loi de puissance
     int originX = 0, originY = 0; // coordonnées du grain dans un rendu par tuiles
+    bool raw = false; // une photo RAW qu'on ouvre : Ombres, Hautes lumières, Clarté, Texture et Voile par rawtone.h
 };
 
 // Le gamma des valeurs d'un document, d'après les couleurs de son profil : ProPhoto 1,8 ; Adobe RVB 563/256 ; sRVB
