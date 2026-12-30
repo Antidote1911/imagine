@@ -197,6 +197,9 @@ private slots:
             return text;
         };
         QCOMPARE(hex->text(), QStringLiteral("ff8000"));
+        const ColorPickerDialog plain(Qt::red, nullptr, {}); // sans titre donné : celui de la boîte
+        QVERIFY(!plain.windowTitle().isEmpty());
+        QCOMPARE(plain.findChild<QSpinBox*>(QStringLiteral("pickerR"))->property("rangeAlert").toString(), plain.windowTitle());
         for (const auto& [typed, wanted] : {std::pair{"abc", "aabbcc"}, {"12", "000012"}, {"1234", "001234"}, {"336699", "336699"}}) {
             type(hex, typed, Qt::Key_Tab);
             QTest::qWait(20);

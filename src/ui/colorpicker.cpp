@@ -536,7 +536,7 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
         const auto& f = fields[i];
         auto* spin = spins_[static_cast<size_t>(i)] = new WholeFilterField;
         spin->setObjectName(QLatin1String(f.name));
-        spin->setProperty("rangeAlert", title); // un nombre hors plage donne le plus proche, et l'alerte le dit (PhotoCraft #16741)
+        spin->setProperty("rangeAlert", windowTitle()); // un nombre hors plage donne le plus proche, et l'alerte le dit (PhotoCraft #16741)
         spin->installEventFilter(this);
         spin->setRange(f.min, f.max);
         spin->setButtonSymbols(QAbstractSpinBox::NoButtons);

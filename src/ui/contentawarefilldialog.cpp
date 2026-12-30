@@ -747,7 +747,7 @@ void ContentAwareFillDialog::buildUi()
                 syncControls();
                 rebuildTint();
             };
-            if (const QColor c = ColorPickerDialog::getColor(overlayColor_, this, tr("Couleur"), show); c.isValid()) show(c);
+            if (const QColor c = ColorPickerDialog::getColor(overlayColor_, this, {}, show); c.isValid()) show(c);
         });
         f->addRow(tr("Couleur :"), colorButton_);
         indicates_ = new QComboBox;
