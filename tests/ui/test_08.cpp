@@ -5981,6 +5981,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(live->settled() && s->render() == rest, 60000);
             restView = view();
         }));
+        s->finishLate(); // le calcul d'OK peut finir après la fermeture de la boîte
         QCOMPARE(s->render(), rest);
         QCOMPARE(view(), restView);
         emit s->pixelsChanged(QRect(0, 0, W, H)); // la vue recompose tout : l'image gardée de l'aperçu était la bonne
