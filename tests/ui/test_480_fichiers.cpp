@@ -1,8 +1,15 @@
 #include "common.h"
 
+#include "../rawfixture.h"
+#include "camerarawdialog.h"
+#include "core/colormode.h"
+#include "core/imagefile.h"
 #include "core/zip.h"
+#include "imageio.h"
 #include "krafile.h"
 #include "psdfiles.h"
+#include "rawseries.h"
+#include "session.h"
 
 #include <QLocale>
 #include <QTranslator>
@@ -68,6 +75,115 @@ private slots:
         QVERIFY2(krafile::decode(filled, doc, error), qPrintable(error));
         QCOMPARE(doc.layer(0).pixelAt(999, 799), (img::Rgba8{0, 255, 0, 255}));
         QCOMPARE(doc.layer(0).pixelAt(10, 10), (img::Rgba8{0, 0, 255, 255}));
+    }
+
+    // Enregistrer les images : la netteté de sortie, aux forces mesurées, suit la résolution sur papier et laisse les aplats
+    // (PhotoCraft #28746)
+    void rawOutputSharpening()
+    {
+        constexpr int w = 960, h = 640;
+        const auto chart = [&](int medium, int level, double ppi) {
+            img::FlatImage f;
+            f.allocate(w, h, {img::ColorMode::Rgb, img::SampleType::U16});
+            const auto fill = [&](QRect r, float red, float green, float blue) {
+                for (int y = r.top(); y <= r.bottom(); ++y)
+                    for (int x = r.left(); x <= r.right(); ++x) {
+                        uint8_t* px = f.at(size_t(y) * w + size_t(x));
+                        const float v[] = {red, green, blue, 255};
+                        for (int c = 0; c < 4; ++c) img::writeSample(px, f.format.sample, c, v[c] / 255);
+                    }
+            };
+            const auto grey = [&](QRect r, float v) { fill(r, v, v, v); };
+            grey({0, 0, w, h}, 118);
+            for (int x = 80; x < w; x += 160) grey({x, 0, 1, h}, 20);
+            for (int y = 80; y < h; y += 160) grey({0, y, w, 1}, 20);
+            const float patches[6][3] = {{200, 40, 40}, {40, 180, 60}, {40, 80, 200}, {210, 190, 40}, {180, 50, 180}, {40, 180, 190}};
+            for (int i = 0; i < 6; ++i) fill({48 + i * 144, 48, 112, 144}, patches[i][0], patches[i][1], patches[i][2]);
+            const float steps[] = {0, 23, 46, 70, 93, 116, 139, 162, 185, 209, 232, 255};
+            for (int i = 0; i < 12; ++i) grey({48 + i * 72, 260, 72, 160}, steps[i]);
+            const float bright[] = {0.75f, 0.85f, 0.95f, 1};
+            for (int i = 0; i < 4; ++i) grey({48 + i * 216, 470, 176, 120}, bright[i] * 255);
+            img::Document doc = img::documentFromFlat(f, "a", "b");
+            rawio::sharpenOutput(doc, medium, level, ppi);
+            std::vector<float> px(size_t(w) * h * 4);
+            img::readRgba(doc.layer(0).pixels, &doc.color, {0, 0, w, h}, px.data());
+            return px;
+        };
+        const auto base = chart(0, 1, 300);
+        const auto change = [&](const std::vector<float>& px) {
+            double sum = 0;
+            for (size_t i = 0; i < px.size(); ++i)
+                if (i % 4 != 3) sum += std::pow((double(px[i]) - double(base[i])) * 255, 2);
+            return std::sqrt(sum / (double(w) * h * 3));
+        };
+        const double targets[3][3] = {{1.50, 2.52, 4.08}, {3.43, 5.82, 10.34}, {3.07, 5.20, 9.16}};
+        for (int medium = 1; medium <= 3; ++medium)
+            for (int level = 0; level < 3; ++level) {
+                const double got = change(chart(medium, level, 300)), want = targets[medium - 1][level];
+                QVERIFY2(std::abs(got - want) <= want / 4, qPrintable(QStringLiteral("%1 %2 : %3 pour %4").arg(medium).arg(level).arg(got).arg(want)));
+            }
+        QVERIFY(std::abs(change(chart(3, 1, 150)) - 4.47) <= 4.47 / 4);
+        QVERIFY(chart(1, 1, 72) == chart(1, 1, 300));
+        const auto standard = chart(2, 1, 300);
+        const size_t flat = (size_t(200) * w + 720) * 4; // loin de tout bord
+        QVERIFY(std::abs(standard[flat] - base[flat]) < 1e-4f);
+    }
+
+    // Elle passe après la réduction, en plus de la netteté de la photo
+    void rawOutputSharpeningComesLast()
+    {
+        QTemporaryDir dir;
+        const auto dng = bayerDng({}, {}, {.level = [](unsigned x, unsigned y) { return (x / 16 + y / 16) % 2 ? 30000u : 6000u; }});
+        const QString path = dir.filePath(QStringLiteral("a.dng"));
+        QVERIFY(writeFile(path, QByteArray(reinterpret_cast<const char*>(dng.data()), qsizetype(dng.size()))));
+        const auto saved = [&](int sharpen, float detail) {
+            rawio::SaveImages o;
+            o.format = QStringLiteral("tif");
+            o.depth = 16;
+            o.resize = true;
+            o.fit = rawio::SaveImages::Fit::LongSide;
+            o.side = 64;
+            o.sharpen = sharpen;
+            rawio::Recipe recipe;
+            recipe.settings.sharpenAmount = detail;
+            const auto report = rawio::saveImages({{path, recipe}}, o);
+            img::Document doc;
+            QString error;
+            if (report.files.size() != 1 || !imageio::read(report.files[0], {}, doc, error)) return std::vector<float>();
+            std::vector<float> px(64 * 48 * 4);
+            img::readRgba(doc.layer(0).pixels, &doc.color, {0, 0, 64, 48}, px.data());
+            return px;
+        };
+        for (const float detail : {0.f, 60.f}) {
+            const auto plain = saved(0, detail), sharp = saved(3, detail);
+            QVERIFY(!plain.empty() && plain.size() == sharp.size());
+            // Le même calcul que sharpenOutput sur le fichier réduit sans netteté de sortie
+            img::FlatImage f;
+            f.allocate(64, 48, {img::ColorMode::Rgb, img::SampleType::U16});
+            for (size_t i = 0; i < plain.size(); ++i) img::writeSample(f.at(i / 4), f.format.sample, int(i % 4), plain[i]);
+            img::Document doc = img::documentFromFlat(f, "a", "b");
+            rawio::sharpenOutput(doc, 3, rawio::SaveImages().amount, rawio::SaveImages().resolution);
+            std::vector<float> want(plain.size());
+            img::readRgba(doc.layer(0).pixels, &doc.color, {0, 0, 64, 48}, want.data());
+            float worst = 0, effect = 0;
+            for (size_t i = 0; i < want.size(); ++i) worst = std::max(worst, std::abs(want[i] - sharp[i])), effect = std::max(effect, std::abs(want[i] - plain[i]));
+            QVERIFY2(worst < 0.002f && effect > 0.05f, qPrintable(QStringLiteral("%1 %2").arg(worst).arg(effect)));
+        }
+    }
+
+    // Une photo dont le nom commence par un point, sans extension, propose et lit « .nom.xmp » (PhotoCraft #28701)
+    void rawSettingsOfADotFile()
+    {
+        QTemporaryDir dir;
+        const auto dng = bayerDng();
+        const QString path = dir.filePath(QStringLiteral(".cachee"));
+        QVERIFY(writeFile(path, QByteArray(reinterpret_cast<const char*>(dng.data()), qsizetype(dng.size()))));
+        const auto session = std::make_unique<Session>(img::Document(60, 40), QString());
+        for (const auto& [name, wanted] : {std::pair{".cachee", ".cachee.xmp"}, std::pair{"photo.v2.dng", "photo.v2.xmp"}}) {
+            CameraRawDialog dlg(nullptr, session.get());
+            dlg.opening(dir.filePath(QString::fromLatin1(name)), {}, {}, {});
+            QCOMPARE(dlg.suggestedXmp(), dir.filePath(QString::fromLatin1(wanted)));
+        }
     }
 };
 

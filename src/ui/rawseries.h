@@ -38,6 +38,10 @@ unsigned modifiedPieces(const img::CameraRaw& settings, const img::CameraRaw& de
 // onto avec ce qu'une retouche a changé entre before et after, réglage par réglage
 img::CameraRaw withEdit(const img::CameraRaw& before, const img::CameraRaw& after, const img::CameraRaw& onto);
 
+// Netteté de sortie d'une image enregistrée, à sa taille et dans son espace finaux, en plus de celle de la photo : medium 1 pour
+// l'écran, 2 pour le papier mat, 3 pour le papier brillant ; level de 0 à 2 (PhotoCraft #28746, forces mesurées)
+void sharpenOutput(img::Document& doc, int medium, int level, double ppi);
+
 struct SaveImages {
     enum class Fit { Box, Dimensions, LongSide, ShortSide, Megapixels, Percent };
     bool newFolder = false; // sinon le dossier de chaque photo

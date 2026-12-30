@@ -11,6 +11,7 @@
 #include "core/colormanage.h"
 #include "core/camerasettings.h"
 #include "core/exif.h"
+#include "core/filter.h"
 #include "core/colormode.h"
 #include "core/geometry.h"
 #include "core/gps.h"
@@ -150,11 +151,7 @@ bool developed(const Photo& photo, const SaveImages& o, const Defaults& defaults
     }
     img::RawCurve curve;
     if (!decode(bytesOf(data), defaults, o.resolution, doc, error, curve)) return false;
-    Recipe recipe = photo.recipe;
-    Defaults output = defaults;
-    output.sharpen = o.sharpen;
-    output.amount = o.amount;
-    outputSharpening(output, recipe.settings);
+    const Recipe& recipe = photo.recipe;
     developInto(doc, recipe, curve);
     readFileMetadata(photo.path, {}, doc);
     // La taille d'abord : ni l'espace ni les 8 bits ne changent alors le mélange des pixels
@@ -168,6 +165,7 @@ bool developed(const Photo& photo, const SaveImages& o, const Defaults& defaults
         error = QCoreApplication::translate("RawOpen", "Conversion du profil RAW impossible.");
         return false;
     }
+    sharpenOutput(doc, o.sharpen, o.amount, o.resolution);
     if (o.format == QLatin1String("jpg") || o.depth == 8) img::convertDepth(doc, img::SampleType::U8, false, "", "");
     doc.resolution = o.resolution;
     if (o.format == QLatin1String("jpg")) img::keepMetadata(doc, o.metadata, o.noPlace);
@@ -189,6 +187,17 @@ bool encoded(const img::Document& doc, const SaveImages& o, QByteArray& bytes, Q
     return true;
 }
 } // namespace
+
+void sharpenOutput(img::Document& doc, int medium, int level, double ppi)
+{
+    if (medium < 1 || medium > 3 || level < 0 || level > 2) return;
+    // Le papier, vu de près, prend un rayon qui suit la résolution ; l'écran montre toujours un pixel pour un pixel
+    constexpr float amounts[3][3] = {{25, 45, 86}, {48, 92, 178}, {42, 80, 155}};
+    const double dots = std::isfinite(ppi) && ppi > 0 ? ppi : 300;
+    const float amount = amounts[medium - 1][level], radius = medium == 1 ? 0.85f : float(std::clamp(1.9 * std::pow(dots / 300, 0.75), 0.1, 1000.0));
+    img::applyFilter(doc.layer(0), doc.bounds(), {}, false, [=](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, amount, radius, 0, true); }, false,
+                     img::FilterReach::Layer, {img::FilterSamples::Channels});
+}
 
 img::CameraRaw withPieces(const img::CameraRaw& from, const img::CameraRaw& onto, unsigned pieces)
 {
