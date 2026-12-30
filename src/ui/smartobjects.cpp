@@ -1018,10 +1018,12 @@ void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool
     }
 }
 
-void MainWindow::openAsSmartObject(const QString& given)
+void MainWindow::openAsSmartObject(const QString& path)
 {
-    const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Ouvrir en tant qu'objet dynamique"), lastDir(), openFilters()) : given;
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) { // un document par fichier, dans l'ordre choisi ; un fichier refusé n'arrête pas les suivants (PhotoCraft #28779)
+        for (const QString& file : QFileDialog::getOpenFileNames(this, tr("Ouvrir en tant qu'objet dynamique"), lastDir(), openFilters())) openAsSmartObject(file);
+        return;
+    }
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     QString why;
     img::Document doc;

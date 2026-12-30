@@ -313,6 +313,51 @@ private slots:
             QVERIFY2(!no.value(QLatin1String("ok")).toBool() && no.value(QLatin1String("error")).toString().contains(told()), qPrintable(no.value(QLatin1String("error")).toString()));
         }
     }
+
+    // Ouvrir en tant qu'objet dynamique prend plusieurs fichiers : un document chacun, dans l'ordre choisi, même si l'un ne se lit pas
+    void openSeveralAsSmartObjects()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([previous] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        QTemporaryDir dir;
+        QImage image(12, 8, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        QVERIFY(image.save(dir.filePath(QStringLiteral("b.png"))) && image.save(dir.filePath(QStringLiteral("a.png"))) && writeText(dir.filePath(QStringLiteral("c.png")), "rien"));
+        QSettings().setValue(QStringLiteral("files/lastDir"), dir.path());
+        MainWindow w;
+        w.show();
+        int refused = 0;
+        bool several = false;
+        QTimer timer;
+        timer.callOnTimeout(&w, [&] {
+            QWidget* top = QApplication::activeModalWidget();
+            if (auto* dlg = qobject_cast<QFileDialog*>(top)) {
+                several = dlg->fileMode() == QFileDialog::ExistingFiles;
+                dlg->findChild<QLineEdit*>()->setText(QStringLiteral("\"b.png\" \"c.png\" \"a.png\""));
+                dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Open)->click();
+                if (dlg->isVisible()) dlg->reject();
+            } else if (auto* box = qobject_cast<QMessageBox*>(top)) {
+                refused += box->text().contains(QStringLiteral("c.png"));
+                box->accept();
+            }
+        });
+        timer.start(20);
+        w.command(QStringLiteral("file.openAsSmartObject"))->trigger();
+        timer.stop();
+        QVERIFY(several);
+        QCOMPARE(refused, 1);
+        auto* area = w.findChild<DocumentArea*>();
+        QCOMPARE(area->count(), 2);
+        QStringList titles;
+        for (int i = 0; i < area->count(); ++i) {
+            const Session* s = qobject_cast<CanvasWidget*>(area->documentAt(i))->session();
+            titles << s->title();
+            QVERIFY(s->doc().layerCount() == 1 && s->doc().layer(0).smart);
+        }
+        QCOMPARE(titles, (QStringList{QStringLiteral("b-1"), QStringLiteral("a-1")}));
+        w.dropDocuments();
+    }
 };
 
 static const UiTestsIn<UiTest474Calques> registered;
