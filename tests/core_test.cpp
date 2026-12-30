@@ -41782,14 +41782,18 @@ static void testJp2Files()
                           next += band.height;
                           return true;
                       }};
-    CHECK(decodeJp2(file, to, error) && same && next == 4500);
+    // Par morceaux quand la mémoire manque, d'un coup sinon : les mêmes octets
+    CHECK(decodeJp2(file, to, error, 1) && same && next == 4500);
+    next = 0;
+    CHECK(decodeJp2(file, to, error, uint64_t(64) << 30) && same && next == 4500);
+    CHECK(!decodeJp2(std::span(file).first(file.size() / 2), to, error, 1));
     CHECK(!decodeJp2(std::span(file).first(file.size() / 2), to, error));
     // Un calcul abandonné s'arrête entre deux morceaux
     const std::atomic<bool> stop{true};
     bool stopped = false;
     try {
         const CancelScope scope(&stop);
-        decodeJp2(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) { return true; }}, error);
+        decodeJp2(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) { return true; }}, error, 1);
     } catch (const Cancelled&) {
         stopped = true;
     }

@@ -1,4 +1,5 @@
 #include "jp2file.h"
+#include "memory.h"
 #include "parallel.h"
 #include "rastercodecs.h"
 #include "tilescratch.h"
@@ -170,6 +171,7 @@ bool matchesDicom(const opj_image_t& image, const DicomJ2k& format)
 struct Jp2Head {
     uint32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     uint32_t tileTop = 0, tileHeight = 0, tilesDown = 1;
+    uint32_t components = 1;
     uint32_t dy = 1; // rangées de l'image pour des rangées entières de chaque composante
 };
 
@@ -207,6 +209,7 @@ bool readJp2Image(std::span<const uint8_t> data, Image& image, std::string& erro
             h.tileTop = info->ty0, h.tileHeight = std::max(1u, info->tdy), h.tilesDown = info->th;
             opj_destroy_cstr_info(&info);
         }
+        h.components = image->numcomps;
         for (uint32_t i = 0; i < image->numcomps; ++i) h.dy = std::lcm(h.dy, std::min(image->comps[i].dy, 256u));
         const auto [top, bottom] = part(h);
         if ((top != h.y0 || bottom != h.y1) &&
@@ -339,10 +342,14 @@ struct Cuts {
 
 // Une petite image se décode d'un coup, plus vite. Une grande, par rangées de ses tuiles, ou par morceaux d'une tuile unique : OpenJPEG
 // rend les mêmes valeurs, mais garde chaque valeur sur 32 bits
-Cuts cutsOf(const Jp2Head& h)
+Cuts cutsOf(const Jp2Head& h, uint64_t free)
 {
     constexpr uint64_t kSmall = uint64_t(16) << 20, kAtOnce = uint64_t(8) << 20;
-    if (uint64_t(h.x1 - h.x0) * (h.y1 - h.y0) <= kSmall) return {};
+    const uint64_t pixels = uint64_t(h.x1 - h.x0) * (h.y1 - h.y0);
+    if (pixels <= kSmall) return {};
+    // Une tuile unique relue par morceaux coûte la moitié du temps en plus : d'un coup, tant que ses valeurs et l'image qui en
+    // sort tiennent dans le quart de la mémoire libre
+    if (h.tilesDown <= 1 && pixels * h.components * 5 <= (free ? free : measureMemory().available) / 4) return {};
     const uint32_t unit = h.tilesDown > 1 ? h.tileHeight : uint32_t(kFlatBand);
     const uint64_t rows = std::max<uint64_t>(1, kAtOnce / (h.x1 - h.x0));
     const Cuts out{h.tilesDown > 1 ? h.tileTop : 0, uint32_t(std::min<uint64_t>(std::max<uint64_t>(1, (rows + unit - 1) / unit) * unit, uint64_t(1) << 30))};
@@ -351,7 +358,7 @@ Cuts cutsOf(const Jp2Head& h)
 }
 } // namespace
 
-bool decodeJp2(std::span<const uint8_t> data, const FlatSink& to, std::string& error)
+bool decodeJp2(std::span<const uint8_t> data, const FlatSink& to, std::string& error, uint64_t free)
 {
     const auto bad = [&] {
         error = translate("core", "Image JPEG 2000 illisible ou incomplète.");
@@ -366,7 +373,7 @@ bool decodeJp2(std::span<const uint8_t> data, const FlatSink& to, std::string& e
         const auto part = [&](const Jp2Head& h) { // l'en-tête est lu : les rangées à décoder cette fois
             if (!rows) {
                 file = h;
-                cuts = cutsOf(h);
+                cuts = cutsOf(h, free);
                 y = h.y0;
             }
             end = !cuts.step ? h.y1 : uint32_t(std::min<uint64_t>(h.y1, y < cuts.from ? cuts.from : cuts.from + (uint64_t(y - cuts.from) / cuts.step + 1) * cuts.step));
