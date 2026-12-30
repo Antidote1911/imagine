@@ -2553,6 +2553,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - An **Adjustment Brush** tool preset keeps Add or Subtract, or its color if it has one.
 - **Merge Spot Channel** asks before it flattens the layers.
 - The **Slice** tool's arrow keys follow the screen in a rotated or flipped view.
+- Painting or moving a layer under a **RAW Develop** or **Light** adjustment no longer freezes the window: a draft
+  follows the gesture, then the exact picture replaces it.
+- **PSD**: warps of more than 16 patches a side are read back.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
