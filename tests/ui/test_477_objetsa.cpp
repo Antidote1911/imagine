@@ -140,6 +140,47 @@ private slots:
             }
     }
 
+    // La liste des polices s'ouvre sur celle du texte, visible et marquée (PhotoCraft #32328)
+    void fontListOpensOnFont477()
+    {
+        const QStringList kept = QSettings().value(QStringLiteral("fonts/recent")).toStringList();
+        const auto restore = qScopeGuard([&] { QSettings().setValue(QStringLiteral("fonts/recent"), kept); });
+        TypeFields::FamilyBox box;
+        TypeFields::watchFamily(&box, [] {}, [](const QString&) {});
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        const int all = box.count();
+        if (all < 40) QSKIP("trop peu de polices");
+        const QString first = box.itemText(0);
+        for (const QStringList& recents : {QStringList(), QStringList{first}}) {
+            QSettings().setValue(QStringLiteral("fonts/recent"), recents);
+            const int row = all * 2 / 3;
+            box.setCurrentIndex(row);
+            const QString family = box.currentText();
+            box.showPopup();
+            const QModelIndex at = box.view()->currentIndex();
+            QCOMPARE(at.data().toString(), family);
+            QTRY_VERIFY(box.view()->viewport()->rect().intersects(box.view()->visualRect(at)));
+            box.hidePopup();
+            QTRY_COMPARE(box.count(), all);
+        }
+    }
+
+    // Un contour de sélection tiré avec le Lasso magnétique s'aligne sur les repères (PhotoCraft #34458)
+    void magneticLassoDragSnaps477()
+    {
+        MoveBench b;
+        QVERIFY(b.open());
+        b.s->addGuide({.vertical = true, .position = 400}, QStringLiteral("Repère"));
+        b.s->doc().setSelection(img::Mask::rect(1000, 800, {200, 200, 100, 100}));
+        b.w.setTool(Tool::MagneticLasso);
+        b.drag({250, 250}, {97, 40}); // le bord droit à 397
+        const img::Rect r = b.s->doc().selection().bounds();
+        QCOMPARE(r.x, 300);
+        QCOMPARE(r.y, 240);
+        QCOMPARE(r.w, 100);
+    }
+
     // Déplacement : les cadres des autres calques, lus une fois par geste, attirent à chaque mouvement ; un calque peint entre deux
     // gestes attire par ses nouveaux bords
     void moveReadsFramesOnce477()
@@ -160,6 +201,42 @@ private slots:
         QCOMPARE(img::contentBounds(b.s->doc().layer(other)).x, 550);
         b.drag({530, 350}, {-33, 0}); // le bord droit à 547
         QCOMPARE(x(), 450);
+    }
+
+    // Une section des Propriétés repliée le reste pour les autres calques de texte (PhotoCraft #31507)
+    void sectionsShareFold477()
+    {
+        MainWindow w;
+        w.resize(1300, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = c->session();
+        int at[2];
+        for (int k = 0; k < 2; ++k) {
+            img::TextContent t;
+            t.text = "Texte";
+            t.family = QApplication::font().family().toStdString();
+            t.size = 20;
+            t.m = {1, 0, 0, 1, 20, 40.0 + 60 * k};
+            at[k] = s->newTextLayer(t);
+            QVERIFY(at[k] >= 0);
+        }
+        auto* panel = w.findChild<PropertiesPanel*>();
+        QVERIFY(panel);
+        const auto section = [&](const QString& title) -> QToolButton* {
+            for (auto* b : panel->findChildren<QToolButton*>(QStringLiteral("propertiesSection")))
+                if (b->text() == title && b->parentWidget()) return b;
+            return nullptr;
+        };
+        s->setActiveLayer(at[0]);
+        QTRY_VERIFY(section(QStringLiteral("Transformer")));
+        QCOMPARE(section(QStringLiteral("Transformer"))->arrowType(), Qt::DownArrow);
+        section(QStringLiteral("Transformer"))->click();
+        QCOMPARE(section(QStringLiteral("Transformer"))->arrowType(), Qt::RightArrow);
+        s->setActiveLayer(at[1]);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QTRY_VERIFY(section(QStringLiteral("Transformer")) && section(QStringLiteral("Transformer"))->arrowType() == Qt::RightArrow);
     }
 
     // Jeux de données importés : deux lignes du même nom donnent deux noms (PhotoCraft 3ce929d8ea)
