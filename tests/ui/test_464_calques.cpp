@@ -346,6 +346,21 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Les commandes Affiner du masque tiennent dans un panneau étroit (PhotoCraft 6dd95d75ff)
+    void maskButtonsFit()
+    {
+        MainWindow w;
+        w.resize(1300, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->addLayer();
+        w.command(QStringLiteral("layer.layerMask.revealAll"))->trigger();
+        QWidget* refine = nullptr;
+        QTRY_VERIFY((refine = w.propertiesPanel()->findChild<QWidget*>(QStringLiteral("maskRefine"))));
+        QVERIFY2(refine->minimumSizeHint().width() <= 212, qPrintable(QString::number(refine->minimumSizeHint().width()))); // 220 moins les marges
+        s->setUnsaved(false);
+    }
 
     // Glyphes : deux boutons changent la taille du glyphe dans sa case, qui garde la sienne ; un groupe bas fait défiler le
     // panneau ; un récent garde sa police (PhotoCraft #30332, #30342, #30288)
