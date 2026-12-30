@@ -40,6 +40,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Filtre long : son résultat va au calque, au masque ou à la couche de la commande, même si la cible change entre-temps, avec
+      les réglages de couleur de ce moment, série 453 (`lateFilterKeepsItsTarget476`).
+- [x] Dégradés, motifs et fonds de couleur en 8 bits : répartis sur tous les cœurs, mêmes octets (dégradé de 319 à 926 ms,
+      maintenant 47 à 113), série 453.
 - [x] TIFF, PNG et PSD : l'image n'est plus composée deux fois à l'enregistrement (100 Mpx : TIFF de 1,7 à 1,2 s, PSD de 5,3 à 4,0
       s), mêmes octets, série 452.
 - [ ] Krita : la lecture d'un `.kra` garde sa limite de 1 Gio (lot 480).
@@ -80,11 +84,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Filtres, réglages et dégradés sur un grand document : calcul et image composés hors du fil de la fenêtre, série 449
       (`test_473_peinture.cpp`). 6000 × 4000, 8 bits : Flou de l'objectif 5,1 s de blocage, puis 0,4 ; dégradé 310 ms par geste,
       puis 20.
-- [ ] Restent au-dessus de 0,1 s sur 6000 × 4000 : Doigt et Netteté à 1000 px (276 et 166 ms au pire), Gomme magique, relâchement
-      du Dégradé (lot 476).
+- [ ] Restent près de 0,1 s sur 6000 × 4000, machine chargée : Gomme magique (80 à 107 ms), premier relâchement d'un dégradé (78 à
+      115 ms). Le Doigt à 1000 px est à 27 ms en moyenne, 80 au pire, série 453.
 - [x] XMP des RW2, ORF, RAF et CR3 lu à l'ouverture (#7791), série 449 (`testRawContainersExif462`). Sur de vrais fichiers, seul
       un CR3 en contenait un.
-- [ ] `undoAdjustmentState448` échoue parfois sur une machine lente ou chargée ; cause à trouver (lot 476).
+- [x] Boîtes de réglage : un réglage fait dès l'ouverture ne pouvait pas s'annuler, il passait pour la valeur de départ, série 453
+      (`firstSettingIsUndone476`).
 - [x] Vague PhotoCraft du 30 décembre, suite, série 449 : Bourrasque en traînées unies de 10 à 50 pixels (#32457), repères d'après
       plusieurs formes ou un groupe (#30852), Aller à la première image (#32234), information de la barre d'état propre à chaque
       document (#27867), Supprimer grisé quand aucun calque ne resterait (#30492), verrou des tranches gardé par une copie
@@ -92,8 +97,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Ouvrir en tant qu'objet dynamique accepte plusieurs fichiers : un document par fichier, dans l'ordre choisi (#28779), série
       451 (`openSeveralAsSmartObjects`).
 - [x] Info-bulle d'un motif : donne toujours le mode, RVB compris, série 452.
-- [ ] Pinceau maintenu en place avec une courbe d'angle : PhotoCraft trace l'arc avant le point d'arrêt (dynamics.rs,
-      `a13686a54f`). À comparer.
+- [x] Pinceau maintenu en place avec une courbe d'angle : l'arc en attente se trace déjà au point suivant ou au relâchement
+      (`testHeldBrushKeepsItsArc476`).
 - [x] Photos RAW : Ombres, Hautes lumières, Clarté, Texture et Voile agissent en lumière de la scène, avant la courbe de
       l'appareil (#3815), série 448. Comparé à PhotoCraft sur une image fabriquée, un CR3 et un RAF : 0,17 niveau d'écart au plus
       (`testRawToneCurve468`).
