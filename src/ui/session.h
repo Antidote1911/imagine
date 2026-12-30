@@ -1414,6 +1414,8 @@ public:
     void loadHistory(const QString& path, img::Document read, std::shared_ptr<img::SharedScratch> scratch = nullptr);
     inline static uint64_t historyRoom = 0; // pour les essais : la mémoire permise à un historique relu, à la place de celle mesurée
     bool loadingHistory() const { return historyLoad_ != nullptr; }
+    // Un geste attend l'historique : la fenêtre montre une boîte tant que ended() est faux, dont Annuler pose stop. Vide : sans boîte
+    std::function<void(const std::function<bool()>& ended, std::atomic<bool>& stop)> waitHistory;
     void purgeStoredHistory(); // ne laisse que l'état courant ; définitif
     bool switchBranch(int i);
     bool renameBranch(uint64_t id, const QString& name); // vide : « Branche N »
@@ -2330,6 +2332,8 @@ private:
     struct HistoryLoad {
         std::thread thread;
         std::atomic<bool> cancel = false;
+        std::promise<void> ended;
+        bool awaited = false; // par une boîte, déjà
         img::StoredHistory history;
         QString error;
     };

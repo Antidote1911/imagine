@@ -5,13 +5,16 @@
 #include "core/colormode.h"
 #include "core/imagefile.h"
 #include "core/zip.h"
+#include "fileinfodialog.h"
 #include "imageio.h"
 #include "krafile.h"
 #include "psdfiles.h"
+#include "rawopen.h"
 #include "rawseries.h"
 #include "session.h"
 
 #include <QLocale>
+#include <QProgressDialog>
 #include <QTranslator>
 
 // Lot 480 : formats Krita et RAW, lectures hors du fil de la fenêtre
@@ -39,6 +42,25 @@ class UiTest480Fichiers : public UiTests {
         const std::vector<uint8_t> file = z.finish();
         return QByteArray(reinterpret_cast<const char*>(file.data()), qsizetype(file.size()));
     }
+
+    // Compte les boîtes d'attente de w, et les annule si cancel
+    struct Boxes {
+        QTimer look;
+        int seen = 0;
+        bool cancel = false;
+        QStringList labels;
+        explicit Boxes(MainWindow& w)
+        {
+            connect(&look, &QTimer::timeout, &w, [this, &w] {
+                auto* box = w.findChild<QProgressDialog*>(QStringLiteral("asideDialog"));
+                if (!box || box->wasCanceled()) return;
+                ++seen;
+                if (!labels.contains(box->labelText())) labels << box->labelText();
+                if (cancel) box->cancel();
+            });
+            look.start(2);
+        }
+    };
 
 private slots:
     // Les messages du format Krita se cherchent dans le contexte « Krita » : ils y sont traduits
@@ -125,7 +147,7 @@ private slots:
         QVERIFY(std::abs(change(chart(3, 1, 150)) - 4.47) <= 4.47 / 4);
         QVERIFY(chart(1, 1, 72) == chart(1, 1, 300));
         const auto standard = chart(2, 1, 300);
-        const size_t flat = (size_t(200) * w + 720) * 4; // loin de tout bord
+        const size_t flat = (size_t(220) * w + 780) * 4; // loin de tout bord
         QVERIFY(std::abs(standard[flat] - base[flat]) < 1e-4f);
     }
 
@@ -175,15 +197,98 @@ private slots:
     void rawSettingsOfADotFile()
     {
         QTemporaryDir dir;
-        const auto dng = bayerDng();
-        const QString path = dir.filePath(QStringLiteral(".cachee"));
-        QVERIFY(writeFile(path, QByteArray(reinterpret_cast<const char*>(dng.data()), qsizetype(dng.size()))));
-        const auto session = std::make_unique<Session>(img::Document(60, 40), QString());
+        img::FlatImage flat;
+        QVERIFY(flat.allocate(60, 40, {img::ColorMode::Rgb, img::SampleType::U16}));
+        const auto session = std::make_unique<Session>(img::documentFromFlat(flat, "a", "b"), QString());
         for (const auto& [name, wanted] : {std::pair{".cachee", ".cachee.xmp"}, std::pair{"photo.v2.dng", "photo.v2.xmp"}}) {
             CameraRawDialog dlg(nullptr, session.get());
             dlg.opening(dir.filePath(QString::fromLatin1(name)), {}, {}, {});
             QCOMPARE(dlg.suggestedXmp(), dir.filePath(QString::fromLatin1(wanted)));
         }
+    }
+
+    // Un geste avant la fin de la lecture de l'historique : une boîte, dont Annuler garde le document sans son historique
+    void storedHistoryWaitCanBeCancelled()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.imagine"));
+        {
+            MainWindow w;
+            auto* canvas = w.newDocument(3000, 2000, true);
+            Session* s = canvas->session();
+            s->setHistoryStored(true);
+            uint32_t seed = 9;
+            for (int k = 0; k < 6; ++k) {
+                for (int ty = 0; ty < 7; ++ty)
+                    for (int tx = 0; tx < 11; ++tx)
+                        for (uint8_t& v : s->doc().activeLayer()->pixels.writable(tx, ty).px) v = uint8_t((seed = seed * 1664525u + 1013904223u) >> 24) | 128;
+                s->commit(QStringLiteral("Bruit"));
+            }
+            QVERIFY(w.writeFile(canvas, path, false));
+            s->setUnsaved(false);
+        }
+        for (const bool cancel : {false, true}) {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            QVERIFY(w.openFile(path));
+            Session* s = w.currentSession();
+            if (!s->loadingHistory()) QSKIP("historique lu trop vite");
+            Boxes boxes(w);
+            boxes.cancel = cancel;
+            QTest::keyClick(w.currentCanvas(), Qt::Key_X);
+            QVERIFY(!s->loadingHistory());
+            QVERIFY(boxes.seen > 0);
+            QVERIFY(boxes.labels.first().contains(QStringLiteral("historique")));
+            QCOMPARE(s->history().count(), cancel ? 1 : 7);
+            QVERIFY(!s->isModified() && s->historyStored());
+            auto* told = w.findChild<QMessageBox*>(QStringLiteral("historyLost"));
+            QCOMPARE(told != nullptr, cancel);
+            if (told) {
+                QVERIFY(told->text().contains(QStringLiteral("Lecture annulée")));
+                told->close();
+            }
+        }
+    }
+
+    // Une photo RAW se lit et se développe hors du fil de la fenêtre ; Annuler n'ouvre rien et ne dit rien
+    void rawPhotoIsReadAside()
+    {
+        const auto before = rawio::Defaults::load();
+        const auto restore = qScopeGuard([&] { before.save(); });
+        rawio::Defaults defaults;
+        defaults.interactive = false;
+        defaults.save();
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.dng"));
+        const auto dng = bayerDng({}, {}, {.level = [](unsigned x, unsigned y) { return 2000 + (x * 13 + y * 7) % 40000; }, .width = 3000, .height = 2000});
+        QVERIFY(writeFile(path, QByteArray(reinterpret_cast<const char*>(dng.data()), qsizetype(dng.size()))));
+        img::Document plain;
+        QString error;
+        QVERIFY2(imageio::read(path, {}, plain, error), qPrintable(error));
+        readFileMetadata(path, {}, plain);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Boxes boxes(w);
+        const auto documents = [&] { return w.findChild<DocumentArea*>()->tabs()->count(); };
+        const int start = documents();
+        QVERIFY(w.openFile(path));
+        QVERIFY(boxes.seen > 0);
+        QCOMPARE(documents(), start + 1);
+        QCOMPARE(w.currentSession()->doc().layer(0).pixels.pixel(1234, 987), plain.layer(0).pixels.pixel(1234, 987));
+        QVERIFY(plain.camera != img::CameraRows{} && w.currentSession()->doc().camera == plain.camera); // les métadonnées aussi
+        // Annuler, et aucune boîte d'erreur ne vient
+        const QString other = dir.filePath(QStringLiteral("b.dng"));
+        QVERIFY(QFile::copy(path, other));
+        boxes.cancel = true, boxes.seen = 0;
+        QVERIFY(!w.openFile(other));
+        QVERIFY(boxes.seen > 0);
+        QCOMPARE(documents(), start + 1);
+        // Par la lecture commune aussi : pile de fichiers, objet dynamique
+        QString why;
+        bool cancelled = false;
+        QVERIFY(!w.readContents(other, &why, &cancelled) && cancelled);
     }
 };
 

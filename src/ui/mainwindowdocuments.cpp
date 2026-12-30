@@ -684,6 +684,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         statusBar()->showMessage(cancelled ? tr("Opération annulée.") : error, 10000);
         return false;
     };
+    canvas->session()->waitHistory = [this, session = canvas->session()](const std::function<bool()>& ended, std::atomic<bool>& stop) {
+        // Un menu ouvert prend la souris : la boîte n'y répondrait pas
+        if (isVisible() && !QApplication::activePopupWidget()) waitWithBox(tr("Lecture de l'historique de « %1 »…").arg(session->title()), ended, stop);
+    };
     connect(canvas->session(), &Session::historyLost, this, [this, session = canvas->session()](const QString& why) {
         auto* told = new QMessageBox(QMessageBox::Warning, tr("Historique perdu"),
                                      tr("L'historique enregistré avec « %1 » n'a pas pu être relu. Le document lui-même est entier.").arg(session->title()) + QStringLiteral("\n\n") +

@@ -400,9 +400,12 @@ void Session::loadHistory(const QString& path, img::Document read, std::shared_p
             const img::CancelScope scope(&job->cancel);
             if (!img::decodeHistory(input->source(), place, read, job->history, room, why, scratch.get())) job->error = input->failure().isEmpty() ? QString::fromStdString(why) : input->failure();
         } catch (const img::Cancelled&) {
+        } catch (const std::bad_alloc&) {
+            job->error = tr("Mémoire insuffisante.");
         }
         input.reset(); // Windows ne remplace pas un fichier ouvert
         read = {};
+        job->ended.set_value();
         QMetaObject::invokeMethod(this, [this, job] {
             if (historyLoad_.get() == job) finishHistory();
         }, Qt::QueuedConnection);
@@ -411,7 +414,18 @@ void Session::loadHistory(const QString& path, img::Document read, std::shared_p
 
 void Session::finishHistory()
 {
-    if (!historyLoad_) return;
+    if (!historyLoad_ || historyLoad_->awaited) return;
+    if (const auto ended = historyLoad_->ended.get_future(); waitHistory && ended.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        const QPointer<Session> self(this);
+        std::atomic<bool> stop{false};
+        historyLoad_->awaited = true;
+        waitHistory([&] {
+            if (stop && self && historyLoad_) historyLoad_->cancel = true;
+            return ended.wait_for(std::chrono::milliseconds(30)) == std::future_status::ready;
+        }, stop);
+        if (!self || !historyLoad_) return;
+        if (stop) historyLoad_->error = tr("Lecture annulée.");
+    }
     const std::unique_ptr<HistoryLoad> job = std::move(historyLoad_);
     watchGestures();
     const bool gui = qobject_cast<QGuiApplication*>(qApp) != nullptr;

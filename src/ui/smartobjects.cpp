@@ -182,8 +182,6 @@ std::shared_ptr<const img::Document> MainWindow::readContents(const QString& pat
 
 bool MainWindow::awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error)
 {
-    ++asides_;
-    const auto over = qScopeGuard([this] { --asides_; });
     std::atomic<bool> stop{false};
     QString failed;
     const std::unique_ptr<QThread> worker(QThread::create(img::withColorSettings([&] {
@@ -201,10 +199,20 @@ bool MainWindow::awaitAside(const QString& label, const std::function<void()>& w
     })));
     worker->setStackSize(64u << 20); // des groupes et des objets imbriqués
     worker->start();
+    waitWithBox(label, [&] { return worker->wait(30); }, stop);
+    cancelled = stop;
+    if (!failed.isEmpty()) error = failed;
+    return !stop && failed.isEmpty();
+}
+
+void MainWindow::waitWithBox(const QString& label, const std::function<bool()>& ended, std::atomic<bool>& stop)
+{
+    ++asides_;
+    const auto over = qScopeGuard([this] { --asides_; });
     std::unique_ptr<QProgressDialog> waiting;
     QElapsedTimer clock;
     clock.start();
-    while (!worker->wait(30)) {
+    while (!ended()) {
         if (stop) continue;
         if (!waiting) {
             waiting = std::make_unique<QProgressDialog>(label, tr("Annuler"), 0, 0, this);
@@ -216,9 +224,6 @@ bool MainWindow::awaitAside(const QString& label, const std::function<void()>& w
         QApplication::processEvents(waiting->isVisible() ? QEventLoop::AllEvents : QEventLoop::ExcludeUserInputEvents);
         stop = waiting->wasCanceled();
     }
-    cancelled = stop;
-    if (!failed.isEmpty()) error = failed;
-    return !stop && failed.isEmpty();
 }
 
 bool MainWindow::convertToSmartObject()
@@ -1034,7 +1039,8 @@ void MainWindow::openAsSmartObject(const QString& path)
     QFile raw(path);
     if (raw.open(QIODevice::ReadOnly) && rawio::matches(path, {}, raw.peek(65536))) {
         QStringList notes;
-        if (!rawio::open(path, raw.readAll(), doc, why, &notes, this, true)) {
+        QByteArray bytes;
+        if (!rawio::readAside(path, bytes, why, this) || !rawio::open(path, bytes, doc, why, &notes, this, true)) {
             if (!why.isEmpty()) QMessageBox::warning(this, tr("Ouverture impossible"), why);
             return;
         }

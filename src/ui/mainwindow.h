@@ -190,6 +190,8 @@ public:
     // Fait work, qui ne touche pas à l'interface, dans un autre fil ; une boîte label paraît si c'est long, et l'arrête. Faux :
     // annulé (cancelled), ou la mémoire a manqué et error le dit
     bool awaitAside(const QString& label, const std::function<void()>& work, bool& cancelled, QString& error);
+    // Son attente : jusqu'à ended(), qui attend un instant ; Annuler pose stop
+    void waitWithBox(const QString& label, const std::function<bool()>& ended, std::atomic<bool>& stop);
     // Session::editLayers, dont edit travaille dans un autre fil sur une copie du document ; faux aussi, avec un message, si l'attente
     // est annulée ou si le document a changé entre-temps. edit ne touche qu'aux calques
     // behind : le document peut ne pas être devant ; y dit ce qui a manqué, sans message pour Changed

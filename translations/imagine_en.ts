@@ -18523,6 +18523,10 @@ Do you want to continue?</translation>
         <source>%1 : 268 millions de pixels au plus.</source>
         <translation>%1: at most 268 million pixels.</translation>
     </message>
+    <message>
+        <source>Lecture de l&apos;historique de « %1 »…</source>
+        <translation>Reading the history of “%1”…</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -33204,6 +33208,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Impossible d&apos;utiliser l&apos;outil Déplacement basé sur le contenu : la zone sélectionnée est vide.</source>
         <translation>Could not use the Content-Aware Move Tool because the selected area is empty.</translation>
     </message>
+    <message>
+        <source>Lecture annulée.</source>
+        <translation>Reading cancelled.</translation>
+    </message>
+    <message>
+        <source>Mémoire insuffisante.</source>
+        <translation>Not enough memory.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -42519,6 +42531,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Les données du capteur de ce fichier RAW ne sont pas prises en charge : l&apos;aperçu %3 de l&apos;appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.</source>
         <translation>The sensor data of this raw file is not supported: the camera&apos;s embedded %3 preview (%1 × %2 pixels, %4-bit) was opened instead.</translation>
+    </message>
+    <message>
+        <source>Développement de « %1 »…</source>
+        <translation>Developing “%1”…</translation>
     </message>
 </context>
 <context>
