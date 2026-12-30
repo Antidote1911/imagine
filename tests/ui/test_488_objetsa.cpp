@@ -90,6 +90,31 @@ private slots:
         box.hidePopup();
     }
 
+    // Vu à l'écran : l'icône « Centrer le texte » de la barre contextuelle restait horizontale pour un texte vertical
+    void verticalCentreIcon488()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        const auto look = [&] {
+            const auto* centre = w.typeTaskBar() ? w.typeTaskBar()->findChild<QToolButton*>(QStringLiteral("typeTaskBarAlign1")) : nullptr;
+            return centre ? centre->icon().pixmap(18, 18).toImage() : QImage();
+        };
+        img::TextContent t = content("Essai", 40);
+        const int flat = addText(c->session(), t);
+        t.vertical = true;
+        const int tall = addText(c->session(), t);
+        c->session()->setActiveLayer(flat);
+        QApplication::processEvents();
+        const QImage across = look();
+        QVERIFY(!across.isNull());
+        c->session()->setActiveLayer(tall);
+        QTRY_VERIFY(look() != across);
+        c->session()->setActiveLayer(flat);
+        QTRY_VERIFY(look() == across);
+        c->session()->setUnsaved(false);
+    }
+
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
     void statusArrowUnderMessage488()
     {
