@@ -40,6 +40,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Photos RAW : Ombres, Hautes lumières, Clarté, Texture et Voile agissent en lumière de la scène, avant la courbe de
+      l'appareil (#3815), série 448. Comparé à PhotoCraft sur une image fabriquée, un CR3 et un RAF : 0,17 niveau d'écart au plus
+      (`testRawToneCurve468`).
+- [ ] RAW, réglages de ton à ±100 : halo gris au ras des toits avec Clarté −100, plage grise dans un ciel brûlé avec Hautes
+      lumières −100. PhotoCraft fait de même ; jamais comparé à Camera Raw.
 - [x] Nouveautés PhotoCraft du 30 décembre, jusqu'à 0af470162c, série 448 (`test_472_divers.cpp`, `testZoomSketchAndOwnInks`) :
       Zoom radial des deux côtés (#30121), ton des filtres Esquisse (#28778), carte étirée de Dispersion (#27274), couleurs non
       imprimables d'un document CMJN (#30836), Tracé des contours et Solarisation sur un calque vide (#30265), couche de ton
