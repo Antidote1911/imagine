@@ -740,8 +740,13 @@ void TextStylesPanel::buildOptions()
         field->setMinimumWidth(48);
         field->setObjectName(QStringLiteral("style") + QLatin1String(key));
         grid->addWidget(check, row, 0);
-        grid->addWidget(new QLabel(label), row, 1);
-        grid->addWidget(field, row++, 2);
+        const auto* named = qobject_cast<QCheckBox*>(field);
+        if (named && !named->text().isEmpty()) { // une case qui porte son nom prend les deux colonnes
+            grid->addWidget(field, row++, 1, 1, 2);
+        } else {
+            grid->addWidget(new QLabel(label), row, 1);
+            grid->addWidget(field, row++, 2);
+        }
         connect(check, &QCheckBox::clicked, this, [this, include](bool on) { changeOptions([&](img::TextStyle& s) { include(s, on); }); });
         fillRows_.push_back([=] {
             const bool on = has(style());
@@ -948,7 +953,7 @@ void TextStylesPanel::buildOptions()
     }
 
     if (!paragraph_) {
-        auto* upright = new QCheckBox;
+        auto* upright = new QCheckBox(tr("Alignement vertical standard des caractères romains"));
         const auto setUpright = [](img::TextStyle& s, bool on) {
             C p;
             p.openType = img::CharStyle::RotateRoman;
@@ -958,7 +963,7 @@ void TextStylesPanel::buildOptions()
         const auto hasUpright = [](const img::TextStyle& s) { return (s.chars.openType & img::CharStyle::RotateRoman) != 0; };
         connect(upright, &QCheckBox::clicked, this, [=, this](bool on) { changeOptions([&](img::TextStyle& s) { setUpright(s, on); }); });
         // Non fixé, l'alignement ne montre pas de coche ; l'inclure redresse donc le texte, quel que soit celui hérité
-        line(tr("Alignement vertical standard des caractères romains"), "Roman", upright, hasUpright, [=](img::TextStyle& s, bool on) {
+        line(upright->text(), "Roman", upright, hasUpright, [=](img::TextStyle& s, bool on) {
             if (on) return setUpright(s, true);
             C p;
             p.openType = img::CharStyle::RotateRoman;
