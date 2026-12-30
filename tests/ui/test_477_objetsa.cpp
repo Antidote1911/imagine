@@ -181,6 +181,23 @@ private slots:
         QVERIFY(img::readDataSets(vars, "Title\nA\nB\n", {false, false, 0}, sets, problem));
         QCOMPARE(names(), (QStringList{QStringLiteral("Ensemble de données 3"), QStringLiteral("Ensemble de données 4")}));
     }
+
+    // L'info-bulle d'un motif donne son mode, RVB compris (PhotoCraft)
+    void patternTooltipMode477()
+    {
+        PatternPicker picker;
+        QVERIFY(picker.topLevelItemCount() > 0);
+        const auto& groups = PatternLibrary::instance().groups();
+        int seen = 0;
+        for (int g = 0; g < picker.topLevelItemCount(); ++g)
+            for (int i = 0; i < picker.topLevelItem(g)->childCount(); ++i) {
+                const img::Pattern& p = groups[size_t(g)].items[size_t(i)];
+                if (p.exact || p.table) continue;
+                ++seen;
+                QCOMPARE(picker.topLevelItem(g)->child(i)->toolTip(0), QStringLiteral("%1 (%2 × %3 pixels, mode RVB)").arg(QString::fromStdString(p.name)).arg(p.width).arg(p.height));
+            }
+        QVERIFY(seen > 0);
+    }
 };
 
 static const UiTestsIn<UiTest477ObjetsA> registered;
