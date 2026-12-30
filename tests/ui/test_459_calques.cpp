@@ -1,0 +1,111 @@
+#include "common.h"
+
+#include "../../src/core/hdt.h"
+#include "../../src/core/smartobject.h"
+#include "../../src/ui/actionspanel.h"
+#include "../../src/ui/aligndialogs.h"
+
+#include <random>
+
+// Case Pas décochée, transformation trop grande, fichiers de réglages trop gros, objets dynamiques à part, mémoire de Photomerge, lot 459
+class UiTest459Calques : public UiTests {
+    Q_OBJECT
+
+    static CanvasWidget* opened(MainWindow& w, int width, int height)
+    {
+        w.resize(1200, 800);
+        w.show();
+        if (!QTest::qWaitForWindowExposed(&w)) return nullptr;
+        CanvasWidget* c = w.newDocument(width, height, true);
+        c->zoomTo(1, QRectF(c->rect()).center());
+        c->session()->addLayer();
+        return c;
+    }
+    static void stroke(CanvasWidget* c, int y, int wait)
+    {
+        const auto at = [&](int x) { return c->fromDoc(QPointF(x + .5, y + .5)).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, {}, at(20));
+        for (int x = 26; x <= 140; x += 6) {
+            QTest::qWait(wait);
+            QTest::mouseMove(c, at(x));
+        }
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(140));
+        QTest::qWaitFor([&] { return !c->isStroking(); });
+    }
+
+private slots:
+    // Un trait lent se charge bien plus qu'avec le Pas coché ; une ligne à la touche Maj n'a pas de temps ; l'étape d'une action rejoue les
+    // mêmes tampons (PhotoCraft #23527)
+    void spacingFollowsTime()
+    {
+        MainWindow w;
+        CanvasWidget* c = opened(w, 160, 160);
+        QVERIFY(c);
+        Session* s = c->session();
+        w.setTool(Tool::Brush);
+        w.tools().foreground = Qt::black;
+        img::BrushSettings& b = w.tools().brush;
+        b = img::BrushSettings();
+        b.size = 20;
+        b.hardness = 1;
+        b.spacing = 0.25f;
+        b.flow = 0.04f;
+        b.pressureSize = false;
+        b.spacingEnabled = false;
+        const auto ink = [&](int y) {
+            int sum = 0;
+            for (int x = 40; x < 120; ++x) sum += s->doc().activeLayer()->pixels.pixel(x, y).a;
+            return sum / 80;
+        };
+        for (const bool smoothed : {false, true}) {
+            b.smoothing.enabled = smoothed;
+            b.spacingEnabled = true;
+            stroke(c, 30, 60);
+            b.spacingEnabled = false;
+            stroke(c, 80, 60);
+            QVERIFY2(ink(80) > 2 * ink(30), qPrintable(QStringLiteral("%1 et %2").arg(ink(80)).arg(ink(30))));
+            s->undo();
+            s->undo();
+        }
+        // La ligne : espacée comme avec la case cochée
+        const auto line = [&](int y) {
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc(QPointF(20.5, y + .5)).toPoint());
+            QTest::qWait(60);
+            QTest::mouseClick(c, Qt::LeftButton, Qt::ShiftModifier, c->fromDoc(QPointF(140.5, y + .5)).toPoint());
+            return ink(y);
+        };
+        const int free = line(30);
+        b.spacingEnabled = true;
+        QCOMPARE(line(80), free);
+        QVERIFY(free > 0);
+        // L'étape enregistrée
+        b.spacingEnabled = false;
+        ActionsPanel* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        ActionsPanel::setToolRecording(true);
+        const auto off = qScopeGuard([] { ActionsPanel::setToolRecording(false); });
+        panel->setSets({img::ActionSet{.name = "Essai", .actions = {img::Action{.name = "Trait"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        stroke(c, 130, 20);
+        panel->stop();
+        const auto pixels = [&] {
+            std::vector<int> out;
+            for (int x = 0; x < 160; ++x) out.push_back(s->doc().activeLayer()->pixels.pixel(x, 130).a);
+            return out;
+        };
+        const std::vector<int> drawn = pixels();
+        s->undo();
+        QVERIFY(pixels() != drawn);
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(pixels(), drawn);
+    }
+
+
+
+
+};
+
+static const UiTestsIn<UiTest459Calques> registered;
+
+#include "test_459_calques.moc"
