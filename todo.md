@@ -113,8 +113,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       `testRadialBlurEvent`). Non essayé avec un fichier d'un vrai Photoshop.
 - [x] SVG piégé (renvois, motifs, masques ou marqueurs qui se répètent, svgz trop gros) : refusé avec un message partout où Qt
       lirait un SVG, série 451 (`svgguard.cpp`, `test_474_calques.cpp`).
-- [ ] SVG : la garde borne les répétitions, pas la surface peinte ; un très grand dessin plein de masques peut rester long (lot
-      479).
+- [x] SVG trop long à dessiner : dessiné dans un fil à part, qu'Annuler ou un délai de 300 s laisse finir seul (quatre au plus),
+      série 453 (`svgguard.cpp`, `test_479_calques.cpp`).
 - [ ] Verrouiller les calques : l'Arrière-plan est toujours laissé tel quel ; PhotoCraft le verrouille encore quand une action est
       rejouée ou qu'un groupe est choisi (#30758).
 - [x] Lot calques de la série 448 (`test_464_calques.cpp`) : roue dentée de l'Ellipse, à part de celle du Rectangle (#13233) ;
@@ -1102,7 +1102,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       rapides avec un petit masque). Lumière mesure toute l'image par définition : seule sa dernière étape est limitée.
 - [x] Courbes de fusion limitées à la zone montrée, aussi sur un fond à demi transparent et en Lab, série 448 (3 à 4 fois plus
       rapides).
-- [ ] Encore calculé en entier : un filtre dynamique avec courbes de fusion sur un fond à demi transparent.
+- [x] Filtre dynamique avec courbes de fusion : ne coûte que la surface du calque ; un pixel que le calque n'a pas touché reste au
+      bit près, série 453.
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
@@ -2535,8 +2536,10 @@ est terminée. Les écarts qui restent sont en section 7.
       une commande active qui ne peut que refuser est traitée comme un défaut)
 - [ ] Calque › Masquer tous les objets (règle de PhotoCraft) : un seul masque de fusion, sur le calque actif, avec
       tous les objets trouvés par la détection du sujet ; il remplace un masque existant
-- [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
-      de la fenêtre). Dépôt d'un onglet glissé fait, série 190
+- [x] Fenêtre › Disposition : les fenêtres flottantes sont de vraies fenêtres, qui sortent de la principale, série 453. Sous
+      Wayland, elles restent dans la zone des documents.
+- [ ] À voir sur un écran : fenêtres flottantes sous X11, Windows et macOS (ordre, clavier, carte graphique, plusieurs écrans),
+      série 453.
 - [ ] Menus personnalisés : onze couleurs, série 202 ; couleurs de fond proches de celles de Photoshop, pas relevées ;
       les ensembles enregistrés (fichiers .mnu du dossier menu-sets) nomment les commandes par leur identifiant d'Imagine
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
@@ -8539,8 +8542,7 @@ la 0.37.0.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
 - [x] Formes. Fusion exacte des courbes : coupées aux intersections, points d'origine gardés, pointes nettes, série 242. À 1 200 px :
       5 à 15 points au lieu de 309 à 1 065. Écart voulu avec PhotoCraft, qui ajuste un contour. Essais `testCutCurves`, `testBakePath`.
-- [ ] Formes. Quand le découpage n'est pas sûr (6 cas sur 200 000 tracés au hasard, dont trois copies presque confondues), le contour
-      ajusté sert encore.
+- [x] Formes : les 6 cas où le découpage n'était pas sûr passent ; 0 refus sur 216 000 nouveaux tracés au hasard, série 453.
 - [x] Cylindre. Orientation et distorsions génériques vérifiées en série 41.
 - [x] Lien sans copie lisible. Réédition manuelle depuis l’aperçu et copie partagée vérifiées en série 47.
 - [ ] Pour un élément de bibliothèque, le rendu et les blocs originaux restent conservés
