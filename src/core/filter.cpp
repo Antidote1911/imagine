@@ -1997,7 +1997,7 @@ void relight(FloatImage& px, int w, int h, const RelightSpec& spec, int side)
     });
 }
 
-void hsbHsl(FloatImage& px, int, int, HsbModel input, HsbModel output)
+void hsbHsl(FloatImage& px, int, int, HsbModel input, HsbModel output, bool byteHue)
 {
     if (input == output) return;
     for (size_t i = 0; i < px.size(); i += 4) {
@@ -2022,6 +2022,8 @@ void hsbHsl(FloatImage& px, int, int, HsbModel input, HsbModel output)
             p[1] = d <= 0 ? 0 : std::clamp(d / std::max(1e-7f, 1 - std::abs(2 * l - 1)), 0.0f, 1.0f);
             p[2] = l;
         }
+        // Un tour entier revient au rouge
+        if (byteHue && input == HsbModel::Rgb) p[0] = std::fmod(std::round(p[0] * 256), 256.0f) / 255;
         for (int k = 0; k < 3; ++k) p[k] = std::clamp(p[k], 0.0f, 1.0f);
     }
 }

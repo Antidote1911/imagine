@@ -2818,7 +2818,12 @@ static std::optional<LastFilter> configureHsbHsl(QWidget* parent, Session* sessi
     resetsToOpening(dlg);
     const auto r = runFilter(dlg, session, QObject::tr("TSL/TSI"), [input, output] {
         const auto in = static_cast<img::HsbModel>(input.index()), out = static_cast<img::HsbModel>(output.index());
-        return scalable([in, out](double) { return Fn([in, out](img::FloatImage& px, int w, int h, int, int) { img::hsbHsl(px, w, h, in, out); }, kLayer, kRgb); }, 0);
+        return scalable([in, out](double) {
+            return Fn([in, out](Px& px, int w, int h, int, int) { img::hsbHsl(px, w, h, in, out, true); }, kLayer,
+                      {img::FilterSamples::Rgb, [in, out](Px& px, Px&, const DocColor& c, int w, int h, int, int) {
+                           img::hsbHsl(px, w, h, in, out, c.format.sample == img::SampleType::U8);
+                       }});
+        }, 0);
     }, layer, {input.group, output.group});
     if (r) {
         remember(QStringLiteral("hsbInput"), input.index());

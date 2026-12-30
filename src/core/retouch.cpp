@@ -601,7 +601,8 @@ RetouchStroke::RetouchStroke(Plane& layer, const BrushSettings& brush, const Ret
     if (s_.kind == RetouchKind::ColorReplace) {
         BrushSettings plain = b_;
         plain.smoothing.enabled = false; // l'outil n'a pas de Lissage du trait
-        wetMeasured_ = measuredWetEdges(plain, false);
+        // Chaque empreinte n'a été mesurée qu'à pleine force ; un trait entier l'a été aussi plus faible ou aplati
+        wetMeasured_ = plain.roundness >= 1 && plain.opacity >= 1 && plain.flow >= 1 && measuredWetEdges(plain, false);
     }
     carryRadius_ = static_cast<int>(std::ceil(std::max(b_.size / 2, TipProfile(b_.size / 2, b_.hardness).reach))) + 2;
 }

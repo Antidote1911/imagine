@@ -118,8 +118,8 @@ std::vector<float> distanceTransform(const std::vector<bool>& seeds, int w, int 
 
 enum class Morph { Expand, Contract, Border };
 
-// Les pixels sélectionnés remplissent un seul rectangle
-bool oneRectangle(const Window& w)
+// Le rectangle que remplissent seuls les pixels sélectionnés, sinon rien
+Rect oneRectangle(const Window& w)
 {
     Rect box;
     size_t count = 0;
@@ -129,7 +129,7 @@ bool oneRectangle(const Window& w)
                 box = box.united({x, y, 1, 1});
                 ++count;
             }
-    return count > 0 && count == static_cast<size_t>(box.w) * static_cast<size_t>(box.h);
+    return count == static_cast<size_t>(box.w) * static_cast<size_t>(box.h) ? box : Rect{};
 }
 
 // Force du cadre à d pixels de l'autre côté du bord d'un rectangle, pour une largeur de 20 px au plus : elle baisse d'un nombre
@@ -146,7 +146,8 @@ Mask morphology(const Mask& m, int r, Morph kind, bool atCanvasBounds)
 {
     if (m.empty() || r <= 0) return kind == Morph::Border ? Mask(m.width(), m.height()) : m;
     Window w = readWindow(m, r + 1, kind == Morph::Border || atCanvasBounds);
-    const bool measured = kind == Morph::Border && r <= 20 && oneRectangle(w);
+    const Rect box = kind == Morph::Border && r <= 20 ? oneRectangle(w) : Rect{};
+    const bool measured = !box.empty();
     const size_t n = w.v.size();
     std::vector<bool> seeds(n);
     Window out = w;
@@ -156,7 +157,15 @@ Mask morphology(const Mask& m, int r, Morph kind, bool atCanvasBounds)
             const bool selected = w.v[i] >= 0.5f;
             seeds[i] = kind == Morph::Contract ? !selected : (pass == 0 ? selected : !selected);
         }
-        const std::vector<float> d = distanceTransform(seeds, w.r.w, w.r.h);
+        std::vector<float> d;
+        if (measured && pass == 0) { // dehors, les coins sont coupés à 45° ; dedans, ils restent carrés (PhotoCraft #26936)
+            d.reserve(n);
+            for (int y = 0; y < w.r.h; ++y)
+                for (int x = 0; x < w.r.w; ++x)
+                    d.push_back(static_cast<float>(std::abs(x - std::clamp(x, box.x, box.right() - 1)) + std::abs(y - std::clamp(y, box.y, box.bottom() - 1))));
+        } else {
+            d = distanceTransform(seeds, w.r.w, w.r.h);
+        }
         for (size_t i = 0; i < n; ++i) {
             const float reach = std::clamp(static_cast<float>(r) + 1.0f - d[i], 0.0f, 1.0f);
             switch (kind) {

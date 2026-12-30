@@ -96,6 +96,25 @@ private slots:
                 QVERIFY(!d.layer(to).smart && filterNames(d.layer(source)).size() == 2);
             }
         QVERIFY(said.isEmpty());
+        // Toute la pile apporte son masque à la place d'un masque blanc intact ; un masque touché reste, comme avec un seul filtre
+        const auto maskOf = [&](int i, const img::LayerMask& m) {
+            return s->editSmartFilters(i, QStringLiteral("Test"), [&m](img::SmartObject& sm) { sm.filterMask = m; });
+        };
+        img::LayerMask painted(255), off(255);
+        painted.pixels.fillRect({12, 12, 4, 4}, {0, 0, 0, 255});
+        off.enabled = false;
+        QVERIFY(maskOf(source, painted) && s->transferSmartFilters(source, 0, pixels, true));
+        QVERIFY(d.layer(pixels).smart->filterMask->pixels.tiles().empty());
+        for (const bool copy : {true, false}) {
+            QVERIFY(s->transferSmartFilters(source, -1, pixels, copy));
+            QCOMPARE(int(d.layer(pixels).smart->filterMask->value(13, 13)), 0);
+            s->undo();
+            QVERIFY(d.layer(pixels).smart->filterMask->pixels.tiles().empty() && d.layer(source).smart->filterMask);
+        }
+        QVERIFY(maskOf(pixels, off) && s->transferSmartFilters(source, -1, pixels, true));
+        QVERIFY(!d.layer(pixels).smart->filterMask->enabled && d.layer(pixels).smart->filterMask->pixels.tiles().empty());
+        for (int i = 0; i < 4; ++i) s->undo(); // comme avant ces masques
+        QVERIFY(!d.layer(pixels).smart && filterNames(d.layer(source)).size() == 2);
         QVERIFY(!s->canTransferSmartFilters(source, -1, adjustment) && !s->transferSmartFilters(source, -1, adjustment, true));
         // Une pièce qui flotte : un refus la laisse, un dépôt la pose
         s->setActiveLayer(pixels);

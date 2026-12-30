@@ -14476,7 +14476,12 @@ bool Session::transferSmartFilters(int from, int filter, int to, bool copy)
         if (filter >= 0) sm.filters.push_back(source.filters[static_cast<size_t>(filter)]);
         else sm.filters.insert(sm.filters.end(), source.filters.begin(), source.filters.end());
         // Un premier filtre a toujours son masque : celui qui vient avec toute la pile, sinon blanc
-        if (!sm.filterMask) sm.filterMask = filter < 0 && source.filterMask ? source.filterMask : img::LayerMask(255);
+        const auto untouched = [](const img::LayerMask& m) {
+            return m.enabled && m.density == 1 && m.feather == 0 && !m.inverted && m.more.empty() && !m.dynamic && m.pixels.tiles().empty() && m.outside() == 255;
+        };
+        // Toute la pile remplace aussi un masque blanc que personne n'a touché (PhotoCraft)
+        if (filter < 0 && source.filterMask && (!sm.filterMask || untouched(*sm.filterMask))) sm.filterMask = source.filterMask;
+        if (!sm.filterMask) sm.filterMask = img::LayerMask(255);
     });
     if (!copy)
         img::editSmartFilters(here, doc_.bounds(), [filter](img::SmartObject& sm) {

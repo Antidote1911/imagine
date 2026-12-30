@@ -701,7 +701,7 @@ bool measuredSampledTip(const BrushSettings& b, SampleType sample)
 
 bool measuredWetEdges(const BrushSettings& b, bool erase)
 {
-    return !b.tip && !b.texture.enabled && !b.dualBrush.enabled && !b.pose.enabled && !b.aliased && !b.square && b.roundness >= 1 && b.opacity >= 1 && b.flow >= 1 && b.mode == BlendMode::Normal && !erase &&
+    return !b.tip && !b.texture.enabled && !b.dualBrush.enabled && !b.pose.enabled && !b.aliased && !b.square && b.mode == BlendMode::Normal && !erase &&
                        !b.pressureSize && !b.pressureFlow && !b.pressureOpacity && !b.shapeDynamics.enabled && !b.scattering.enabled && !b.colorDynamics.enabled &&
                        !b.transfer.enabled && !b.noise && !b.buildUp && !(b.smoothing.enabled && b.smoothing.amount > 0);
 }

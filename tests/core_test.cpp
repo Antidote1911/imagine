@@ -9443,6 +9443,26 @@ static void testBrushDynamics()
             for (const auto& [y, grey] : row.grey) CHECK(std::abs(255 - static_cast<int>(layer.pixels.pixel(250, y).a) - grey) <= 10);
         }
     }
+    // L'anneau reste à un flux, une opacité ou un arrondi plus bas ; l'opacité s'applique après lui (PhotoCraft #27547, gris mesurés)
+    for (const auto& [flow, opacity, roundness, rim, middle] : {std::array{0.5f, 1.f, 1.f, 63.f, 89.f}, std::array{1.f, 0.5f, 1.f, 159.f, 180.f}, std::array{1.f, 1.f, 0.5f, 65.f, 105.f}}) {
+        Plane layer;
+        BrushSettings b;
+        b.size = 60;
+        b.hardness = 0.5f;
+        b.spacing = 0.25f;
+        b.pressureSize = false;
+        b.smoothing.amount = 0;
+        b.wetEdges = true;
+        b.flow = flow;
+        b.opacity = opacity;
+        b.roundness = roundness;
+        BrushStroke stroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 500, 200});
+        stroke.begin(100, 100, 1);
+        stroke.lineTo(400, 100, 1);
+        int darkest = 255;
+        for (int y = 50; y <= 100; ++y) darkest = std::min(darkest, 255 - static_cast<int>(layer.pixels.pixel(250, y).a));
+        CHECK(std::abs(static_cast<float>(darkest) - rim) <= 10 && std::abs(255 - static_cast<float>(layer.pixels.pixel(250, 100).a) - middle) <= 10);
+    }
     // Gomme, forme Carré : côté à chaque zoom, et place du carré à 33,33 % (PhotoCraft #21054)
     {
         CHECK(blockEdge(1, 1) == 16 && blockEdge(0.5, 1) == 32 && blockEdge(2, 1) == 8);
@@ -12828,12 +12848,27 @@ static void testSelectModify()
         }
         const Mask three = borderSelection(box, 3);
         CHECK(three.at(98, 150) == 127 && three.at(99, 150) == 191 && three.at(101, 150) == 191 && three.at(200, 98) == 127 && three.at(200, 99) == 191);
-        // Une autre forme et plus de 20 px gardent la pente droite
+        // Dehors, les coins sont coupés à 45° : deux pas en diagonale valent deux pas en ligne droite (PhotoCraft #26936)
+        for (int width = 1; width <= 20; ++width) {
+            const Mask b = borderSelection(box, width);
+            bool same = true;
+            for (int dx = 1; dx <= width; ++dx)
+                for (int dy = 1; dy <= width; ++dy) {
+                    const int want = dx + dy <= 100 ? b.at(100 - dx - dy, 150) : 0;
+                    for (const int x : {100 - dx, 299 + dx})
+                        for (const int y : {100 - dy, 199 + dy}) same = same && b.at(x, y) == want;
+                }
+            CHECK(same);
+        }
+        const Mask four = borderSelection(box, 4);
+        const int inside[4] = {255, 191, 128, 64};
+        for (int i = 0; i < 4; ++i) CHECK(std::abs(four.at(100 + i, 100 + i) - inside[i]) <= 1 && four.at(103, 100 + i) == four.at(100 + i, 100 + i));
+        // Une autre forme et plus de 20 px gardent la pente droite et les coins arrondis
         Mask hole = box;
         hole.combine(Mask::rect(400, 300, {200, 140, 20, 20}), Mask::Op::Subtract);
         const Mask linear = borderSelection(hole, 3), wide = borderSelection(box, 21);
         CHECK(linear.at(99, 150) == 255 && linear.at(98, 150) == 170 && linear.at(97, 150) == 85);
-        CHECK(wide.at(99, 150) == 255 && wide.at(98, 150) == 243);
+        CHECK(wide.at(99, 150) == 255 && wide.at(98, 150) == 243 && wide.at(97, 96) == wide.at(95, 150));
     }
     // Lisser : une poussière isolée disparaît, le rectangle reste
     Mask speck = rect;
@@ -18059,6 +18094,15 @@ static void testFilters()
     CHECK(std::abs(hs[2] - 0.8f) < 1e-5f);
     img::hsbHsl(hs, 1, 1, img::HsbModel::Hsb, img::HsbModel::Rgb);
     CHECK(std::abs(hs[0] - hs0[0]) < 1e-5f && std::abs(hs[1] - hs0[1]) < 1e-5f && std::abs(hs[2] - hs0[2]) < 1e-5f);
+    // En 8 bits, un tour de teinte fait 256 pas : 128 au milieu, et le dernier demi-pas revient au rouge (PhotoCraft #30236)
+    for (const auto& [r, g, b, hue] : {std::array{0.f, 1.f, 1.f, 128.f}, std::array{0.f, 1.f, 0.f, 85.f}, std::array{0.f, 0.f, 1.f, 171.f},
+                                       std::array{1.f, 0.f, 0.f, 0.f}, std::array{1.f, 0.f, 0.01f, 0.f}}) {
+        FloatImage byte = flat(1, 1, r, g, b), deep = byte;
+        img::hsbHsl(byte, 1, 1, img::HsbModel::Rgb, img::HsbModel::Hsl, true);
+        img::hsbHsl(deep, 1, 1, img::HsbModel::Rgb, img::HsbModel::Hsl);
+        CHECK(std::abs(byte[0] * 255 - hue) < 1e-3f && byte[1] == deep[1] && byte[2] == deep[2]);
+        CHECK(hue == 0 || std::abs(deep[0] - hue / 256) < 0.002f);
+    }
     // Cristallisation, Mezzo-tinto, Demi-teintes : un aplat reste un aplat (ou des valeurs pures)
     FloatImage cr = flat(30, 30, 0.2f, 0.4f, 0.6f);
     img::crystallize(cr, 30, 30, 0, 0, 10, 1);

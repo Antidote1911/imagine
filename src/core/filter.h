@@ -381,7 +381,8 @@ void ntscColors(FloatImage& px, int w, int h); // Couleurs NTSC : les couleurs t
 // Personnalisé : noyau 5 × 5 (25 valeurs par lignes, 0 = sans effet), échelle et décalage
 void customKernel(FloatImage& px, int w, int h, const std::array<float, 25>& kernel, float scale, float offset, bool whole = false); // whole : document RVB 8 bits
 enum class HsbModel { Rgb, Hsb, Hsl };
-void hsbHsl(FloatImage& px, int w, int h, HsbModel input, HsbModel output); // TSL/TSI
+// TSL/TSI. byteHue : document RVB 8 bits, où la teinte compte 256 pas par tour au lieu de 255 (PhotoCraft #30236)
+void hsbHsl(FloatImage& px, int w, int h, HsbModel input, HsbModel output, bool byteHue = false);
 // Couleur en transparence : retire key des pixels, qui deviennent d'autant plus transparents qu'ils en sont proches ; posés sur
 // un fond de cette couleur, ils redonnent l'image. Par couche, un écart d'au plus transparency s'efface, à partir d'opacity il
 // reste opaque (0 à 1, PhotoCraft #1576, #13433)

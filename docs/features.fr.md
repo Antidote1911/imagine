@@ -2673,6 +2673,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les hautes lumières saturées d'une photo RAW sont reconstruites d'après les couleurs voisines (capteurs Bayer, méthodes AHD et Bilinéaire). Une zone entièrement brûlée devient un blanc neutre.
 - La symétrie de peinture d'après un tracé courbe ou un calque est gardée dans le fichier `.imagine`.
 - **Camera Raw** et **Point de fuite** s'ouvrent à la taille et à la place où vous les avez laissés.
+- Sélection › Modifier › Cadre : autour d'un seul rectangle, jusqu'à 20 px, les coins extérieurs sont coupés à 45°.
+- Pinceau : avec **Bords humides**, le bord plus foncé reste net à un flux, une opacité ou un arrondi plus bas.
+- Glisser tous les filtres d'un objet dynamique sur un autre apporte aussi leur masque, si l'autre n'a qu'un masque
+  blanc intact.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

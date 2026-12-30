@@ -334,7 +334,7 @@ void FilterLayer::apply(std::vector<float>& px, Rect area, SampleType sample, in
     case Diffuse: diffuse(px, w, h, area.x, area.y, static_cast<DiffuseMode>(static_cast<int>(a)), seed); break;
     case TraceContour: traceContour(px, w, h, a, b != 0, sample); break;
     case Wind: wind(px, w, h, area.x, area.y, static_cast<WindMethod>(static_cast<int>(a)), b == 0, seed); break;
-    case HsbHsl: hsbHsl(px, w, h, static_cast<HsbModel>(static_cast<int>(a)), static_cast<HsbModel>(static_cast<int>(b))); break;
+    case HsbHsl: hsbHsl(px, w, h, static_cast<HsbModel>(static_cast<int>(a)), static_cast<HsbModel>(static_cast<int>(b)), sample == SampleType::U8); break;
     case NtscColors: ntscColors(px, w, h); break;
     case SmartBlur: smartBlur(px, w, h, a, b, static_cast<int>(c), static_cast<SmartBlurMode>(static_cast<int>(more[0]))); break;
     case Custom: {
