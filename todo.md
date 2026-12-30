@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] Langue du panneau Caractère : texte vertical, « fi » séparé en turc et en azéri, « l·l » catalan resserré ; la largeur du
+      texte peut donc changer, série 452 (`test_477_objetsa.cpp`).
+- [x] Déplacer un calque dans un grand document : les cadres des autres calques ne sont plus recalculés à chaque mouvement (12 000
+      × 9 000, 19 calques : de 208 à 3 ms à 100 %), série 452.
+- [x] Importer des ensembles de données : deux lignes du même nom donnent deux noms distincts, série 452.
+- [ ] Valider le déplacement d'un groupe de dix grands calques attend environ 400 ms, dont 300 ms avant d'afficher la progression
+      (`wholeWaitMs`).
 - [x] OpenRaster : un calque peint puis déplacé était coupé à son ancien cadre dans le `.ora`, sans message (0.47.0 et 0.48.0
       touchées),
       série 451 (`openRasterKeepsMovedLayers`).
@@ -77,8 +84,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       (#30832), mode dans l'info-bulle des motifs, première valeur d'une variable répétée.
 - [x] Ouvrir en tant qu'objet dynamique accepte plusieurs fichiers : un document par fichier, dans l'ordre choisi (#28779), série
       451 (`openSeveralAsSmartObjects`).
-- [ ] Info-bulle d'un motif : le mode n'est donné que pour un motif qui garde ses valeurs d'origine ; un motif RVB 8 bits n'en dit
-      rien.
+- [x] Info-bulle d'un motif : donne toujours le mode, RVB compris, série 452.
 - [ ] Pinceau maintenu en place avec une courbe d'angle : PhotoCraft trace l'arc avant le point d'arrêt (dynamics.rs,
       `a13686a54f`). À comparer.
 - [x] Photos RAW : Ombres, Hautes lumières, Clarté, Texture et Voile agissent en lumière de la scène, avant la courbe de
