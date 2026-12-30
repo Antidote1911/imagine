@@ -44,9 +44,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       dehors (#26936), Bords humides à un flux, une opacité ou un arrondi plus bas (#27547), teinte de TSL/TSI sur 256 pas en 8
       bits (#30236), masque filtrant qui suit toute la pile de filtres.
 - Déjà conformes : relief de Patchwork éclairé du haut (#28853, mesures d'Imagine gardées), flou gaussien d'un masque blanc,
-      masque filtrant blanc du premier filtre, pixels exacts sous un masque blanc.
-- [ ] Masque filtrant d'un objet dont le fichier lié manque : vérifier qu'il se désactive et se supprime sans toucher aux pixels
-      gardés.
+      masque filtrant blanc du premier filtre, pixels exacts sous un masque blanc. Objet lié sans son
+      fichier : un `.imagine` garde son contenu ; d'un PSD, il s'ouvre en pixels, sans masque filtrant à modifier.
 - [x] Nouveautés de PhotoCraft jusqu'à `d948cdacd7`, série 445 : Soufflerie sur toutes les encres (#32467), Désentrelacement
       refusé sur
       un calque vide (#28016). Carrelage en nombres entiers (#32174) : déjà conforme.
