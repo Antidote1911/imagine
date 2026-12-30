@@ -40,6 +40,12 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.49.1
 
+- [x] Styles de caractère (#28052), série 458 : crénage, casse, position et alignement romain (`styleBasicFormats491`).
+- [x] Frappe dans un long texte, série 458 : la mise en page de la saisie sert aussi au calque, et les vagues de l'orthographe se
+      tracent par seize (`typedLayoutSharedWithLayer491`, `manyMisspelledWords491`).
+- [x] Tabulations avec Approche ou Tsume, série 458 : elles s'arrêtent à la bonne place (`tabStopsWithSpacing491`). Un ancien
+      texte de ce genre change d'aspect quand il se redessine.
+- [ ] Annuler et Valider de la barre de Texte suivent les options qui défilent : les garder toujours visibles au bout à droite.
 - [x] Contracter part du vrai contour, même hors de l'image (#26970) ; aides du panneau Informations pendant l'Échelle basée sur
       le contenu (#30956) ; Échap rend la boîte de transformation à sa place d'avant le glisser. Série 457
       (`test_493_objetsb.cpp`).
@@ -70,9 +76,11 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       fenêtres flottantes, volet d'une icône au-dessus des images flottantes, boîtes bornées à l'écran avec défilement, premier
       lancement sur un petit écran, panneau Couleur étroit.
 - [x] Réinitialiser l'espace de travail rend les barres d'options et d'outils masquées (#10071), série 455.
-- [ ] Tsume : un seul paragraphe de 6 000 caractères demande 57 à 72 ms par mise en page ; il faudrait resserrer mot par mot.
+- [ ] Tsume : un seul paragraphe de 30 000 caractères demande encore 512 à 650 ms par touche ; il faudrait resserrer mot par mot
+      ou ligne par ligne.
 - [ ] Tsume dans les actions (`mojiZume`) : l'unité, le pourcentage, est à vérifier sur une vraie action de Photoshop.
-- [ ] À 150 % dans une fenêtre étroite, les barres d'options de Texte et du Correcteur disparaissent au lieu de défiler (#26019).
+- [x] Barres d'options dans une fenêtre étroite (#26019), série 458 : celles de tous les outils défilent, essai
+      `narrowOptionsBars491`.
 - [x] Texte et transformations essayés sur un écran X11 virtuel, série 455 (`test_488_objetsa.cpp`) : grille des glyphes vide avec
       certaines polices, double-clic sur un style de texte, liste et champ des polices, « & » dans les onglets, flèche de la barre
       d'état, menu d'un texte en transformation, touche Ctrl pendant la saisie.
