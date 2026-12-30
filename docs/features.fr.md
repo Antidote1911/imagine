@@ -2694,6 +2694,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sans sélection, **Remplir** couvre aussi les pixels du calque hors de la zone de travail. S'ils sont trop éloignés
   pour la mémoire libre, seule la zone de travail est remplie et la barre d'état le dit.
 - Une souris à défilement fin règle les champs de la barre d'options cran par cran.
+- Un long calcul de l'outil **Suppression** ou du **Remplissage d'après le contenu** ne fige plus la fenêtre et
+  s'annule.
+- Les photos RAW **RW2**, **ORF**, **RAF** et **CR3** gardent leurs données de prise de vue.
+- **JPEG XL** avec perte : fichiers bien plus petits et beaucoup moins de mémoire. Grands **JPEG 2000** et **PNG** :
+  moins de mémoire à l'ouverture.
+- **Sélecteur de couleur** : un code court est complété, et un nombre hors plage prend la valeur la plus proche avec une
+  alerte.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

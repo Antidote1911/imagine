@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] EXIF des RAW RW2, ORF, RAF et CR3 gardé (#7791) ; liste d'une case d'outils après 0,15 s (#4788) ; icône de l'outil Dégradé
+      ; sélecteur de couleur : code court complété, nombre hors plage ramené avec une alerte, 360° lu 0, point cliqué gardé en
+      Couleurs Web (#16739 à #16744, #19724 à #19727), série 448.
 - [x] Quitter demandé par le système pendant Tout enregistrer, une action ou un lot : la fenêtre reste ouverte jusqu'à la fin de
       l'écriture, série 447 (`savesHoldTheWindow`). Un AVIF ou un JPEG XL annulé pendant l'encodage garde l'ancien fichier
       (`abandonedAvifKeepsTheFile`).
@@ -70,8 +73,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Peinture, série 444 (`test_451_peinture.cpp`) : corrections des DNG (#18717), curseurs des échantillons (#11748, #17570,
       #22807), gomme sur une partie des couches (#20010, #17705), calque neutre en CMJN 8 bits (#17368), Flou optimisé (#7921).
 - [x] Hautes lumières écrêtées d'un RAW Bayer reconstruites (#16532), série 446 (`testRawHighlights456`). Vu sur trois vraies photos.
-- [ ] Hautes lumières RAW : ni méthode MHC, ni capteurs X-Trans.
-- [ ] Outil Suppression et validation du Remplissage d'après le contenu : encore calculés dans le fil de l'interface.
+- [x] Hautes lumières RAW : capteurs X-Trans reconstruits, série 448. La méthode MHC ne reconstruit pas, comme dans PhotoCraft.
+- [ ] Hautes lumières X-Trans : essayées sur une mosaïque fabriquée seulement, faute de vraie photo.
+- [x] Outil Suppression et validation du Remplissage d'après le contenu : un calcul long finit à part, avec Annuler, série 448
+      (`test_462_peinture.cpp`).
 - [x] `.acv`, `.alv`, `.ahu`, `.blw` ou `.hdt` trop gros : le message donne la taille du fichier et la limite (#22061), série 447.
 - [ ] Corrections d'un DNG : à essayer avec le fichier d'un vrai appareil.
 - [x] `.imagine` avec son historique écrit à part ; une commande Fichier s'arrête si un script d'enregistrement a fermé son
@@ -128,7 +133,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Enregistrement à part : pourcentage, boîte à la fermeture, PDF et OpenRaster écrits à part, série 446.
 - [x] Préférence « Enregistrer en arrière-plan » ; pourcentage et Annuler pour WebP et PDF, série 447. Écarts voulus : le document
       peut être retouché pendant l'écriture ; décochée, elle ne coupe pas la récupération.
-- [ ] AVIF et JPEG XL : pas de pourcentage, leurs bibliothèques ne disent pas où en est l'encodage.
+- [x] JPEG XL : l'avancement suit le calcul, série 448 (`jxlTellsItsProgress`).
+- [ ] AVIF : pas de pourcentage, sa bibliothèque ne dit pas où en est l'encodage.
 - [x] `imagine-cli` ne remplace pas un fichier changé par une autre application depuis sa lecture, série 447.
 - [x] Calques, série 440 (`test_437_calques.cpp`) : objets dynamiques dessinés avec les variantes du bicubique, masques compris,
       méthode gardée dans le PSD (#28339) ; texte ou objet de PSD pixellisé enregistré en pixels (#4034) ; dégradé redessiné quand
@@ -219,8 +225,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Peinture, série 434 (`test_431_peinture.cpp`) : Tampon des calques visibles, Estampiller vers le bas et Estampiller les
       calques (#217, #6999) ; « Afficher les couches en couleur » (#2385) ; tuiles 32 bits deux fois plus rapides.
 - [ ] Ctrl + Alt + E sur un groupe seul : à vérifier dans Photoshop. Il va dans le calque du dessous, comme dans PhotoCraft.
-- [ ] Anciens numéros PhotoCraft du domaine peinture, filtres, réglages et couleur : environ 536 pas encore comparés un par un. «
-      Comparé jusqu'à `e843793ed8` » (séries 189 et 190) avait laissé passer #217 et #2385.
+- [x] Anciens numéros PhotoCraft du domaine peinture, filtres, réglages et couleur : tous ont un verdict, séries 447 et 448. «
+      Conforme » veut dire que le code a été lu, pas que les deux programmes ont été comparés à l'exécution.
 - [x] Objets et sélections, série 435 : Pixelliser agit sur tous les calques choisis (#2244) ; tracés animés dans Sélectionner et
       masquer (#10506) ; bord lissé des ellipses (#11391) ; contour des formes au Recadrage en perspective (#11855) ; zone vide
       avec Déplacement basé sur le contenu (#12387).
@@ -1004,7 +1010,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       montrent les masques, série 445.
 - [x] Autre (noyau), Dispersion et Flou de l'objectif limités à la zone que montrent les masques, série 447 (3 à 4 fois plus
       rapides avec un petit masque). Lumière mesure toute l'image par définition : seule sa dernière étape est limitée.
-- [ ] Encore calculées en entier : les courbes de fusion sur un fond à demi transparent ou pour un calque Normal en Lab.
+- [x] Courbes de fusion limitées à la zone montrée, aussi sur un fond à demi transparent et en Lab, série 448 (3 à 4 fois plus
+      rapides).
+- [ ] Encore calculé en entier : un filtre dynamique avec courbes de fusion sur un fond à demi transparent.
 - [x] Couches alpha, tons directs et mode Masque suivent Taille de l'image, recadrages, rotations et symétries, comme dans PhotoCraft (série 292) ; essais
       `testChannelsFollowImage`, `channelsFollowImage`.
 - [x] En 8 bits, la forme d'un groupe en défonce suit les masques du groupe, comme en 16 et 32 bits (série 292) ; essai `testMaskedGroupKnockout`.
@@ -3147,9 +3155,12 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] WebP, JPEG XL, HEIF et AVIF passent par bandes, série 447 (`webpGoesByBands`, `testJxlBands`). À 100 Mpx, lecture : 456 Mio
       en WebP (826 avant), 708 en JPEG XL (836), 634 en HEIC (876) ; écriture : 662 en WebP (1 966), 1 322 en JPEG XL sans perte
       (1 972). Sans gain à la lecture : AVIF, WebP sans perte, JPEG XL progressif, que la bibliothèque garde entiers.
-- [ ] Encore entiers en mémoire : JPEG XL avec perte à l'écriture (environ 8 Gio pour 100 Mpx dans libjxl), JPEG 2000,
-      coefficients des JPEG progressifs, PNG entrelacés ou à palette ; à l'enregistrement, TIFF à couches séparées et à calques en
-      ordre Intel. HEIC en grille : pas essayé sur une vraie photo d'iPhone.
+- [x] À 100 Mpx, série 448 : JPEG XL avec perte écrit en 814 Mio (6 080 avant), JPEG 2000 lu en 670 Mio en tuiles ou 1 165 en
+      tuile unique (1 730), PNG entrelacé 689 (1 060).
+- [ ] Encore entiers en mémoire : JPEG XL avec perte en 32 bits ou au profil que libjxl ne décrit pas, JPEG 2000 à l'écriture,
+      coefficients des JPEG progressifs, PNG à palette ; à l'enregistrement, TIFF à couches séparées et à calques en ordre Intel.
+      HEIC en grille : pas essayé sur une vraie photo d'iPhone.
+- [ ] JPEG 2000 à tuile unique : lecture 1,5 fois plus lente depuis la série 448, au profit de la mémoire.
 - [x] TIFF à redresser lus par bandes ; ouverture des BigTIFF couverte par un essai, série 232. Fichier de 4,32 Go : série 234. Essai `testFilesByBands`.
 - [x] Écriture en BigTIFF au-delà de 4 Go, calques compris, série 234. Vérifié avec un fichier de 4,32 Go relu à l'identique et
       par libtiff. Pas essayé dans Photoshop. Essai `testFilesByBands`, avec une limite abaissée.
