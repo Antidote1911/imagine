@@ -62,6 +62,7 @@ private:
     std::function<void(const img::BlendRange&)> changed_;
     std::array<QSlider*, 4> handles_{};
     int grab_ = -1;
+    int turning_ = -1, turned_ = 0; // molette : la poignée réglée, et le morceau de cran en attente
 };
 
 class LayerStyleDialog : public QDialog {
