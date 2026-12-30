@@ -7,9 +7,17 @@
 #include "orafile.h"
 #include "psdfiles.h"
 #include "session.h"
+#include "camerarawdialog.h"
+#include "filterdialogs.h"
+#include "imageprocessor.h"
+#include "kys.h"
+#include "lensprofile.h"
+#include "toolpresets.h"
 
 #include <QImageReader>
 #include <QProgressDialog>
+
+#include <random>
 
 // Ce qui s'écrit doit se rouvrir ; toute lecture hors du fil de la fenêtre, avec Annuler
 class UiTest478Fichiers : public UiTests {
@@ -176,6 +184,63 @@ private slots:
             jpeg[merged] = bytes.mid(from, to - from);
         }
         QVERIFY(jpeg[0] == jpeg[1]);
+    }
+
+    // Les préréglages que l'interface lit elle-même, abîmés au hasard : refusés ou lus, sans planter ni boucler
+    void damagedPresetsAreReadSafely()
+    {
+        struct Kind {
+            const char* name;
+            QByteArray good;
+            std::function<bool(const QByteArray&)> read;
+        };
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("a.tpl"));
+        ToolPresetLibrary& tools = ToolPresetLibrary::instance();
+        const auto clean = qScopeGuard([&] {
+            QString error;
+            tools.resetSet(ToolPresetLibrary::Mode::Replace, error);
+        });
+        QString error;
+        QVERIFY2(tools.saveSet(file, error), qPrintable(error));
+        ImageProcessorSettings processor;
+        processor.jpeg = true;
+        img::CameraRaw raw;
+        raw.exposure = 1;
+        LensPreset lens;
+        lens.correction.vignetteAmount = 20;
+        const std::vector<Kind> kinds{
+            {"tpl", readFile(file), [&](const QByteArray& b) { return writeFile(file, b) && tools.loadSet(file, ToolPresetLibrary::Mode::Replace, error); }},
+            {"kys", "<photoshop-keyboard-shortcuts filename=\"Retouche\"><command name=\"Ouvrir\" id=\"1\"><shortcut>Ctrl+O</shortcut></command></photoshop-keyboard-shortcuts>",
+             [](const QByteArray& b) { return kys::read(b).error.isEmpty(); }},
+            {"xmp", saveCameraRawXmp(raw), [&](const QByteArray& b) { return loadCameraRawXmp(b, {}, nullptr, &error).has_value(); }},
+            {"lens", encodeLensPreset(lens), [](const QByteArray& b) { return decodeLensPreset(b).has_value(); }},
+            {"denoise", encodeDenoisePreset({}), [](const QByteArray& b) { return decodeDenoisePreset(b).has_value(); }},
+            {"processeur", processor.encode(), [](const QByteArray& b) { return ImageProcessorSettings::decode(b).has_value(); }},
+            {"processeur.xml", processor.encodeXml(), [&](const QByteArray& b) { return ImageProcessorSettings::decodeXml(b, processor).has_value(); }},
+            {"pal", "JASC-PAL\n0100\n3\n1 2 3\n4 5 6\n7 8 9\n", [](const QByteArray& b) { return colorui::readTable(b, QStringLiteral("pal")).has_value(); }},
+        };
+        std::mt19937 rng(478);
+        for (const Kind& k : kinds) {
+            QVERIFY2(!k.good.isEmpty() && k.read(k.good), k.name);
+            QElapsedTimer clock;
+            clock.start();
+            for (int i = 0; i < 400; ++i) {
+                QByteArray b = k.good;
+                for (int hits = 1 + int(rng() % 4); hits > 0 && !b.isEmpty(); --hits) {
+                    const auto at = qsizetype(rng() % size_t(b.size())), n = 1 + qsizetype(rng() % 40);
+                    switch (rng() % 5) {
+                    case 0: b[at] = char(rng()); break;
+                    case 1: b.truncate(at); break;
+                    case 2: b.remove(at, n); break;
+                    case 3: b.insert(qsizetype(rng() % size_t(b.size())), b.mid(at, n)); break;
+                    default: b.replace(at, std::min<qsizetype>(4, b.size() - at), QByteArray("\xff\xff\xff\xff999999999").mid(rng() % 2 ? 0 : 4)); break;
+                    }
+                }
+                (void)k.read(b);
+            }
+            QVERIFY2(clock.elapsed() < 60000, k.name);
+        }
     }
 
     // Plusieurs fichiers choisis dans Ouvrir en tant qu'objet dynamique : un document chacun, dans l'ordre choisi, le dernier devant ;

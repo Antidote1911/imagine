@@ -141,6 +141,7 @@
 #include "core/pngtext.h"
 #include "core/layercss.h"
 #include "core/layersvg.h"
+#include "core/psd/csh.h"
 #include "core/toolbarpreset.h"
 #include "core/path.h"
 #include "core/textblock.h"
@@ -3843,6 +3844,116 @@ static void testFileBandsComposeOnce()
             }
             CHECK(px == whole.px);
         }
+}
+
+// Un fichier abîmé au hasard, toujours de la même façon : octets changés, retirés, répétés, longueurs démesurées, fin coupée
+static std::vector<uint8_t> damaged(std::vector<uint8_t> b, std::mt19937& rng)
+{
+    for (int hits = 1 + static_cast<int>(rng() % 4); hits > 0 && !b.empty(); --hits) {
+        const size_t at = rng() % b.size(), n = std::min<size_t>(b.size() - at, 1 + rng() % 40);
+        const auto from = b.begin() + static_cast<std::ptrdiff_t>(at);
+        switch (rng() % 5) {
+        case 0: *from = static_cast<uint8_t>(rng()); break;
+        case 1: b.resize(at); break;
+        case 2: b.erase(from, from + static_cast<std::ptrdiff_t>(n)); break;
+        case 3: {
+            const std::vector<uint8_t> again(from, from + static_cast<std::ptrdiff_t>(n));
+            b.insert(b.begin() + static_cast<std::ptrdiff_t>(rng() % b.size()), again.begin(), again.end());
+            break;
+        }
+        default: {
+            const uint32_t v = std::array<uint32_t, 5>{0xffffffff, 0x7fffffff, 0x80000000, 0x00ffffff, 0}[rng() % 5];
+            for (size_t i = 0; i < 4 && at + i < b.size(); ++i) b[at + i] = static_cast<uint8_t>(v >> (24 - 8 * i));
+        }
+        }
+    }
+    return b;
+}
+
+// Préréglages abîmés : chaque lecteur les refuse ou les lit, sans planter, boucler ni croire une longueur
+static void testDamagedPresetFiles()
+{
+    using Bytes = std::vector<uint8_t>;
+    const auto text = [](const Bytes& b) { return std::string_view(reinterpret_cast<const char*>(b.data()), b.size()); };
+    struct Kind {
+        const char* name;
+        Bytes good;
+        std::function<bool(const Bytes&)> read;
+    };
+    std::vector<Kind> kinds;
+
+    atn::Report wrote;
+    std::vector<ActionStep> steps;
+    for (const char* command : {"filter.blur.gaussianBlur", "image.adjustments.invert", "layer.flattenImage"}) steps.push_back({.command = command, .values = {"4"}});
+    kinds.push_back({"atn", atn::write({ActionSet{.name = "Jeu", .actions = {Action{.name = "Action", .steps = steps}, Action{.name = "Vide"}}}}, wrote), [](const Bytes& b) {
+        atn::Report r;
+        return !atn::read(b, r).empty();
+    }});
+    abr::Report brushes;
+    kinds.push_back({"abr", abr::write(builtinBrushPresets(), brushes), [](const Bytes& b) {
+        abr::Report r;
+        return !abr::read(b, "g", r).empty();
+    }});
+    StylePreset style;
+    style.name = "Style";
+    style.style.items = {defaultEffect(FxKind::BevelEmboss), defaultEffect(FxKind::DropShadow), defaultEffect(FxKind::GradientOverlay)};
+    kinds.push_back({"asl", psd::writeAsl(std::vector{style, style}).bytes, [](const Bytes& b) { return psd::readAsl(b, "g").error.empty(); }});
+    GradientPreset gradient;
+    gradient.name = "Dégradé";
+    gradient.colors = {{.location = 0, .rgb = {1, 0, 0}}, {.location = 1, .rgb = {0, 0, 1}}};
+    kinds.push_back({"grd", *grd::exportGradients({{&gradient, {"Feu", "Chauds"}}, {&gradient, {}}}), [](const Bytes& b) {
+        std::string why;
+        (void)grd::readLibrary(b);
+        return grd::importGradients(b, "g", {}, &why).has_value();
+    }});
+    const Pattern tile{"Motif", 20, 30, Bytes(20 * 30 * 4, 90)};
+    kinds.push_back({"pat", psd::writePat(std::vector{&tile, &tile}).bytes, [](const Bytes& b) { return psd::readPat(b).error.empty(); }});
+    psd::Writer shapes;
+    shapes.tag("cush");
+    shapes.u32(2);
+    shapes.u32(2);
+    for (int k = 0; k < 2; ++k) {
+        psd::writeUnicode(shapes, "Plaque", true);
+        while (shapes.out.size() % 4) shapes.u8(0);
+        psd::Writer body;
+        body.u8(2);
+        body.tag("id");
+        for (const int v : {10, 20, 110, 220}) body.i32(v);
+        for (const uint8_t b : psd::writePath(rectShape(0, 0, 200, 100), 200, 100)) body.u8(b);
+        while (body.out.size() % 4) body.u8(0);
+        shapes.u32(1);
+        shapes.u32(static_cast<uint32_t>(body.out.size()));
+        for (const uint8_t b : body.out) shapes.u8(b);
+    }
+    kinds.push_back({"csh", shapes.out, [](const Bytes& b) { return psd::readCsh(b).error.empty(); }});
+    const FxContour cone{"Cône", {{0.f, 0.f}, {128 / 255.f, 1.f}, {1.f, 0.f}}, true};
+    kinds.push_back({"shc", psd::writeShc({cone, cone}), [](const Bytes& b) { return psd::readShc(b).error.empty(); }});
+    for (const SwatchFormat f : kSwatchFormats)
+        if (swatchCanRead(f))
+            kinds.push_back({swatchExtension(f), writeSwatches(defaultSwatches(), f).bytes, [name = std::string("a.") + swatchExtension(f)](const Bytes& b) { return !readSwatches(b, name).error; }});
+    LutFile lut;
+    lut.size = 4;
+    lut.data.assign(4 * 4 * 4 * 3, 0.5f);
+    const std::string cube = writeCube(lut);
+    for (const char* name : {"a.cube", "a.3dl", "a.look"})
+        kinds.push_back({name, Bytes(cube.begin(), cube.end()), [name, text](const Bytes& b) { return parseLutFile(name, text(b)).has_value(); }});
+    ToolbarPreset bar;
+    bar.toolbar = {{{{'m', 'o', 'v', 'e'}, "V"}}, {{{'p', 'c', 't', 'l'}, "P"}}};
+    kinds.push_back({"tbr", encodeToolbarPreset(bar), [](const Bytes& b) {
+        ToolbarPreset p;
+        return decodeToolbarPreset(b.data(), b.size(), p);
+    }});
+
+    std::mt19937 rng(478);
+    for (const Kind& k : kinds) {
+        if (std::string_view(k.name) != "a.3dl" && std::string_view(k.name) != "a.look") {
+            if (!k.read(k.good)) std::printf("%s illisible\n", k.name);
+            CHECK(!k.good.empty() && k.read(k.good));
+        }
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < 1500; ++i) (void)k.read(damaged(k.good, rng));
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
+    }
 }
 
 static void testZip()
@@ -62133,7 +62244,8 @@ static void testEllipseEdge()
     X(testPsdNestingCanReopen) \
     X(testNativeLimitsCanReopen) \
     X(testZipStopsBeforeItsLimit) \
-    X(testFileBandsComposeOnce)
+    X(testFileBandsComposeOnce) \
+    X(testDamagedPresetFiles)
 
 // Sans argument : tous les essais, à la suite. -functions les nomme ; des noms ne jouent que ceux-là
 int main(int argc, char** argv)
