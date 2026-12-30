@@ -3210,8 +3210,9 @@ private slots:
         QCOMPARE(mask(), (img::Rect{17, 10, 20, 20}));
         QCOMPARE(d.layer(adj).vmask->path.controlBounds()->at(0), 17.);
         QCOMPARE(pixels(), (img::Rect{10, 10, 20, 20}));
-        d.layer(adj).mask->pixels.fillRect({37, 10, 20, 20}, {0, 0, 0, 255}); // 17 à 57 : le centre commun est à 37
-        d.layer(adj).mask->pixels.fillRect({17, 10, 20, 20}, {255, 255, 255, 255});
+        img::LayerMask& moved = *d.layer(adj).mask; // un déplacement entier change la place du masque, pas ses tuiles
+        moved.pixels.fillRect(img::Rect{37, 10, 20, 20}.translated(-moved.x, -moved.y), {0, 0, 0, 255}); // 17 à 57 : le centre commun est à 37
+        moved.pixels.fillRect(img::Rect{17, 10, 20, 20}.translated(-moved.x, -moved.y), {255, 255, 255, 255});
         s->turnLayer(img::Turn::FlipHorizontal);
         const auto turned = *d.layer(adj).vmask->path.controlBounds();
         QVERIFY(turned[2] - turned[0] == 20 && mask().w == 20);
