@@ -8982,6 +8982,55 @@ static void testFillsSpreadOverTiles476()
 }
 
 // Gomme magique : l'effacement réparti sur les tuiles et la région, contre la formule appliquée pixel par pixel
+static void testFirstDabFollowsStroke487()
+{
+    // Une pointe plate qui suit le trait : le premier tampon attend le mouvement, un clic garde l'angle de la pointe
+    // (PhotoCraft #35266)
+    for (const BrushControl control : {BrushControl::Direction, BrushControl::InitialDirection}) {
+        BrushSettings b;
+        b.size = 40;
+        b.hardness = 1;
+        b.roundness = 0.2f;
+        b.spacing = 2;
+        b.shapeDynamics.enabled = true;
+        b.shapeDynamics.angle.control = control;
+        const auto alpha = [](const Plane& p, int x, int y) { return static_cast<int>(p.pixels.pixel(x - p.x, y - p.y).a); };
+        const auto run = [&](bool moves, bool airbrush) {
+            Plane plane;
+            BrushSettings s = b;
+            s.buildUp = airbrush;
+            BrushStroke stroke(plane, s, Rgba8{0, 0, 0, 255}, false, {0, 0, 200, 300});
+            stroke.aimFirst();
+            stroke.begin(100, 50, 1);
+            CHECK(stroke.holdsFirst() == !airbrush);
+            CHECK((alpha(plane, 112, 50) > 0) == airbrush);
+            if (moves) stroke.lineTo(100, 60, 1);
+            stroke.lineTo(100, moves ? 200 : 50, 1);
+            CHECK(stroke.holdsFirst() == (!airbrush && !moves));
+            stroke.finish();
+            CHECK(!stroke.holdsFirst());
+            return plane;
+        };
+        const Plane moved = run(true, false), clicked = run(false, false), air = run(true, true);
+        CHECK(alpha(moved, 100, 36) == 255 && alpha(moved, 112, 50) == 0); // debout, le long du trait
+        CHECK(alpha(moved, 100, 116) == 255 && alpha(moved, 112, 130) == 0);
+        CHECK(alpha(clicked, 100, 36) == 0 && alpha(clicked, 112, 50) == 255);
+        CHECK(alpha(air, 112, 50) == 255); // l'Aérographe pose dès l'appui
+        for (const bool moves : {true, false}) {
+            Plane plane;
+            MixerState state;
+            state.load({0, 0, 0, 1});
+            const Mask none;
+            MixerStroke stroke(plane, nullptr, b, {.wet = 0, .load = 1, .mix = 0, .flow = 1}, state, {0, 0, 200, 300}, none, false);
+            stroke.begin(100, 50);
+            CHECK(stroke.holdsFirst() && alpha(plane, 100, 50) == 0);
+            if (moves) stroke.lineTo(100, 200);
+            stroke.finish();
+            CHECK((alpha(plane, 100, 36) > 0) == moves && (alpha(plane, 112, 50) > 0) == !moves);
+        }
+    }
+}
+
 static void testExtrudePyramids481()
 {
     // Pyramides d'Extrusion : quatre faces mesurées par PhotoCraft (#29799), en haut, à gauche, à droite et en bas
@@ -9016,6 +9065,7 @@ static void testExtrudePyramids481()
                 else CHECK(v == 0);
             }
         CHECK(levels.size() == 4);
+        if (levels.size() != 4) return std::pair{0.f, 0.f};
         const std::vector<int> v(levels.begin(), levels.end()); // en bas, à droite, à gauche, en haut
         int left = cell.x, right = cell.right() - 1, top = cell.y, bottom = cell.bottom() - 1;
         for (int y = cell.y; y < cell.bottom(); ++y)
@@ -62495,6 +62545,7 @@ static void testEllipseEdge()
     X(testSmoothingPerSampleAndCorners) \
     X(testHeldBrushKeepsItsArc476) \
     X(testMagicErasePixelByPixel476) \
+    X(testFirstDabFollowsStroke487) \
     X(testExtrudePyramids481) \
     X(testLensBlurNoise481) \
     X(testFillsSpreadOverTiles476) \
