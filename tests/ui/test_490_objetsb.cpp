@@ -203,6 +203,43 @@ private slots:
         QCOMPARE(tints.size(), size_t{1});
         d.reject();
     }
+
+    // Pixelliser › Tous les calques : grisé avec des calques de pixels, des groupes et des réglages ; un texte, une forme, un
+    // remplissage ou un masque vectoriel le propose, quel que soit le calque actif (PhotoCraft #30595)
+    void rasterizeAllFollowsEveryLayer()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = open(w);
+        QVERIFY(canvas);
+        Session* s = canvas->session();
+        QAction* all = w.command(QStringLiteral("layer.rasterize.allLayers"));
+        s->addLayer();
+        QTRY_VERIFY(!all->isEnabled());
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+        QTRY_VERIFY(!all->isEnabled());
+        const int base = s->history().index();
+        const std::vector<std::function<void()>> kinds = {
+            [&] {
+                img::Path p;
+                p.subpaths = {img::Subpath{.closed = true, .knots = {img::Knot::corner(10, 10), img::Knot::corner(60, 10), img::Knot::corner(60, 60)}}};
+                s->newShapeLayer(p, img::ToolColor(img::Rgba8{255, 0, 0, 255}), QStringLiteral("Forme"));
+            },
+            [&] { w.command(QStringLiteral("layer.vectorMask.revealAll"))->trigger(); },
+        };
+        for (const auto& make : kinds) {
+            make();
+            QTRY_VERIFY(all->isEnabled());
+            for (int i = 0; i < s->doc().layerCount(); ++i) {
+                s->setActiveLayer(i);
+                QTRY_VERIFY(all->isEnabled());
+            }
+            all->trigger();
+            QTRY_VERIFY(!all->isEnabled());
+            s->jumpTo(base);
+            QTRY_VERIFY(!all->isEnabled());
+        }
+        s->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest490ObjetsB> registered;
