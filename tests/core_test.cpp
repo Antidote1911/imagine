@@ -34621,6 +34621,14 @@ static void testVariables()
     CHECK(readDataSets(vars, "DataSet,Title,Badge,Photo\nUn,A,true,p\nTrois,B,true,q\n", {false, true, 0}, sets, pb));
     CHECK(sets.size() == 2 && sets[0].name == "Ensemble de données 3" && sets[1].name == "Trois");
     vars.dataSets.clear();
+    // Deux lignes d'un même fichier n'ont pas le même nom : le suivant libre, sans refus
+    CHECK(readDataSets(vars, "DataSet,Title,Badge,Photo\nEnsemble de données 2,A,true,p\nUn,B,true,q\nUn,C,true,r\n\" \",D,true,s\n", {true, true, 0}, sets, pb));
+    CHECK(sets.size() == 4 && sets[0].name == "Ensemble de données 2" && sets[1].name == "Un" && sets[2].name == "Ensemble de données 3" && sets[3].name == "Ensemble de données 4");
+    CHECK(readDataSets(vars, "DataSet,Title,Badge,Photo\nEnsemble de données 2,A,true,p\n\" \",B,true,q\n", {true, true, 0}, sets, pb) && sets[1].name == "Ensemble de données 3");
+    // Une tabulation entre guillemets n'est pas un séparateur
+    Variables tabbed;
+    tabbed.defs = {{"A\tB", 1, VarKind::Text}, {"C", 2, VarKind::Text}};
+    CHECK(readDataSets(tabbed, "\"A\tB\",C\nx,y\n", {}, sets, pb) && sets.size() == 1 && sets[0].get("C")->text == "y");
     // Refus
     CHECK(!readDataSets(vars, " \n\n", {}, sets, pb) && pb.kind == K::EmptyFile);
     CHECK(!readDataSets(vars, "Title,Badge\nA,true\n", {}, sets, pb) && pb.kind == K::TooFewNames);

@@ -353,7 +353,16 @@ bool readDataSets(const Variables& vars, std::string_view text, const DataImport
         return false;
     }
     const std::string_view headerLine = records[at++];
-    const char delim = opts.delimiter ? opts.delimiter : headerLine.find('\t') != std::string_view::npos ? '\t' : ',';
+    // Une tabulation entre guillemets appartient à un nom : elle ne sépare rien
+    const auto tabbed = [](std::string_view line) {
+        bool quoted = false;
+        for (const char c : line) {
+            if (c == '"') quoted = !quoted;
+            else if (c == '\t' && !quoted) return true;
+        }
+        return false;
+    };
+    const char delim = opts.delimiter ? opts.delimiter : tabbed(headerLine) ? '\t' : ',';
     const std::vector<std::string> header = splitCsv(headerLine, delim);
     const bool firstIsVariable = !header.empty() && vars.def(header.front());
     const bool nameOnly = !firstIsVariable && !header.empty() && labelsNameColumn(header.front());
@@ -382,7 +391,7 @@ bool readDataSets(const Variables& vars, std::string_view text, const DataImport
     std::set<std::string> taken;
     if (!opts.replace)
         for (const DataSet& d : vars.dataSets) taken.insert(d.name);
-    size_t row = 0;
+    size_t row = 0, number = kept;
     for (; at < records.size(); ++at) {
         const std::string_view record = records[at];
         // Une ligne d'espaces est vide, mais une qui a un séparateur est une ligne de valeurs vides
@@ -398,8 +407,13 @@ bool readDataSets(const Variables& vars, std::string_view text, const DataImport
             return false;
         }
         DataSet set;
-        const std::string numbered = replaceArg(numberedName, std::to_string(kept + place));
-        set.name = opts.firstColumnNames && !cells.empty() && !blank(cells.front()) && !taken.count(cells.front()) ? cells.front() : numbered;
+        // Deux ensembles d'une importation n'ont jamais le même nom : le numéro suit la place, ou passe à la suivante libre
+        if (opts.firstColumnNames && !blank(cells.front()) && !taken.count(cells.front())) set.name = cells.front();
+        else {
+            number = std::max(number + 1, kept + place);
+            while (taken.count(set.name = replaceArg(numberedName, std::to_string(number)))) ++number;
+        }
+        taken.insert(set.name);
         for (size_t k = 0; k < named.size(); ++k) {
             const VariableDef* def = vars.def(named[k]);
             const std::string& cell = cells[start + k];
