@@ -564,6 +564,195 @@ std::vector<float> edgeCoverage(const Map& s)
     return out;
 }
 
+// Biseaux ciselés : un pixel de bord lissé place le bord droit qui le coupe, d'après sa couverture et sa direction, et les pixels
+// voisins mesurent jusqu'à ce bord. Les facettes d'un bord oblique restent alors planes, sans suivre l'escalier des pixels
+// (PhotoCraft #1926, distance.rs)
+struct SharpEdge {
+    float offset = 0;                // du centre du pixel au bord, positif dans la forme
+    std::array<float, 2> normal{}; // vers l'intérieur ; nulle : aucune direction
+    // Distance au bord depuis le pixel (dx, dy) plus loin. Le pixel voit le bord comme une droite jusqu'à la moitié de l'écart
+    // entre deux pixels de bord, au-delà il n'en voit que le bout
+    std::optional<float> distance(float dx, float dy, bool in) const
+    {
+        if (normal[0] == 0 && normal[1] == 0) return std::nullopt;
+        const float across = (offset + dx * normal[0] + dy * normal[1]) * (in ? 1.f : -1.f);
+        if (!(across > 0)) return std::nullopt;
+        return std::hypot(across, std::max(std::abs(dy * normal[0] - dx * normal[1]) - 0.75f, 0.f));
+    }
+};
+
+// Un bord droit à la distance r du centre couvre 1/2 − r/u du pixel tant qu'il coupe deux côtés opposés, et
+// ((u + v)/2 − r)² / (2uv) quand il n'en prend qu'un coin
+float edgeOffset(std::array<float, 2> n, float a)
+{
+    if (!std::isfinite(a)) return 0;
+    const float u = std::max(std::abs(n[0]), std::abs(n[1])), v = std::min(std::abs(n[0]), std::abs(n[1]));
+    const float c = std::clamp(a > 0.5f ? 1 - a : a, 0.f, 0.5f), corner = u > 0 ? v / (2 * u) : 0;
+    const float r = c >= corner ? (0.5f - c) * u : 0.5f * (u + v) - std::sqrt(2 * u * v * c);
+    return a > 0.5f ? r : -r;
+}
+
+struct SharpEdges {
+    struct At {
+        uint32_t i;
+        float cover;
+        SharpEdge edge;
+    };
+    int w = 0, h = 0;
+    std::vector<uint32_t> slot; // 0 : aucun, k : le k-ième
+    std::vector<At> pixels;
+    const SharpEdge* get(size_t i) const { return !slot.empty() && slot[i] ? &pixels[slot[i] - 1].edge : nullptr; }
+    const SharpEdge* at(int x, int y) const { return x < 0 || y < 0 || x >= w || y >= h ? nullptr : get(static_cast<size_t>(y) * w + x); }
+};
+
+// Les pixels couverts en partie qui touchent à la fois un pixel vide et un pixel plein ; un bord net ou très flou n'en a pas
+SharpEdges sharpEdges(const Map& s)
+{
+    SharpEdges out{s.w, s.h, {}, {}};
+    const std::vector<float> cover = edgeCoverage(s);
+    if (cover.empty() || cover.size() >= UINT32_MAX) return out;
+    const auto index = [&](int x, int y) { return static_cast<size_t>(y) * s.w + x; };
+    const auto at = [&](int x, int y) { return cover[index(std::clamp(x, 0, s.w - 1), std::clamp(y, 0, s.h - 1))]; };
+    std::vector<std::vector<SharpEdges::At>> rows(static_cast<size_t>(s.h));
+    parallelRows(s.h, s.v.size(), [&](int y) {
+        for (int x = 0; x < s.w; ++x) {
+            const size_t i = index(x, y);
+            const float c = cover[i];
+            if (!inside(s.v[i]) || c >= 1 - kInsideEps) continue;
+            bool empty = false, full = false;
+            for (int v = std::max(0, y - 1); v <= std::min(s.h - 1, y + 1); ++v)
+                for (int u = std::max(0, x - 1); u <= std::min(s.w - 1, x + 1); ++u) {
+                    if (u == x && v == y) continue;
+                    empty |= !inside(s.v[index(u, v)]);
+                    full |= cover[index(u, v)] >= 1 - kInsideEps;
+                }
+            if (!empty || !full) continue;
+            const float gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1));
+            const float gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1));
+            const float len = std::hypot(gx, gy);
+            const std::array<float, 2> n = len > 1e-6f ? std::array{gx / len, gy / len} : std::array{0.f, 0.f};
+            rows[static_cast<size_t>(y)].push_back({static_cast<uint32_t>(i), c, {edgeOffset(len > 1e-6f ? n : std::array{1.f, 0.f}, c), n}});
+        }
+    });
+    for (const auto& row : rows) out.pixels.insert(out.pixels.end(), row.begin(), row.end());
+    if (out.pixels.empty()) return out;
+    out.slot.resize(s.v.size());
+    for (size_t k = 0; k < out.pixels.size(); ++k) out.slot[out.pixels[k].i] = static_cast<uint32_t>(k + 1);
+
+    // Le dégradé 3 × 3 donne la direction à un ou deux degrés près, avec une erreur régulière qui se verrait. La droite par les
+    // points de bord des pixels voisins la donne bien mieux ; là où ils ne sont pas alignés (angles, courbes serrées), il reste
+    const std::vector<SharpEdges::At> before = out.pixels;
+    const auto point = [&](const SharpEdges::At& p) {
+        return std::array{static_cast<float>(p.i % static_cast<uint32_t>(s.w)) - p.edge.offset * p.edge.normal[0], static_cast<float>(p.i / static_cast<uint32_t>(s.w)) - p.edge.offset * p.edge.normal[1]};
+    };
+    constexpr int kAround = 3;
+    parallelRows(static_cast<int>(before.size()), before.size() * 32, [&](int k) {
+        SharpEdges::At& pixel = out.pixels[static_cast<size_t>(k)];
+        const SharpEdge e = pixel.edge;
+        const int x = static_cast<int>(pixel.i % static_cast<uint32_t>(s.w)), y = static_cast<int>(pixel.i / static_cast<uint32_t>(s.w));
+        std::array<std::array<float, 2>, (2 * kAround + 1) * (2 * kAround + 1)> near;
+        size_t n = 0;
+        std::array<float, 2> mean{};
+        for (int dy = -kAround; dy <= kAround; ++dy)
+            for (int dx = -kAround; dx <= kAround; ++dx) {
+                if (dx * dx + dy * dy > kAround * kAround || x + dx < 0 || y + dy < 0 || x + dx >= s.w || y + dy >= s.h) continue;
+                const uint32_t j = out.slot[index(x + dx, y + dy)];
+                if (!j || before[j - 1].edge.normal[0] * e.normal[0] + before[j - 1].edge.normal[1] * e.normal[1] <= 0.9f) continue;
+                near[n] = point(before[j - 1]);
+                mean[0] += near[n][0], mean[1] += near[n][1];
+                ++n;
+            }
+        if (n < 3) return;
+        const float count = static_cast<float>(n);
+        mean[0] /= count, mean[1] /= count;
+        float sxx = 0, sxy = 0, syy = 0;
+        for (size_t j = 0; j < n; ++j) {
+            const float dx = near[j][0] - mean[0], dy = near[j][1] - mean[1];
+            sxx += dx * dx, sxy += dx * dy, syy += dy * dy;
+        }
+        // L'étalement des points le long de la droite, et en travers
+        const float half = 0.5f * (sxx + syy), root = std::sqrt(0.25f * (sxx - syy) * (sxx - syy) + sxy * sxy);
+        if (!(std::sqrt(std::max((half + root) / count, 0.f)) > 0.7f && std::sqrt(std::max((half - root) / count, 0.f)) < 0.1f)) return;
+        const float angle = 0.5f * std::atan2(2 * sxy, sxx - syy);
+        std::array<float, 2> normal{-std::sin(angle), std::cos(angle)};
+        if (normal[0] * e.normal[0] + normal[1] * e.normal[1] < 0) normal = {-normal[0], -normal[1]};
+        pixel.edge = {edgeOffset(normal, pixel.cover), normal};
+    });
+    return out;
+}
+
+// Du pixel (x, y) au bord dont (qx, qy) est le pixel le plus proche : la plus petite distance aux pixels de bord autour du pied de
+// la perpendiculaire, exacte pour un bord droit
+std::optional<float> sharpDistance(const SharpEdges& sharp, int x, int y, int qx, int qy, bool in)
+{
+    const SharpEdge* e = sharp.at(qx, qy);
+    if (!e) return std::nullopt;
+    std::optional<float> best = e->distance(static_cast<float>(x - qx), static_cast<float>(y - qy), in);
+    if (!best) return best;
+    const float away = e->offset + static_cast<float>(x - qx) * e->normal[0] + static_cast<float>(y - qy) * e->normal[1];
+    const int fx = static_cast<int>(std::round(static_cast<float>(x) - away * e->normal[0])), fy = static_cast<int>(std::round(static_cast<float>(y) - away * e->normal[1]));
+    for (int v = fy - 2; v <= fy + 2; ++v)
+        for (int u = fx - 2; u <= fx + 2; ++u)
+            if (const SharpEdge* o = sharp.at(u, v))
+                if (const auto d = o->distance(static_cast<float>(x - u), static_cast<float>(y - v), in)) best = std::min(*best, *d);
+    return best;
+}
+
+// distInside et distOutside d'un biseau ciselé ; reach : au-delà, la rampe est finie et la distance ne s'affine pas
+std::pair<std::vector<float>, std::vector<float>> bevelDistances(const Map& s, float reach)
+{
+    const SharpEdges sharp = sharpEdges(s);
+    if (sharp.pixels.empty()) return {distInside(s), distOutside(s, Metric::Euclidean)};
+    reach += 2;
+    const auto split = [&](uint32_t i) { return std::pair{static_cast<int>(i % static_cast<uint32_t>(s.w)), static_cast<int>(i / static_cast<uint32_t>(s.w))}; };
+    auto [din, hole] = edtNearest([&](size_t i) { return !inside(s.v[i]); }, s.w, s.h, s.ox, s.oy);
+    parallelRows(s.h, s.v.size(), [&, &din = din, &hole = hole](int y) {
+        for (int x = 0; x < s.w; ++x) {
+            const size_t i = static_cast<size_t>(y) * s.w + x;
+            const float d = din[i];
+            if (!inside(s.v[i])) {
+                din[i] = -0.5f;
+                continue;
+            }
+            if (const SharpEdge* e = sharp.get(i)) {
+                din[i] = e->offset;
+                continue;
+            }
+            din[i] = d - 0.5f;
+            if (d > reach) continue;
+            // Le pixel de bord voisin du pixel vide le plus proche, et le plus proche de celui-ci
+            const auto [ox, oy] = split(hole[i]);
+            int qx = -1, qy = 0, least = std::numeric_limits<int>::max();
+            for (int v = oy - 1; v <= oy + 1; ++v)
+                for (int u = ox - 1; u <= ox + 1; ++u)
+                    if (const int far = (u - x) * (u - x) + (v - y) * (v - y); far < least && sharp.at(u, v)) qx = u, qy = v, least = far;
+            if (qx >= 0)
+                if (const auto fine = sharpDistance(sharp, x, y, qx, qy, true)) din[i] = std::min(din[i], *fine);
+        }
+    });
+    auto [dout, near] = edtNearest([&](size_t i) { return inside(s.v[i]); }, s.w, s.h, s.ox, s.oy);
+    parallelRows(s.h, s.v.size(), [&, &dout = dout, &near = near](int y) {
+        for (int x = 0; x < s.w; ++x) {
+            const size_t i = static_cast<size_t>(y) * s.w + x;
+            const float d = dout[i];
+            if (const SharpEdge* e = sharp.get(i)) {
+                dout[i] = -e->offset;
+                continue;
+            }
+            if (inside(s.v[i])) {
+                dout[i] = -0.5f;
+                continue;
+            }
+            const SharpEdge* e = sharp.get(near[i]);
+            dout[i] = d - (e ? e->offset : std::min(s.v[near[i]], 1.f) - 0.5f);
+            if (!e || d > reach) continue;
+            const auto [qx, qy] = split(near[i]);
+            if (const auto fine = sharpDistance(sharp, x, y, qx, qy, false)) dout[i] = *fine;
+        }
+    });
+    return {std::move(din), std::move(dout)};
+}
+
 // Contours intérieurs et centrés, au chanfrein. Comme Photoshop, le bord lissé d'une courbe n'est placé que par sa couverture,
 // sans chercher sa direction (PhotoCraft #26184)
 std::vector<float> strokeInsideDistance(const Map& s, const std::vector<float>& coverage, bool raster)
@@ -1180,10 +1369,10 @@ Map bevelHeight(const Map& shape, const Effect& b, const BevelGeom& g, Rect rect
         tent(h, g.width);
     } else {
         // Distances au bord, placé par la couverture des pixels du bord
-        const std::vector<float> din = distInside(shape), dout = distOutside(shape, Metric::Euclidean);
+        const auto [din, dout] = bevelDistances(shape, size);
         const bool soft = g.chiselSoft > 0;
         h = Map(shape.w, shape.h, 0);
-        eachRow(h.w, h.h, [&](size_t from, size_t to) {
+        eachRow(h.w, h.h, [&, &din = din, &dout = dout](size_t from, size_t to) {
             for (size_t i = from; i < to; ++i) h.v[i] = bevelChiselH(g.paint, size, din[i], dout[i], soft);
         });
         if (soft && g.paint == BevelPaint::Both) tent(h, g.chiselSoft);

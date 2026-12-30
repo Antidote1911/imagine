@@ -37,8 +37,8 @@ constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 // La version 1 ne connaît pas les calques de filtre, la 2 les cartes de Dispersion prises dans le document, la 3 les masques
 // composés, la 4 les masques dynamiques, la 5 les plages de fusion par courbes, la 6 les liens par propriété, la 7 les filtres
 // ajoutés après la Dispersion, la 8 l'historique, la 9 les filtres de plus de trois réglages, la 10 le lien
-// d'un masque filtrant, la 11 la carte de profondeur d'un Flou de l'objectif en calque de filtre. Un fichier porte la plus petite version qui suffit à le lire.
-constexpr uint32_t kVersion = 12;
+// d'un masque filtrant, la 11 la carte de profondeur d'un Flou de l'objectif en calque de filtre, la 12 le calque Développement RAW. Un fichier porte la plus petite version qui suffit à le lire.
+constexpr uint32_t kVersion = 13;
 constexpr uint64_t kSliceRank = uint64_t{1} << 63;
 constexpr uint32_t kVersionWithHistory = 9; // au moins, pour un document qui garde son historique
 
@@ -1296,9 +1296,18 @@ std::optional<BlendCurves> readBlendCurves(Reader& c)
     return BlendCurves(std::move(set));
 }
 
+// Un calque Développement RAW, du document ou du contenu d'un objet dynamique : une version antérieure dirait le fichier endommagé
+bool hasDevelopLayer(const Document& doc)
+{
+    return std::ranges::any_of(doc.layers(), [](const Layer& l) {
+        return (l.adjustment && l.adjustment->kind == Adjustment::Kind::CameraRaw) || (l.smart && l.smart->contents && hasDevelopLayer(*l.smart->contents));
+    });
+}
+
 // La version d'un document est la plus ancienne qui le montre juste
 uint32_t versionOf(const Document& doc)
 {
+    if (hasDevelopLayer(doc)) return 13;
     if (std::ranges::any_of(doc.layers(), hasDepthLink)) return 12;
     uint32_t version = sharesProperties(doc.layers()) ? 7 : hasBlendCurves(doc) ? 6 : 1;
     if (version == 7 && std::ranges::any_of(doc.layers(), [](const Layer& l) { return l.shared && (l.shared.parts & ShareFilterMask); })) return 11;
@@ -4488,7 +4497,13 @@ bool encodeDocument(const Document& doc, const StoredHistory& history, uint64_t 
     if (std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.video != nullptr; })) storeVideo(stored);
     {
         const ProgressPart part(0, 0.5);
-        writeDocument(w, stored, thumbnailPng, std::max(kVersionWithHistory, versionOf(stored)));
+        uint32_t version = std::max(kVersionWithHistory, versionOf(stored));
+        // Un état qui a un calque Développement RAW compte aussi, même si l'image ne l'a plus
+        const auto develops = [](const StoredState& s) { return hasDevelopLayer(s.doc); };
+        if (std::ranges::any_of(history.states, develops) || std::ranges::any_of(history.snapshots, develops, &StoredSnapshot::state) ||
+            std::ranges::any_of(history.branches, [&](const StoredBranch& b) { return std::ranges::any_of(b.states, develops); }))
+            version = std::max(version, 13u);
+        writeDocument(w, stored, thumbnailPng, version);
     }
     const ProgressPart part(0.5, 1);
     HistorySaved told;

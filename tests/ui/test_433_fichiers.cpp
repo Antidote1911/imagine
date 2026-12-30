@@ -366,9 +366,9 @@ private slots:
             QVERIFY2(!key.isEmpty(), qPrintable(a->text()));
             letters << key.toString();
         }
-        QCOMPARE(rows, 19);
+        QCOMPARE(rows, 20);
         letters.removeDuplicates();
-        QCOMPARE(letters.size(), 19);
+        QCOMPARE(letters.size(), 20);
         QCOMPARE(QKeySequence::mnemonic(w.command(QStringLiteral("layer.newAdjustmentLayer.curves"))->text()), QKeySequence(Qt::ALT | Qt::Key_O));
     }
 

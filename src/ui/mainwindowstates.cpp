@@ -655,8 +655,7 @@ void MainWindow::updateActions()
         const bool chosen = c && !c->selectedGuides().empty();
         commands_[QStringLiteral("view.clearSelectedGuides")]->setEnabled(chosen);
         commands_[QStringLiteral("view.editSelectedGuides")]->setEnabled(chosen);
-        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-        commands_[QStringLiteral("view.newGuidesFromShape")]->setEnabled(l && l->visible && l->shape && l->vmask && l->vmask->path.controlBounds().has_value()); // PhotoCraft #30853
+        commands_[QStringLiteral("view.newGuidesFromShape")]->setEnabled(s && !s->guideShapes().empty()); // PhotoCraft #30853
         // Les cibles du magnétisme suivent la case Magnétisme, comme dans Photoshop
         for (const char* id : {"view.snapTo.guides", "view.snapTo.grid", "view.snapTo.layers", "view.snapTo.slices", "view.snapTo.documentBounds",
                                "view.snapTo.all", "view.snapTo.none"})
@@ -763,7 +762,7 @@ void MainWindow::updateActions()
                                           {"vibrance", img::Adjustment::Kind::Vibrance}, {"hueSaturation", img::Adjustment::Kind::HueSaturation}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
                                           {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"blackWhite", img::Adjustment::Kind::BlackWhite}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
                                           {"invert", img::Adjustment::Kind::Invert}, {"threshold", img::Adjustment::Kind::Threshold}, {"posterize", img::Adjustment::Kind::Posterize}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
-                                          {"grain", img::Adjustment::Kind::Grain}, {"gradientMap", img::Adjustment::Kind::GradientMap}, {"colorLookup", img::Adjustment::Kind::ColorLookup}})
+                                          {"grain", img::Adjustment::Kind::Grain}, {"rawDevelop", img::Adjustment::Kind::CameraRaw}, {"gradientMap", img::Adjustment::Kind::GradientMap}, {"colorLookup", img::Adjustment::Kind::ColorLookup}})
             commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
         for (const char* id : {"layer.newFillLayer.solidColor", "layer.newFillLayer.gradient", "layer.newFillLayer.pattern"})
             commands_[QLatin1String(id)]->setEnabled(fillLayerAllowed(s));
@@ -1249,7 +1248,7 @@ void MainWindow::updateActions()
     const std::vector<int> picked = s ? s->doc().selectedLayers() : std::vector<int>{};
     // Calque › Supprimer nomme la cible, y compris si aucun calque n'est choisi (PhotoCraft #30493).
     const bool plainGroup = layer && layer->group && !layer->artboard && !layer->frame;
-    if (s && s->deletionLocked()) commands_[QStringLiteral("layer.delete")]->setEnabled(false);
+    if (s && (s->deletionLocked() || s->deletesEveryLayer())) commands_[QStringLiteral("layer.delete")]->setEnabled(false);
     commands_[QStringLiteral("layer.delete")]->setText(s && picked.size() != 1 ? tr("Calques") : plainGroup ? tr("Groupe") : tr("Calque"));
     // Arrière-plan d'après un calque : un seul calque choisi (PhotoCraft #17306), ni groupe ni réglage
     commands_[QStringLiteral("layer.new.backgroundFromLayer")]->setEnabled(s && !s->doc().hasBackground() && layer && picked.size() < 2 && !layer->group &&
@@ -1561,6 +1560,25 @@ bool MainWindow::greyedWhileTyping(const QString& id)
         const QLatin1String n(name);
         return row.startsWith(n) && (row.size() == n.size() || row[n.size()] == QLatin1Char('.'));
     });
+}
+
+// PhotoCraft 26949244a8. Une action rejouée ne s'arrête pas pour elle.
+void MainWindow::notePatternPreview()
+{
+    const QString key = QStringLiteral("dialogs/patternPreviewSkip");
+    if (actionsPanel_->playing() || QSettings().value(key).toBool()) return;
+    auto* box = new QMessageBox(QMessageBox::Information, tr("Aperçu du motif"),
+                                tr("La transformation de calques de pixels dans l'Aperçu du motif peut donner des résultats inattendus. "
+                                   "Pour de meilleurs résultats, utilisez des objets dynamiques."),
+                                QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("patternPreviewNote"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box->setCheckBox(skip);
+    connect(box, &QDialog::finished, this, [skip, key] {
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    });
+    box->open();
 }
 
 // Aperçu du motif : impossible à mettre en marche devant des plans de travail (PhotoCraft #32399)

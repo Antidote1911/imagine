@@ -755,6 +755,7 @@ signals:
     void removeWaitingChanged(int strokes);
     void contentMoveBoxChanged(bool up); // boîte de Transformer en cas de dépôt posée ou retirée
     void rulerMenuRequested(QPoint globalPos);
+    void shapeChosen(const img::ShapePreset& shape); // forme prédéfinie déposée hors du document : l'outil la prend
     void moveToolRequested(); // clic sur la partie vide d’un plan de travail
     void artboardToolRequested(); // outil Déplacement : appui sur l'étiquette du nom d'un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
@@ -778,6 +779,7 @@ protected:
     // Dégradé glissé depuis le panneau Dégradés et déposé sur l'image (canvasgradient.cpp) ; les autres dépôts vont à la fenêtre
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
+    bool shapeForTool(QPointF pos) const;
     void dropEvent(QDropEvent*) override;
     void leaveEvent(QEvent*) override;
 
@@ -1551,6 +1553,7 @@ public:
     img::Rect seen() const; // la partie du document visible dans la vue
     // Les tuiles à taille réelle qu'il faut composer pour montrer r à ce zoom, dans un document bounds
     static img::Rect composedFor(const img::Rect& r, double zoom, const img::Rect& bounds);
+    inline static int64_t wideArea = 6 << 20; // un changement qui oblige à recomposer plus de pixels se montre d'un autre fil
     // L'image est-elle encore celle d'avant le dernier changement, la nouvelle se composant dans un autre fil ?
     bool pictureLate() const { return apart_ || !late_.isEmpty(); }
     void finishPicture(); // sans attendre ce fil : la prochaine lecture de l'image la compose sur place
@@ -1579,6 +1582,11 @@ private:
     double warpPreviewScale_ = 0;
     QImage casPreview_; // aperçu de l'échelle basée sur le contenu
     QString casPreviewKey_;
+    QSize casSize_;
+    QTimer casRest_;                             // la boîte ne bouge plus : l'aperçu se recalcule plus fin
+    std::shared_ptr<std::atomic<bool>> casStop_; // l'arrêt de ce calcul
+    void refineContentAware();
+    void clearContentAware();
     std::pair<double, double> warpGrab_{0.5, 0.5}; // point de la grille saisi (coordonnées normalisées)
     // Ancres choisies de la grille (Maj + clic, rectangle avec Maj) : elles bougent ensemble (PhotoCraft) ; valables
     // pour les bornes de carreaux où elles ont été choisies
@@ -1718,7 +1726,8 @@ private:
     Session* session_;
     ToolState* tools_;
     // Un document à calque de filtre, ou à réglage qui lit les pixels voisins, se recompose en entier à chaque changement : hors
-    // d'un geste, dans un autre fil. La vue garde l'image d'avant jusque-là
+    // d'un geste, dans un autre fil. La vue garde l'image d'avant jusque-là. De même un changement étendu d'une grande image
+    // (wideLate_), le tracé d'un dégradé compris
     struct Apart {
         std::thread thread;
         std::atomic<bool> cancel{false};
@@ -1729,6 +1738,8 @@ private:
     std::vector<std::unique_ptr<Apart>> stopping_; // abandonnés, qui s'arrêtent
     std::unique_ptr<Apart> apart_;
     QRect late_; // changé depuis le départ de ce fil
+    bool wideLate_ = false, apartReady_ = false;
+    bool changesWide(const img::Rect& r) const;
     bool composesApart() const;
     void composeApart();
     void apartDone(const Apart* job);

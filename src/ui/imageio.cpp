@@ -35,6 +35,7 @@
 #include <QRegion>
 #include <QUrl>
 #include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 
 #include <atomic>
 #include <climits>
@@ -602,6 +603,50 @@ bool svgRefused(const QByteArray& bytes)
         }
     }
     return false;
+}
+
+QByteArray ownSvg(const QByteArray& bytes, bool* lost)
+{
+    // Une image en base64 que Qt lit sans rouvrir de SVG
+    const auto own = [](QStringView v) {
+        const auto at = v.lastIndexOf(QLatin1String("base64,"));
+        if (!v.startsWith(QLatin1String("data:")) || at < 0) return false;
+        QByteArray data = QByteArray::fromBase64(v.mid(at + 7).toLatin1());
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::ReadOnly);
+        const QByteArray format = QImageReader::imageFormat(&buffer);
+        return !format.isEmpty() && !format.startsWith("svg");
+    };
+    QByteArray out;
+    QXmlStreamReader xml(bytes);
+    QXmlStreamWriter copy(&out);
+    xml.setNamespaceProcessing(false); // les noms gardent leur préfixe
+    bool dropped = false;
+    while (!xml.atEnd()) {
+        switch (xml.readNext()) {
+        case QXmlStreamReader::ProcessingInstruction: dropped |= xml.processingInstructionTarget() == QLatin1String("xml-stylesheet"); break;
+        case QXmlStreamReader::StartElement: {
+            const auto name = xml.qualifiedName();
+            if (name.mid(name.lastIndexOf(u':') + 1) == QLatin1String("image") && std::ranges::any_of(xml.attributes(), [&](const QXmlStreamAttribute& a) {
+                    const auto key = a.qualifiedName();
+                    return key.mid(key.lastIndexOf(u':') + 1) == QLatin1String("href") && !a.value().isEmpty() && !own(a.value());
+                })) {
+                xml.skipCurrentElement();
+                dropped = true;
+                if (lost) *lost = true;
+                break;
+            }
+            copy.writeStartElement(name.toString());
+            for (const QXmlStreamAttribute& a : xml.attributes()) copy.writeAttribute(a.qualifiedName().toString(), a.value().toString());
+            break;
+        }
+        case QXmlStreamReader::EndElement: copy.writeEndElement(); break;
+        case QXmlStreamReader::Characters: copy.writeCharacters(xml.text().toString()); break;
+        default: break;
+        }
+    }
+    if (xml.hasError() || out.isEmpty()) return {};
+    return dropped ? out : bytes;
 }
 
 bool svgLosesImage(const QByteArray& bytes)

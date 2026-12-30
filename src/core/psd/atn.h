@@ -226,11 +226,13 @@ struct Op {
         StampDown, // Estampiller vers le bas, ou les calques choisis dans un nouveau calque
         Conditional, // Insérer une condition ; text : conditionalOp
         WebFile, // Exportation › Enregistrer pour le web ; text : webOp
-        Last = WebFile
+        PasteAs, // Coller un dessin vectoriel venu d'ailleurs ; v[0] : PasteForm, sauf les pixels, qui sont edit.paste
+        Last = PasteAs
     };
     static constexpr double kKept = 5e8;
     enum MaskPart { MaskChosen, MaskOperation, MaskInverted, MaskMoved, MaskNamed, MaskEnabled, MaskLinked, MaskDynamic }; // MaskMoved : le décalage ; MaskDynamic : ses réglages dans text (writeDynamicSettings)
     enum SmartFileAction { ReplaceContents, RelinkToFile, ExportContents, ConvertToLinked };
+    enum PasteForm { PasteSmart, PastePixels, PastePath, PasteShape };
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };

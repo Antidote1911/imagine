@@ -3,7 +3,9 @@
 #include "parallel.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <deque>
 #include <map>
 #include <utility>
 
@@ -115,51 +117,78 @@ void Pyramid::prepare(const Document& doc, int level, Rect r)
     prepareTiles(doc, level, keys);
 }
 
-// Une tuile réduite a besoin de quatre tuiles du niveau précédent. Descendre par
-// petits lots pour ne jamais construire le niveau entier à la première vue d'ensemble.
+// Une tuile réduite a besoin de quatre tuiles du niveau précédent. Descendre par petits lots, pour ne jamais construire le niveau
+// entier à la première vue d'ensemble : 256 tuiles à taille réelle au plus. Un lot ne lance ses fils qu'une fois, celui qui finit la
+// dernière des quatre tuiles d'une autre la calcule aussitôt.
 void Pyramid::prepareTiles(const Document& doc, int level, const std::vector<uint64_t>& keys)
 {
-    auto& map = levels_[static_cast<size_t>(level)];
     struct Job {
-        int tx, ty;
-        Slot* slot;
+        int level, tx, ty;
+        Entry* slot;
+        size_t parent;
+        std::atomic<int> waits = 0; // tuiles du niveau précédent à calculer avant elle
+        Job(int l, uint64_t key, Entry* e, size_t p) : level(l), tx(tileKeyX(key)), ty(tileKeyY(key)), slot(e), parent(p) {}
     };
-    std::vector<Job> jobs;
-    for (uint64_t key : keys) {
-        Entry& entry = map[key];
-        entry.needed = true; // protéger aussi les tuiles déjà prêtes pendant la descente
-        if (!entry.valid) jobs.push_back({tileKeyX(key), tileKeyY(key), &entry});
-    }
-    // Jusqu'à 64 tuiles à taille réelle par lot, même à très faible zoom.
-    const size_t batch = level == 0 ? jobs.size() : level == 1 ? 16 : level == 2 ? 4 : 1;
-    for (size_t first = 0; first < jobs.size(); first += batch) {
-        const size_t n = std::min(batch, jobs.size() - first);
-        if (level > 0) {
-            const Rect below = extent(level - 1);
-            std::vector<uint64_t> children;
-            children.reserve(n * 4);
-            for (size_t i = first; i < first + n; ++i) {
-                const int x = jobs[i].tx * 2, y = jobs[i].ty * 2;
-                for (int ty = y; ty < y + 2 && ty * kTile < below.h; ++ty)
-                    for (int tx = x; tx < x + 2 && tx * kTile < below.w; ++tx) children.push_back(tileKey(tx, ty));
-            }
-            prepareTiles(doc, level - 1, children);
+    constexpr size_t kNone = static_cast<size_t>(-1);
+    std::vector<std::pair<int, uint64_t>> touched; // protégées jusqu'à la fin
+    const auto need = [&](int l, uint64_t key) -> Entry& {
+        Entry& entry = levels_[static_cast<size_t>(l)][key];
+        entry.needed = true;
+        touched.emplace_back(l, key);
+        return entry;
+    };
+    const auto release = [&](size_t from) {
+        for (size_t i = from; i < touched.size(); ++i) {
+            Entry& entry = levels_[static_cast<size_t>(touched[i].first)].at(touched[i].second);
+            entry.needed = false;
+            entry.use = ++clock_;
         }
-        parallelFor(n, [&](size_t i) {
-            const auto& job = jobs[first + i];
-            compute(doc, level, job.tx, job.ty, *job.slot);
-        });
+        touched.resize(from);
+    };
+    std::vector<std::pair<uint64_t, Entry*>> stale;
+    for (const uint64_t key : keys) { // protéger aussi les tuiles déjà prêtes pendant la descente
+        Entry& entry = need(level, key);
+        if (!entry.valid) stale.emplace_back(key, &entry);
     }
-    for (const Job& j : jobs) {
-        j.slot->version = ++counter_;
-        j.slot->valid = true;
+    const size_t own = touched.size();
+    const size_t batch = level > 4 ? 1 : level == 0 ? std::max<size_t>(stale.size(), 1) : size_t(256) >> (2 * level);
+    for (size_t first = 0; first < stale.size(); first += batch) {
+        const size_t n = std::min(batch, stale.size() - first);
+        std::deque<Job> jobs;
+        for (size_t i = first; i < first + n; ++i) jobs.emplace_back(level, stale[i].first, stale[i].second, kNone);
+        for (size_t i = 0; i < jobs.size() && jobs[i].level > 0; ++i) {
+            const int l = jobs[i].level - 1, x = jobs[i].tx * 2, y = jobs[i].ty * 2;
+            const Rect below = extent(l);
+            std::vector<uint64_t> children;
+            for (int ty = y; ty < y + 2 && ty * kTile < below.h; ++ty)
+                for (int tx = x; tx < x + 2 && tx * kTile < below.w; ++tx) children.push_back(tileKey(tx, ty));
+            if (level > 4) { // un lot par tuile
+                prepareTiles(doc, l, children);
+                for (const uint64_t key : children) need(l, key);
+                continue;
+            }
+            for (const uint64_t key : children)
+                if (Entry& entry = need(l, key); !entry.valid) {
+                    jobs.emplace_back(l, key, &entry, i);
+                    ++jobs[i].waits;
+                }
+        }
+        std::vector<Job*> ready;
+        for (Job& job : jobs)
+            if (job.waits == 0) ready.push_back(&job);
+        parallelFor(ready.size(), [&](size_t i) {
+            for (Job* job = ready[i]; job; job = job->parent != kNone && --jobs[job->parent].waits == 0 ? &jobs[job->parent] : nullptr)
+                compute(doc, job->level, job->tx, job->ty, *job->slot);
+        });
+        for (size_t i = jobs.size(); i-- > 0;) { // du bas vers le haut
+            jobs[i].slot->version = ++counter_;
+            jobs[i].slot->valid = true;
+        }
+        release(own);
+        trim();
     }
     trim();
-    for (uint64_t key : keys) {
-        Entry& entry = map.at(key);
-        entry.needed = false;
-        entry.use = ++clock_;
-    }
+    release(0);
 }
 
 void Pyramid::take(Pyramid& made, const std::function<bool(const Rect&)>& stale)

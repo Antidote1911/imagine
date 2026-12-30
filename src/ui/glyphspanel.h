@@ -21,6 +21,7 @@ class QSlider;
 struct GlyphSource {
     std::optional<img::GlyphAlternate> alternate;
     QString family, style;
+    bool recent = false; // un récent garde sa police, que le système ait ou non celle du texte
     // Ce qui change au style du texte qui le reçoit
     img::CharPatch change(const img::CharStyle& at) const;
 };
@@ -68,6 +69,7 @@ protected:
 private:
     void fill();       // les récents et la grille, à la prochaine ouverture si le panneau est fermé
     void resizeCells();
+    void scaleGlyphs(int step); // dans leurs cases, qui gardent leur taille (PhotoCraft #30332) ; 0 : l'état des boutons
     void fillRecent(); // les récents seuls (la grille garde ses cases pendant un double-clic)
     void fillStyles();
     void setUnicodeOrder(bool on);
@@ -84,5 +86,7 @@ private:
     bool unicodeOrder_ = false; // sinon par identifiant de glyphe
     bool editing_ = false, held_ = false;
     QSlider* zoom_ = nullptr;
+    class QToolButton *shrink_ = nullptr, *grow_ = nullptr;
+    int scale_ = 100; // en % de la taille ordinaire, 50 à 150
     QStringList recentList_;
 };

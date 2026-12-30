@@ -59,6 +59,10 @@ public:
     bool hasAdjustmentMenu() const; // le panneau montre un réglage ayant ses propres commandes de menu
     static bool autoSelectParameter(); // Sélection automatique du paramètre, au menu du panneau
     static void setAutoSelectParameter(bool on);
+    static bool levelsClipping(); // Afficher l'écrêtage des points noir et blanc, au même menu
+    static void setLevelsClipping(bool on);
+    void fillLevelsMenu(class QMenu& menu); // lignes d'un calque Niveaux
+    bool atDefaults() const; // le réglage montré est celui que Réinitialiser donne
     void resetAdjustment(); // valeurs par défaut du réglage ; Vibrance passe d'abord par ses valeurs d'ouverture
     void resetToDefaults();
     void restoreAdjustment(); // le réglage qu'avait le calque actif quand le panneau l'a montré, en un seul état d'historique
@@ -142,6 +146,7 @@ private:
     const img::Layer* shownLayer() const; // calque dont la page est montrée
     void onShownLayer(const std::function<void()>& edit);
     std::optional<uint64_t> maskPage_; // calque de réglage dont la page Masques est demandée
+    img::Adjustment defaultsOf(const img::Adjustment& now) const;
     static bool pagedAdjustment(const img::Adjustment& a); // réglage montré en deux onglets, lui et son masque
     std::optional<std::pair<uint64_t, int>> invertTab_; // onglet du Négatif ou de l'Isohélie : 0 Réglage, 1 Masque
     std::optional<uint64_t> arrowDefaults_; // trait dont les pointes servent de modèle à l’outil
@@ -158,6 +163,7 @@ private:
         std::optional<int> page; // calque montré au lieu du calque actif ; -1 : aucune propriété
         int path;
         std::vector<int> components;
+        img::ColorMode mode; // ce que permet un réglage en dépend
         bool operator==(const Target&) const = default;
     };
     Target target_{};

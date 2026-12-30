@@ -49,7 +49,7 @@ QString iconOf(const QString& id)
 {
     static const QHash<QString, QString> names{
         {QStringLiteral("color"), QStringLiteral("palette")},          {QStringLiteral("swatches"), QStringLiteral("grid-3x3")},
-        {QStringLiteral("gradients"), QStringLiteral("blend")},        {QStringLiteral("patterns"), QStringLiteral("grid-2x2")},
+        {QStringLiteral("gradients"), QStringLiteral("gradient")},        {QStringLiteral("patterns"), QStringLiteral("grid-2x2")},
         {QStringLiteral("properties"), QStringLiteral("settings")},    {QStringLiteral("adjustments"), QStringLiteral("contrast")},
         {QStringLiteral("layers"), QStringLiteral("layers")},          {QStringLiteral("channels"), QStringLiteral("squares-intersect")},
         {QStringLiteral("paths"), QStringLiteral("pen-tool")},         {QStringLiteral("notes"), QStringLiteral("sticky-note")},

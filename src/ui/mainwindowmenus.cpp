@@ -188,7 +188,7 @@ QString adjustmentLabel(const QString& id, const QString& label)
     static constexpr struct {
         std::string_view id;
         char french, english;
-    } keys[] = {{"light", 'L', 'L'}, {"brightnessContrast", 'U', 'N'}, {"vibrance", 'V', 'R'}, {"clarityDehaze", 'C', 'C'}, {"grain", 'G', 'G'},
+    } keys[] = {{"light", 'L', 'L'}, {"brightnessContrast", 'U', 'N'}, {"vibrance", 'V', 'R'}, {"clarityDehaze", 'C', 'C'}, {"grain", 'G', 'G'}, {"rawDevelop", 'W', 'W'},
                 {"levels", 'N', 'L'}, {"curves", 'O', 'V'}, {"exposure", 'E', 'E'}, {"hueSaturation", 'T', 'H'}, {"colorBalance", 'B', 'B'},
                 {"blackWhite", 'R', 'K'}, {"photoFilter", 'F', 'F'}, {"channelMixer", 'M', 'X'}, {"colorLookup", 'P', 0}, {"selectiveColor", 'S', 'S'},
                 {"invert", 'A', 'I'}, {"posterize", 'H', 'P'}, {"threshold", 'I', 'T'}, {"gradientMap", 'D', 'M'}};
@@ -955,7 +955,7 @@ void MainWindow::createMenus()
                 runSmartFilter(id, -1, {}); // un réglage aussi (PhotoCraft)
             else run();
             lastDuration_ = timer.nsecsElapsed() / 1e9; // pour « Durée » de la barre d'état
-            if (statusInfo_ == StatusInfo::Timing) updateStatus();
+            updateStatus();
             if (infoRow(StatusInfo::Timing)) updateInfoStatus();
         });
         if (h->needsDocument) documentActions_ << a;

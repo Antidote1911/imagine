@@ -133,7 +133,7 @@ int FilterLayer::reach() const
     case Sharpen:
     case SharpenMore: return 2;
     case Fragment: return 4;
-    case Wind: return a == 2 ? 1 << 20 : a == 1 ? 41 : 17; // la plus longue traînée, et le pixel qui en dit le contour ; Décalage tourne des lignes entières
+    case Wind: return a == 2 ? 1 << 20 : a == 1 ? 51 : 17; // la plus longue traînée, et le pixel qui en dit le contour ; Décalage tourne des lignes entières
     // Une cellule du bord prend la moyenne de ses pixels : il les faut tous, à 1,28 cellule au plus de son point
     case Crystallize: return static_cast<int>(std::ceil(2.6f * a)) + 2;
     case SharpenEdges:

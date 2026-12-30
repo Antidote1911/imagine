@@ -38,7 +38,9 @@
 #include <QScopedValueRollback>
 #include <QContextMenuEvent>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QKeyEvent>
+#include <QPromise>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QStyle>
@@ -61,6 +63,7 @@
 #include <QPointingDevice>
 #include <QStyleHints>
 #include <QTabletEvent>
+#include <QThreadPool>
 #include <QTimer>
 #include <QWheelEvent>
 
@@ -246,6 +249,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         updateCursorShape();
         update();
     });
+    casRest_.setSingleShot(true);
+    casRest_.setInterval(150);
+    connect(&casRest_, &QTimer::timeout, this, &CanvasWidget::refineContentAware);
     grabGesture(Qt::PinchGesture);
     setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
@@ -820,6 +826,7 @@ CanvasWidget::~CanvasWidget()
 {
     disconnect(qApp, nullptr, this, nullptr); // ~QWidget rend la saisie : focusChanged lirait une vue déjà détruite
     brushPreview_.reset(); // attend son fil
+    if (casStop_) *casStop_ = true;
     if (apart_) stopping_.push_back(std::move(apart_));
     for (const auto& job : stopping_) job->cancel = true;
     for (const auto& job : stopping_) job->thread.join();
@@ -850,8 +857,17 @@ img::Rect CanvasWidget::composedFor(const img::Rect& r, double zoom, const img::
 bool CanvasWidget::composesApart() const
 {
     const img::Document& doc = session_->doc();
-    return drag_ == Drag::None && !patternPreview_ && !text_ && isVisible() && doc.filterMargin() >= 0 && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
+    const bool still = drag_ == Drag::None || drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_);
+    return still && !patternPreview_ && !text_ && isVisible() && (doc.filterMargin() >= 0 || wideLate_) && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
            composesPlainly() && !session_->layerDropPreview() && !frameDrag_.shown && !familyPreview_.shown && !isTransforming() && pyramid_.allocatedTiles() > 0;
+}
+
+// Un changement qui oblige à recomposer sur place plus de wideArea pixels
+bool CanvasWidget::changesWide(const img::Rect& r) const
+{
+    if (static_cast<int64_t>(r.w) * r.h <= wideArea || pyramid_.look().source) return false;
+    const img::Rect again = composedFor(seen(), zoom_ * devicePixelRatioF(), session_->doc().bounds()).intersected(r);
+    return static_cast<int64_t>(again.w) * again.h > wideArea;
 }
 
 void CanvasWidget::composeApart()
@@ -893,12 +909,15 @@ void CanvasWidget::apartDone(const Apart* job)
     }
     pyramid_.setReady(done->pixels, done->covered);
     pyramid_.invalidate(toRect(done->changed));
+    if (late_.isEmpty()) wideLate_ = false;
+    apartReady_ = session_->doc().filterMargin() < 0;
     update(); // le document a changé depuis : cette image se montre, et la suivante se compose
     emit pictureChanged();
 }
 
 void CanvasWidget::finishPicture()
 {
+    wideLate_ = false;
     if (!pictureLate()) return;
     QRect changed = std::exchange(late_, {});
     if (apart_) {
@@ -998,6 +1017,7 @@ void CanvasWidget::showLateStroke()
 void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std::vector<img::Rect> covered, bool fresh)
 {
     finishPicture();
+    apartReady_ = false;
     pyramid_.setReady(std::move(pixels), std::move(covered));
     if (!fresh) return;
     pyramid_.invalidate(pyramid_.extent(0));
@@ -1007,6 +1027,7 @@ void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std:
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    if (changesWide(toRect(changed))) wideLate_ = true;
     const bool apart = composesApart();
     if (!apart) {
         finishPicture();
@@ -1060,10 +1081,52 @@ const QImage& CanvasWidget::contentAwareImage(QSize size)
     const TransformState& t = tools_->transform;
     const QString key = QStringLiteral("%1 %2 %3 %4 %5").arg(size.width()).arg(size.height()).arg(t.casAmount).arg(t.casProtect).arg(t.casSkin);
     if (key != casPreviewKey_) {
+        clearContentAware();
         casPreviewKey_ = key;
-        casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin, 256);
+        casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin)(false);
+        casSize_ = size;
+        casRest_.start();
     }
     return casPreview_;
+}
+
+void CanvasWidget::clearContentAware()
+{
+    casRest_.stop();
+    if (casStop_) *casStop_ = true;
+    casStop_.reset();
+    casPreview_ = QImage();
+    casPreviewKey_.clear();
+}
+
+// Sur 256 pixels, les coutures ne passent pas où la validation les fera passer : une ligne droite se tord, un sujet change de
+// place. PhotoCraft en reste là
+void CanvasWidget::refineContentAware()
+{
+    const TransformState& t = tools_->transform;
+    if (!isTransforming() || !t.contentAware || casPreviewKey_.isEmpty()) return;
+    const auto image = std::make_shared<QImage>();
+    const auto stop = casStop_ = std::make_shared<std::atomic<bool>>(false);
+    auto* watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, image, stop] {
+        watcher->deleteLater();
+        if (casStop_ != stop || image->isNull()) return; // la boîte a changé
+        casPreview_ = *image;
+        maskedPreview_.contentAware.clear();
+        update();
+    });
+    const auto job = std::make_shared<QPromise<void>>();
+    watcher->setFuture(job->future());
+    QThreadPool::globalInstance()->start(img::withColorSettings([image, stop, job, draw = session_->contentAwarePreview(casSize_, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin)] {
+        job->start();
+        try {
+            const img::ShareScope half(2); // l'autre moitié des cœurs reste au dessin
+            const img::CancelScope until(stop.get());
+            *image = draw(true);
+        } catch (...) { // arrêté, ou pas assez de mémoire : l'aperçu réduit reste
+        }
+        job->finish();
+    }));
 }
 
 const img::Document& CanvasWidget::displayDocument()
@@ -1217,6 +1280,9 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
         if (!visible.isEmpty()) appendTiles(f, pyramid_, drawn, level, scale, origin, visible, preview.get());
     }
+    // Les tuiles montrées ont pris ce qu'elles devaient à l'image composée à part. Sans calque de filtre, c'est celle du
+    // document : la lâcher maintenant évite de tout périmer au changement suivant
+    if (std::exchange(apartReady_, false)) pyramid_.dropReady();
     return f;
 }
 
@@ -6275,6 +6341,7 @@ void CanvasWidget::removeFinish(bool alt)
         return;
     }
     if (tools_->remove.afterEach && !area.subtract) {
+        const Session::Later later(session_);
         QApplication::setOverrideCursor(Qt::WaitCursor);
         session_->removeStrokes({std::move(area)}, tools_->remove);
         QApplication::restoreOverrideCursor();
@@ -6294,9 +6361,20 @@ bool CanvasWidget::commitRemove()
     const std::vector<img::RemoveArea> strokes = std::move(removeWaiting_);
     removeWaiting_.clear();
     removeChanged();
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    session_->removeStrokes(strokes, tools_->remove);
-    QApplication::restoreOverrideCursor();
+    {
+        const Session::Later later(session_);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        session_->removeStrokes(strokes, tools_->remove);
+        QApplication::restoreOverrideCursor();
+    }
+    // Abandonné en route : les traits attendent de nouveau, removeLive dit s'ils valent encore
+    if (session_->isWholeLate())
+        connect(session_, &Session::wholeEnded, this, [this, strokes, was = session_->history().stateId(session_->history().index())] {
+            session_->finishLate();
+            if (session_->history().stateId(session_->history().index()) != was || !removeWaiting_.empty()) return;
+            removeWaiting_ = strokes;
+            if (removeLive()) removeChanged();
+        }, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
     return true;
 }
 
@@ -9365,8 +9443,7 @@ bool CanvasWidget::commitTransform(const QString& again)
         const img::Rgba8 bg = session_->docColor(toRgba8(tools_->background));
         session_->endContentAwareScale(dst, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin,
                                        bg);
-        casPreview_ = QImage();
-        casPreviewKey_.clear();
+        clearContentAware();
     } else if (t.typeWarp) {
         const img::Warp w = std::move(*t.warp);
         const QPointF by = t.typeShift();
@@ -9482,6 +9559,7 @@ void CanvasWidget::cancelTransform()
     perspectivePreview_ = QImage();
     puppetSolver_.reset();
     puppetPreview_ = QImage();
+    clearContentAware();
     session_->endTransform(nullptr, tools_->transform.method);
     session_->finishPlacement(false);
     if (!transformedPoints_.empty()) {
@@ -9510,8 +9588,7 @@ bool CanvasWidget::beginContentAwareScale()
             tools_->transform.casProtect = static_cast<int>(k);
             break;
         }
-    casPreview_ = QImage();
-    casPreviewKey_.clear();
+    clearContentAware();
     openWarpSteps();
     emit transformChanged();
     return true;
@@ -10647,7 +10724,7 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
     } else if (overlay && t.contentAware) {
         // Echelle basée sur le contenu : l'aperçu calculé sur une copie réduite, à la place de l'image étirée
         const QRectF dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized();
-        const QSize size = dst.toAlignedRect().size();
+        const QSize size = contentAwareTarget().size(); // celle de la validation
         p.save();
         p.setTransform(view, true);
         p.setOpacity(layer.opacity / 255.0);
@@ -13872,6 +13949,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             k.in = k.out = k.anchor;
             k.smooth = false;
             pathNewKnot_ = true;
+            currentDoc_ = pressDoc_;
             pathGrab_.part = 2;
             // L'outil a ses propres noms d'étape ; Alt avec la Plume garde ceux du geste (PhotoCraft #12736)
             pathLabel_ = tool == Tool::ConvertPoint ? tr("Modifier le point d'ancrage") : tr("Convertir le point d'ancrage");
@@ -14169,10 +14247,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     img::Path* p = currentPath();
     if (!p || pathGrab_.sub < 0 || pathGrab_.sub >= static_cast<int>(p->subpaths.size())) return;
     if (pathGrab_.knot < 0 || pathGrab_.knot >= static_cast<int>(p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) return;
-    if (pathAdded_) {
-        // Barre d'espace : le point posé et ses tangentes suivent le pointeur (PhotoCraft #33082)
+    if (const bool pulls = pathNewKnot_ && tools_->tool == Tool::ConvertPoint; pathAdded_ || pulls) {
+        // Barre d'espace : le point posé, ou celui dont la Conversion de point tire les tangentes, suit le pointeur avec
+        // elles (PhotoCraft #33082)
         const QPointF step = docPos - std::exchange(currentDoc_, docPos);
-        if (spaceDown_ && !step.isNull()) {
+        if (spaceDown_ && !step.isNull() && (!pulls || pathPulled_)) {
+            pathIn_.x += step.x(), pathIn_.y += step.y();
             img::Knot& knot = p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots[static_cast<size_t>(pathGrab_.knot)];
             for (img::PathPoint* q : {&knot.anchor, &knot.in, &knot.out}) q->x += step.x(), q->y += step.y();
             pressDoc_ += step;
@@ -14729,15 +14809,16 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
     const Tool tool = frame ? ToolState::frameShapeTool(tools_->frame.shape) : tools_->tool == Tool::Artboard ? Tool::Rectangle : tools_->tool;
     const ToolState::ShapeSettings settings = frame ? tools_->frameShapeSettings() : tools_->tool == Tool::Artboard ? ToolState::ShapeSettings{} : tools_->shape;
     using Shape = ToolState::ShapeSettings;
-    const bool constrained = tools_->tool == Tool::Rectangle;
-    const bool square = shift != (constrained && settings.constraint == Shape::Square), center = alt != (constrained && settings.fromCenter);
+    const bool constrained = tools_->tool == Tool::Rectangle || tools_->tool == Tool::EllipseShape;
+    const ToolState::ShapeGear& gear = settings.gear(tool);
+    const bool square = shift != (constrained && gear.constraint == Shape::Square), center = alt != (constrained && gear.fromCenter);
     double w = b.x() - a.x(), h = b.y() - a.y(), x = a.x(), y = a.y();
-    const bool kept = square || (constrained && ((settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) ||
-                                                 (settings.constraint == Shape::Proportional && settings.ratioWidth > 0 && settings.ratioHeight > 0)));
-    if (constrained && settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) {
+    const bool kept = square || (constrained && ((gear.constraint == Shape::FixedSize && gear.fixedWidth > 0 && gear.fixedHeight > 0) ||
+                                                 (gear.constraint == Shape::Proportional && gear.ratioWidth > 0 && gear.ratioHeight > 0)));
+    if (constrained && gear.constraint == Shape::FixedSize && gear.fixedWidth > 0 && gear.fixedHeight > 0) {
         // Taille fixe : le coin suit le pointeur (ou le centre, à partir du centre)
-        w = settings.fixedWidth;
-        h = settings.fixedHeight;
+        w = gear.fixedWidth;
+        h = gear.fixedHeight;
         x = center ? b.x() - w / 2 : b.x();
         y = center ? b.y() - h / 2 : b.y();
     } else {
@@ -14746,10 +14827,10 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
             w = std::copysign(side, w);
             h = std::copysign(side, h);
         }
-        if (constrained && settings.constraint == Shape::Proportional && settings.ratioWidth > 0 && settings.ratioHeight > 0) {
-            const double k = std::min(std::abs(w) / settings.ratioWidth, std::abs(h) / settings.ratioHeight);
-            w = std::copysign(settings.ratioWidth * k, w);
-            h = std::copysign(settings.ratioHeight * k, h);
+        if (constrained && gear.constraint == Shape::Proportional && gear.ratioWidth > 0 && gear.ratioHeight > 0) {
+            const double k = std::min(std::abs(w) / gear.ratioWidth, std::abs(h) / gear.ratioHeight);
+            w = std::copysign(gear.ratioWidth * k, w);
+            h = std::copysign(gear.ratioHeight * k, h);
         }
         if (center) {
             x -= w;

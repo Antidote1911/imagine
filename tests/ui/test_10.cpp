@@ -782,7 +782,7 @@ private slots:
         MainWindow w;
         w.show();
         const QStringList all{"brightnessContrast", "levels", "curves", "exposure", "vibrance", "colorBalance", "photoFilter", "channelMixer", "invert",
-                              "clarityDehaze", "grain", "hueSaturation", "blackWhite", "posterize", "threshold", "gradientMap", "selectiveColor", "colorLookup"};
+                              "clarityDehaze", "grain", "rawDevelop", "hueSaturation", "blackWhite", "posterize", "threshold", "gradientMap", "selectiveColor", "colorLookup"};
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto refused = [&](Session* s) {
@@ -821,8 +821,8 @@ private slots:
             }
             QCOMPARE(greyed, 8); // Correction sélective (PhotoCraft #31870) et Teinte/Saturation (#25661) aussi
         }
-        QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance", "blackWhite"}));
-        QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer", "blackWhite"}));
+        QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance", "rawDevelop", "blackWhite"}));
+        QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer", "rawDevelop", "blackWhite"}));
         // Gris 32 bits (PhotoCraft #28271)
         QCOMPARE(refused(open(Grayscale, D::F32)),
                  (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer", "invert", "blackWhite", "posterize", "threshold", "gradientMap", "colorLookup"}));
@@ -936,7 +936,7 @@ private slots:
         s->setEditingMask(false);
         refused(s);
         QVERIFY(selective->isEnabled());
-        // Calque vide : Correction sélective et vingt-quatre filtres (#27719, #27243, #31760, #30223, #32197) alertent sans ouvrir leur boîte
+        // Calque vide : Correction sélective et vingt-six filtres (#30265, #27719, #27243, #31760, #30223, #32197) alertent sans ouvrir leur boîte
         const char* why18 = "commande : la zone sélectionnée est vide";
         s->doc().layer(0).pixels.clear();
         const int states = s->history().count();
@@ -947,7 +947,7 @@ private slots:
                                       {"filter.distort.spherize", why18}, {"filter.distort.twirl", why18}, {"filter.distort.wave", why18}, {"filter.distort.zigZag", why18},
                                       {"filter.noise.median", why18}, {"filter.other.hsbHsl", why18}, {"filter.pixelate.mezzotint", why18}, {"filter.pixelate.pointillize", why18},
                                       {"filter.render.differenceClouds", why18}, {"filter.render.lensFlare", why18}, {"filter.sharpen.unsharpMask", why18}, {"filter.stylize.tiles", why18},
-                                      {"filter.stylize.wind", why18}, {"filter.video.ntscColors", why18}}) {
+                                      {"filter.stylize.wind", why18}, {"filter.stylize.findEdges", why18}, {"filter.stylize.solarize", why18}, {"filter.video.ntscColors", why18}}) {
             alert.clear();
             QTimer::singleShot(0, &w, [&] {
                 if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();
@@ -4184,6 +4184,11 @@ private slots:
         QCOMPARE(frame(), at);
         button("timelineStop")->click();
         QCOMPARE(frame(), 0);
+        // Aller à la première image, d'un seul appui (PhotoCraft #32234)
+        button("timelineForward")->click();
+        button("timelinePlay")->click();
+        button("timelineFirst")->click();
+        QVERIFY(!panel->playing() && frame() == 0);
         // Un pas, un déplacement de la tête ou la fermeture du panneau arrêtent la lecture
         button("timelinePlay")->click();
         button("timelineForward")->click();

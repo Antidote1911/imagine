@@ -5,6 +5,7 @@
 
 #include "fill.h"
 #include "layermask.h"
+#include "memory.h"
 #include "movepixels.h"
 #include "parallel.h"
 #include "pixelkinds.h"
@@ -206,10 +207,11 @@ namespace {
 // Remplit le triangle (a, p, c) de buf (zone dst) : coordonnées source [0], [1], d'arrivée [2], [3]. Où la source
 // rétrécit, chaque pixel moyenne des échantillons bilinéaires sur son étendue dans la source (un par pixel source, 8 au
 // plus par axe) : les traits fins ne crénellent pas (règle de PhotoCraft, crates/algo/src/warp.rs).
-// within : les pixels dont le centre vient de cette boîte seulement.
+// within : les pixels dont le centre vient de cette boîte seulement. rows : les rangées de dst à remplir, toutes si nul.
 template <class S>
 void fillTriangle(const S& s, Resample method, const Rect& dst, std::vector<typename S::T>& buf, const std::array<double, 4>& a,
-                  const std::array<double, 4>& p, const std::array<double, 4>& c, const std::array<double, 4>* within = nullptr)
+                  const std::array<double, 4>& p, const std::array<double, 4>& c, const std::array<double, 4>* within = nullptr,
+                  const std::pair<int, int>* rows = nullptr)
 {
     using K = decltype(s.kind);
     using T = typename K::T;
@@ -218,8 +220,9 @@ void fillTriangle(const S& s, Resample method, const Rect& dst, std::vector<type
     if (std::abs(den) < 1e-12) return;
     const int tx0 = std::max(dst.x, static_cast<int>(std::floor(std::min({a[2], p[2], c[2]})))),
               tx1 = std::min(dst.right() - 1, static_cast<int>(std::ceil(std::max({a[2], p[2], c[2]}))));
-    const int ty0 = std::max(dst.y, static_cast<int>(std::floor(std::min({a[3], p[3], c[3]})))),
-              ty1 = std::min(dst.bottom() - 1, static_cast<int>(std::ceil(std::max({a[3], p[3], c[3]}))));
+    const int ty0 = std::max(rows ? rows->first : dst.y, static_cast<int>(std::floor(std::min({a[3], p[3], c[3]})))),
+              ty1 = std::min((rows ? rows->second : dst.bottom()) - 1, static_cast<int>(std::ceil(std::max({a[3], p[3], c[3]}))));
+    if (tx0 > tx1 || ty0 > ty1) return;
     // Pas dans la source d'un pixel d'arrivée vers la droite (jx) et vers le bas (jy)
     constexpr double kMaxSamples = 8;
     const auto step = [&](double wa, double wp, std::array<double, 2>& j) {
@@ -257,17 +260,29 @@ void fillTriangle(const S& s, Resample method, const Rect& dst, std::vector<type
         }
 }
 
-} // namespace
+// Les sommets de forwardWarpedLayer
+struct WarpGrid {
+    std::vector<std::array<double, 4>> v; // source x, y, arrivée x, y
+    int nx = 0, ny = 0;
+    const std::array<double, 4>& at(int i, int j) const { return v[static_cast<size_t>(j) * static_cast<size_t>(nx + 1) + static_cast<size_t>(i)]; }
+    // Où arrivent les carreaux qui peuvent lire content : un échantillon prend jusqu'à 12 pixels autour de lui
+    std::array<double, 4> reach(const Rect& content) const
+    {
+        constexpr double kReads = 12;
+        std::array<double, 4> out{1e300, 1e300, -1e300, -1e300};
+        for (int j = 0; j < ny; ++j)
+            for (int i = 0; i < nx; ++i) {
+                const auto &p = at(i, j), &q = at(i + 1, j + 1);
+                if (q[0] < content.x - kReads || q[1] < content.y - kReads || p[0] > content.right() + kReads || p[1] > content.bottom() + kReads) continue;
+                for (const auto* c : {&p, &at(i + 1, j), &q, &at(i, j + 1)})
+                    out = {std::min(out[0], (*c)[2]), std::min(out[1], (*c)[3]), std::max(out[2], (*c)[2]), std::max(out[3], (*c)[3])};
+            }
+        return out;
+    }
+};
 
-Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
-                         Resample method, double cell, bool hard)
+WarpGrid warpGrid(const std::array<double, 4>& box, const std::function<std::pair<double, double>(double, double)>& f, double cell)
 {
-    Layer out = source;
-    out.mask.reset();
-    out.pixels.clear();
-    out.x = out.y = 0;
-    const Rect b = contentBounds(source);
-    if (b.empty() || !(box[2] > box[0]) || !(box[3] > box[1])) return out;
     // Grille des sommets : la boîte agrandie d'un pixel, assez fine pour suivre les courbes
     const double x0 = box[0] - 1, y0 = box[1] - 1, x1 = box[2] + 1, y1 = box[3] + 1;
     // Seule la variation du déplacement justifie de subdiviser davantage. Une simple
@@ -281,33 +296,71 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
     }
     const auto count = [&](double len) { return static_cast<int>(std::clamp(std::ceil((len + extent) / std::max(cell, 1.0)), 4.0, 512.0)); };
     const int nx = count(x1 - x0), ny = count(y1 - y0);
-    std::vector<std::array<double, 4>> v(static_cast<size_t>(nx + 1) * static_cast<size_t>(ny + 1)); // source x, y, arrivée x, y
-    double ox0 = 1e300, oy0 = 1e300, ox1 = -1e300, oy1 = -1e300;
+    std::vector<std::array<double, 4>> v(static_cast<size_t>(nx + 1) * static_cast<size_t>(ny + 1));
     for (int j = 0; j <= ny; ++j)
         for (int i = 0; i <= nx; ++i) {
             const double sx = x0 + (x1 - x0) * i / nx, sy = y0 + (y1 - y0) * j / ny;
             auto [dx, dy] = f(sx, sy);
             if (!std::isfinite(dx) || !std::isfinite(dy)) dx = sx, dy = sy;
             v[static_cast<size_t>(j) * static_cast<size_t>(nx + 1) + static_cast<size_t>(i)] = {sx, sy, dx, dy};
-            ox0 = std::min(ox0, dx), oy0 = std::min(oy0, dy), ox1 = std::max(ox1, dx), oy1 = std::max(oy1, dy);
         }
-    constexpr double kLimit = 1 << 15;
-    const Rect dst{static_cast<int>(std::floor(std::clamp(ox0, -kLimit, kLimit))), static_cast<int>(std::floor(std::clamp(oy0, -kLimit, kLimit))),
-                   static_cast<int>(std::ceil(std::clamp(ox1, -kLimit, kLimit)) - std::floor(std::clamp(ox0, -kLimit, kLimit))) + 1,
-                   static_cast<int>(std::ceil(std::clamp(oy1, -kLimit, kLimit)) - std::floor(std::clamp(oy0, -kLimit, kLimit))) + 1};
+    return {std::move(v), nx, ny};
+}
+
+} // namespace
+
+std::array<double, 4> forwardWarpReach(const Rect& content, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f, double cell)
+{
+    if (content.empty() || !(box[2] > box[0]) || !(box[3] > box[1])) return {1e300, 1e300, -1e300, -1e300};
+    return warpGrid(box, f, cell).reach(content);
+}
+
+Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const std::function<std::pair<double, double>(double, double)>& f,
+                         Resample method, double cell, bool hard)
+{
+    Layer out = source;
+    out.mask.reset();
+    out.pixels.clear();
+    out.x = out.y = 0;
+    const Rect b = contentBounds(source);
+    if (b.empty() || !(box[2] > box[0]) || !(box[3] > box[1])) return out;
+    const WarpGrid grid = warpGrid(box, f, cell);
+    const auto [ox0, oy0, ox1, oy1] = grid.reach(b);
+    if (!(ox1 >= ox0) || !(oy1 >= oy0)) return out;
+    // Un résultat que la mémoire ne tient pas s'arrête à 32 768 pixels de l'origine
+    const auto cut = [&, x0 = ox0, y0 = oy0, x1 = ox1, y1 = oy1](double limit) {
+        const auto low = [&](double v) { return static_cast<int>(std::floor(std::clamp(v, -limit, limit))); };
+        const auto high = [&](double v) { return static_cast<int>(std::ceil(std::clamp(v, -limit, limit))); };
+        return Rect{low(x0), low(y0), high(x1) - low(x0) + 1, high(y1) - low(y0) + 1};
+    };
+    Rect dst = cut(1 << 20);
+    const DocumentColor* color = source.pixels.color().get();
+    if (const double bytes = double(dst.w) * dst.h * (color ? color->format.pixelBytes() : 4); bytes > 1e9 && bytes > double(rasterBudget(measureMemory()))) dst = cut(1 << 15);
     if (dst.empty()) return out;
     withPixelKind(source.pixels, [&](auto kind) {
         using K = decltype(kind);
         std::vector<typename K::T> buf(static_cast<size_t>(dst.w) * static_cast<size_t>(dst.h) * K::n);
         const auto fillAll = [&](const auto& s, const std::array<double, 4>* within) {
-            const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) { fillTriangle(s, method, dst, buf, a, p, c, within); };
-            // Rangée par rangée, dans l'ordre : une rangée qui en recouvre une autre passe dessus
-            for (int j = 0; j < ny; ++j)
-                for (int i = 0; i < nx; ++i) {
-                    const auto at = [&](int ii, int jj) -> const std::array<double, 4>& { return v[static_cast<size_t>(jj) * static_cast<size_t>(nx + 1) + static_cast<size_t>(ii)]; };
-                    fill(at(i, j), at(i + 1, j), at(i + 1, j + 1));
-                    fill(at(i, j), at(i + 1, j + 1), at(i, j + 1));
+            // Par bandes, chacune dans l'ordre des rangées : une rangée qui en recouvre une autre passe dessus
+            const int bands = std::clamp(dst.h / 64, 1, 64);
+            std::vector<std::pair<double, double>> spans; // les hauteurs que chaque rangée de carreaux atteint
+            for (int j = 0; j < grid.ny; ++j) {
+                std::pair<double, double> y{1e300, -1e300};
+                for (int i = 0; i <= grid.nx; ++i)
+                    for (const double v : {grid.at(i, j)[3], grid.at(i, j + 1)[3]}) y = {std::min(y.first, v), std::max(y.second, v)};
+                spans.push_back(y);
+            }
+            parallelFor(static_cast<size_t>(bands), [&](size_t k) {
+                const std::pair rows{dst.y + static_cast<int>(int64_t(dst.h) * int64_t(k) / bands), dst.y + static_cast<int>(int64_t(dst.h) * int64_t(k + 1) / bands)};
+                const auto fill = [&](const std::array<double, 4>& a, const std::array<double, 4>& p, const std::array<double, 4>& c) { fillTriangle(s, method, dst, buf, a, p, c, within, &rows); };
+                for (int j = 0; j < grid.ny; ++j) {
+                    if (const auto& [low, high] = spans[static_cast<size_t>(j)]; high < rows.first - 1 || low > rows.second + 1) continue;
+                    for (int i = 0; i < grid.nx; ++i) {
+                        fill(grid.at(i, j), grid.at(i + 1, j), grid.at(i + 1, j + 1));
+                        fill(grid.at(i, j), grid.at(i + 1, j + 1), grid.at(i, j + 1));
+                    }
                 }
+            });
         };
         if (hard) fillAll(HeldSource<K>(kind, source, b, box), &box);
         else fillAll(Source<K>(kind, source, b), nullptr);

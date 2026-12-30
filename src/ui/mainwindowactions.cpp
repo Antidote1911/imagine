@@ -1087,6 +1087,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op, bool dialog)
         return true;
     case Kind::StampVisible: return s->stampVisible();
     case Kind::StampDown: return s->stampDown();
+    case Kind::PasteAs: {
+        QString error;
+        if (pasteVector(static_cast<int>(op.v[0]), &error)) return true;
+        actionsPanel_->setStepRefusal(error);
+        return false;
+    }
     case Kind::AlignCanvas: return s->alignLayers(static_cast<int>(op.v[0]), nullptr, true);
     case Kind::ShowOnly: return s->showOnly(active);
     case Kind::MoveTo: {
@@ -1762,7 +1768,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
                 l.color = static_cast<uint8_t>(o.color);
             },
             name, tr(k->name), static_cast<img::BlendMode>(o.mode), o.opacity, true, true);
-        if (at >= 0) editAdjustmentLayer(at);
+        if (at >= 0) editAdjustmentLayer(at, false);
         return at >= 0;
     }
     if (const img::Layer* l = s->doc().activeLayer(); l && l->smart && !s->grayTarget()) return std::nullopt; // un filtre dynamique : par sa boîte

@@ -1220,7 +1220,7 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
     renderSmartObject(bare);
     const int depth = sampleDepth(color.format.sample);
     const Rect content = contentBounds(bare);
-    if (content.empty()) return true;
+    if (content.empty() && (!sm.filterMask || sm.filterMask->pixels.tiles().empty())) return true; // un masque peint se garde sans pixel à filtrer
     EffectItem e;
     e.id = placed;
     e.depth = static_cast<uint32_t>(depth);

@@ -26,10 +26,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <string>
@@ -1106,9 +1108,21 @@ Cell inkOf(const TextLayoutInfo& info, const TextLayoutInfo::Line& l, const std:
     return out;
 }
 
+// Les glyphes de la langue de chaque caractère, à la place de ceux de Qt
+QList<quint32> localGlyphs(const TextLayoutInfo& info, const QGlyphRun& run, int offset)
+{
+    QList<quint32> glyphs = run.glyphIndexes();
+    if (info.localForms.empty()) return glyphs;
+    const auto indices = run.stringIndexes();
+    for (qsizetype i = 0; i < std::min(glyphs.size(), indices.size()); ++i)
+        if (const auto it = info.localForms.find({offset + static_cast<int>(indices[i]), glyphs[i]}); it != info.localForms.end()) glyphs[i] = it->second;
+    return glyphs;
+}
+
 // widen : la largeur de ses glyphes ; un accent suit alors celle de sa lettre
 QGlyphRun positionedRun(const TextLayoutInfo& info, QGlyphRun run, int offset, double widen)
 {
+    if (!info.localForms.empty()) run.setGlyphIndexes(localGlyphs(info, run, offset));
     if (info.glyphOffsets.empty()) return run;
     auto positions = run.positions();
     const auto indices = run.stringIndexes();
@@ -2631,9 +2645,9 @@ QColor colorOf(const img::CharStyle& s)
     return QColor::fromRgbF(v(0), v(1), v(2));
 }
 
-// Contours d'un texte déformé ou posé sur un tracé, par plage : sa couleur et son faux gras
+// Contours d'un texte déformé ou posé sur un tracé, par plage, une lettre chacun : sa couleur et son faux gras
 struct Outlines {
-    std::map<const Span*, QPainterPath> paths;
+    std::map<const Span*, std::vector<QPainterPath>> letters;
     QRectF extent; // avec la place des emoji et le trait du faux gras
 };
 
@@ -2642,13 +2656,15 @@ Outlines outlinesOf(const TextLayoutInfo& info, const std::optional<img::Warp>& 
     Outlines out;
     double step = 1e300, bold = 0;
     for (const Span& s : info.spans) step = std::min(step, std::max(0.25, s.style.size * 0.04));
-    forEachGlyph(info, [&](const QPainterPath& g, const Span& s) {
-        QPainterPath& all = out.paths[&s];
-        all.setFillRule(Qt::WindingFill);
-        all.addPath(warp ? warpPath(g, *warp, step) : g);
-    });
-    for (const auto& [s, all] : out.paths) {
-        out.extent |= all.boundingRect();
+    std::vector<QPainterPath*> bent;
+    forEachGlyph(info, [&](const QPainterPath& g, const Span& s) { out.letters[&s].push_back(g); });
+    if (warp) {
+        for (auto& [s, letters] : out.letters)
+            for (QPainterPath& g : letters) bent.push_back(&g);
+        img::parallelFor(bent.size(), [&](size_t i) { *bent[i] = warpPath(*bent[i], *warp, step); });
+    }
+    for (const auto& [s, letters] : out.letters) {
+        for (const QPainterPath& g : letters) out.extent |= g.boundingRect();
         if (s->style.has(img::TextContent::FauxBold)) bold = std::max(bold, fauxBoldWidth(s->font));
     }
     if (!info.vertical)
@@ -2668,7 +2684,10 @@ Outlines outlinesOf(const TextLayoutInfo& info, const std::optional<img::Warp>& 
 
 void fillOutlines(QPainter& painter, const TextLayoutInfo& info, const Outlines& outlines, const std::optional<img::Warp>& warp, const QColor* color)
 {
-    for (const auto& [s, all] : outlines.paths) {
+    for (const auto& [s, letters] : outlines.letters) {
+        QPainterPath all;
+        all.setFillRule(Qt::WindingFill);
+        for (const QPainterPath& g : letters) all.addPath(g);
         const QColor c = color ? *color : colorOf(s->style);
         painter.fillPath(all, c);
         if (s->style.has(img::TextContent::FauxBold)) painter.strokePath(all, QPen(c, fauxBoldWidth(s->font), Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
@@ -2733,7 +2752,7 @@ void paintText(QPainter& painter, const img::TextContent& t, const TextLayoutInf
                 whole = whole && !vanished(s.style) && (!before || (lean(*before) == lean(s) && (before->style.color == s.style.color || !sameFormat(*before, s))));
                 before = &s;
             }
-            if (whole && info.glyphOffsets.empty()) {
+            if (whole && info.glyphOffsets.empty() && info.localForms.empty()) {
                 painter.save();
                 painter.setTransform(lean(info.spanAt(from)), true);
                 line.draw(&painter, QPointF(0, 0));
@@ -3276,13 +3295,60 @@ std::optional<double> blockExtent(const img::TextContent& t, const img::DynamicT
     return placeRows(t, b, rows, *frame).second;
 }
 
+static void findLocalForms(TextLayoutInfo& info);
+
 std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
 {
     if (const auto frame = blockFrame(t)) {
         const BlockText b = measureBlock(t);
-        return placeRows(t, b, b.text.chooseRows(*frame), *frame).first;
+        auto info = placeRows(t, b, b.text.chooseRows(*frame), *frame).first;
+        findLocalForms(*info);
+        return info;
     }
-    return layoutLines(t, t.listMarkers());
+    auto info = layoutLines(t, t.listMarkers());
+    findLocalForms(*info);
+    return info;
+}
+
+// La langue du panneau Caractère choisit des formes : ș et ț en roumain, б en serbe, les idéogrammes de chaque pays. Qt met tout en
+// forme dans la langue du système et n'offre pas d'en changer : les glyphes qu'une autre remplace sont repris ici, à leur place
+// (PhotoCraft donne la langue à sa mise en forme). Le texte vertical, que Qt dessine caractère par caractère, garde les siens
+static void findLocalForms(TextLayoutInfo& info)
+{
+    if (info.vertical) return;
+    std::vector<const Span*> asked; // plages dont la police, ou celles qui la remplacent pour ces langues, a des formes à elles
+    for (const Span& s : info.spans) {
+        const std::string& tag = s.style.language;
+        if (tag.empty() || s.end <= s.start) continue;
+        const bool ideographs = tag.starts_with("zh") || tag.starts_with("ja") || tag.starts_with("ko");
+        if (ideographs || hasLocalForms(QRawFont::fromFont(s.font), tag)) asked.push_back(&s);
+    }
+    if (asked.empty()) return;
+    for (size_t n = 0; n < info.layouts.size(); ++n) {
+        const QString text = info.layouts[n]->text();
+        const int offset = info.layoutStarts[n];
+        const QList<QGlyphRun> runs = runsOf(*info.layouts[n]);
+        for (const Span* s : asked) {
+            const int from = std::max(0, s->start - offset), to = std::min(static_cast<int>(text.size()), s->end - offset);
+            if (from >= to) continue;
+            // Par police et par écriture : la mise en forme prend celle de son premier caractère
+            for (const QGlyphRun& run : runs) {
+                const auto indices = run.stringIndexes();
+                if (indices.isEmpty()) continue;
+                const auto [low, high] = std::ranges::minmax(indices);
+                const int a = std::max(from, static_cast<int>(low)), b = std::min(to, nextCharacter(text, static_cast<int>(high)));
+                for (int i = a; i < b;) {
+                    const auto script = QChar::script(codeAt(text, i));
+                    int e = i;
+                    while (e < b && (QChar::script(codeAt(text, e)) == script || QChar::script(codeAt(text, e)) <= QChar::Script_Common)) e = nextCharacter(text, e);
+                    e = std::max(e, i + 1);
+                    if (script > QChar::Script_Common)
+                        for (const LocalForm& f : localForms(run.rawFont(), text, i, std::min(e, b), s->style.language)) info.localForms[{offset + f.index, f.glyph}] = f.local;
+                    i = e;
+                }
+            }
+        }
+    }
 }
 
 static std::optional<QRectF> typeBox(const TextLayoutInfo& info);
@@ -3315,8 +3381,9 @@ void applyCoverage(QImage& im, img::TextContent::AntiAlias mode)
     const double gamma = mode == AA::Strong ? 0.55 : mode == AA::Crisp ? 1.35 : 2.2;
     uint8_t lut[256];
     for (int a = 0; a < 256; ++a) lut[a] = static_cast<uint8_t>(std::lround(255.0 * std::pow(a / 255.0, gamma)));
-    for (int y = 0; y < im.height(); ++y) {
-        uchar* p = im.scanLine(y);
+    uchar* const bits = im.bits();
+    img::parallelFor(static_cast<size_t>(im.height()), [&](size_t y) {
+        uchar* p = bits + static_cast<qsizetype>(y) * im.bytesPerLine();
         for (int x = 0; x < im.width(); ++x, p += 4) {
             const int a = p[3];
             if (a == 0 || a == 255) continue;
@@ -3324,7 +3391,7 @@ void applyCoverage(QImage& im, img::TextContent::AntiAlias mode)
             for (int k = 0; k < 3; ++k) p[k] = static_cast<uchar>(p[k] * b / a);
             p[3] = static_cast<uchar>(b);
         }
-    }
+    });
 }
 
 // La même chose sur une image 16 bits par couche
@@ -3333,14 +3400,142 @@ void applyCoverage16(QImage& im, img::TextContent::AntiAlias mode)
     using AA = img::TextContent::AntiAlias;
     if (mode == AA::None || mode == AA::Smooth) return;
     const double gamma = mode == AA::Strong ? 0.55 : mode == AA::Crisp ? 1.35 : 2.2;
-    for (int y = 0; y < im.height(); ++y) {
-        auto* p = reinterpret_cast<quint16*>(im.scanLine(y));
+    uchar* const bits = im.bits();
+    img::parallelFor(static_cast<size_t>(im.height()), [&](size_t y) {
+        auto* p = reinterpret_cast<quint16*>(bits + static_cast<qsizetype>(y) * im.bytesPerLine());
         for (int x = 0; x < im.width(); ++x, p += 4) {
             if (p[3] == 0 || p[3] == 65535) continue;
             const double k = std::pow(p[3] / 65535.0, gamma - 1);
             for (int c = 0; c < 4; ++c) p[c] = static_cast<quint16>(std::clamp(std::lround(p[c] * k), 0L, 65535L));
         }
+    });
+}
+
+// Une image vide : ses pages ne prennent de la mémoire qu'une fois écrites
+QImage blankImage(QSize size, QImage::Format format)
+{
+    const qsizetype line = qsizetype(size.width()) * (QImage::toPixelFormat(format).bitsPerPixel() / 8);
+    void* const bits = std::calloc(static_cast<size_t>(size.height()), static_cast<size_t>(line));
+    return bits ? QImage(static_cast<uchar*>(bits), size.width(), size.height(), line, format, std::free, bits) : QImage();
+}
+
+// Un contour à remplir. Qt remplit d'un coup tous ceux d'une même plage (run), dans l'ordre : deux qui se touchent n'y font
+// qu'une forme
+struct Blot {
+    QPainterPath path;
+    QTransform place; // vers l'image
+    QColor color;
+    double bold = 0; // le trait du faux gras
+    int run = 0;
+};
+
+// Remplit les contours au pixel près comme Qt le ferait plage par plage. Son temps grandit avec le carré de ce qu'une rangée
+// traverse, et une longue ligne en gros corps prenait 50 ms : ceux qu'un pixel vide sépare se remplissent donc à part, dans
+// plusieurs fils à la fois
+void fillBlots(QImage& im, const std::vector<Blot>& blots, bool smooth)
+{
+    struct Box {
+        double x0, y0, x1, y1;
+    };
+    std::vector<Box> boxes(blots.size());
+    img::parallelFor(blots.size(), [&](size_t i) {
+        const Blot& b = blots[i];
+        const double reach = 2 + b.bold * 3 * std::max(std::hypot(b.place.m11(), b.place.m12()), std::hypot(b.place.m21(), b.place.m22()));
+        const QRectF r = b.place.mapRect(b.path.controlPointRect()).adjusted(-reach, -reach, reach, reach);
+        boxes[i] = {std::floor(r.left()), std::floor(r.top()), std::ceil(r.right()), std::ceil(r.bottom())};
+    });
+    // Les groupes de ceux qui se touchent
+    std::vector<size_t> parent(blots.size()), order(blots.size());
+    std::iota(parent.begin(), parent.end(), size_t(0));
+    std::iota(order.begin(), order.end(), size_t(0));
+    const auto root = [&](size_t i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    std::ranges::sort(order, {}, [&](size_t i) { return boxes[i].y0; });
+    std::vector<size_t> open;
+    for (const size_t i : order) {
+        const Box& a = boxes[i];
+        std::erase_if(open, [&](size_t j) { return boxes[j].y1 < a.y0; });
+        for (const size_t j : open)
+            if (boxes[j].x0 <= a.x1 && boxes[j].x1 >= a.x0)
+                if (const size_t p = root(i), q = root(j); p != q) parent[std::max(p, q)] = std::min(p, q);
+        open.push_back(i);
     }
+    std::vector<std::vector<size_t>> groups;
+    std::vector<size_t> at(blots.size());
+    for (size_t i = 0; i < blots.size(); ++i) { // la racine est le premier du groupe
+        const size_t r = root(i);
+        if (r == i) at[i] = groups.size(), groups.emplace_back();
+        groups[at[r]].push_back(i);
+    }
+    uchar* const bits = im.bits();
+    const auto fill = [&](size_t n) {
+        QImage view(bits, im.width(), im.height(), im.bytesPerLine(), im.format());
+        QPainter p(&view);
+        p.setRenderHint(QPainter::Antialiasing, smooth);
+        const std::vector<size_t>& group = groups[n];
+        for (size_t k = 0; k < group.size();) {
+            const Blot& first = blots[group[k]];
+            QPainterPath all;
+            all.setFillRule(Qt::WindingFill);
+            for (; k < group.size() && blots[group[k]].run == first.run; ++k) all.addPath(blots[group[k]].path);
+            p.setTransform(first.place);
+            p.fillPath(all, first.color);
+            if (first.bold > 0) p.strokePath(all, QPen(first.color, first.bold, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        }
+    };
+    img::parallelFor(groups.size(), fill);
+}
+
+// Les contours que line.draw() de paintText() remplirait, si Qt dessine tout ce texte par les contours (64 pixels et plus) et
+// sans rien d'autre : ni trait, ni image, ni ligne dont les plages se dessinent une à une. Sinon faux
+bool blotsOf(const TextLayoutInfo& info, const QTransform& place, std::vector<Blot>& out, int& run)
+{
+    constexpr double kCached = 64.5; // à 64 et en dessous, Qt garde des images de lettres
+    if (info.vertical || info.onPath || !info.glyphOffsets.empty()) return false;
+    if (vanished(info)) return true;
+    const double grown = std::abs(place.determinant());
+    for (const Span& s : info.spans)
+        if (vanished(s.style) || s.style.styles & (img::CharStyle::FauxBold | img::TextContent::Underline | img::TextContent::Strikethrough)) return false;
+    bool plain = true;
+    for (int n = 0; n < info.shownLines; ++n)
+        info.lines[static_cast<size_t>(n)].forEachExtra([&](const TextLayoutInfo& extra, QPointF at) { plain = plain && blotsOf(extra, QTransform::fromTranslate(at.x(), at.y()) * place, out, run); });
+    if (!plain) return false;
+    std::map<quint32, QPainterPath> known;
+    QRawFont of;
+    for (int n = 0; n < info.shownLines; ++n) {
+        const auto& l = info.lines[static_cast<size_t>(n)];
+        if (!l.layout) continue;
+        const QTextLine line = l.layout->lineAt(l.qtLine);
+        const int from = l.start - line.textStart(), to = from + static_cast<int>(l.layout->text().size());
+        const auto lean = [&l](const Span& s) {
+            const double base = l.base - s.shift;
+            return QTransform::fromTranslate(0, -base) * slantOf(s.style) * QTransform::fromTranslate(0, base);
+        };
+        const Span* before = nullptr;
+        for (const Span& s : info.spans) {
+            if (s.start >= to || s.end <= from) continue;
+            if (before && (lean(*before) != lean(s) || (before->style.color != s.style.color && sameFormat(*before, s)))) return false;
+            before = &s;
+        }
+        const QTransform on = lean(info.spanAt(from)) * place;
+        for (const QGlyphRun& one : line.glyphRuns(-1, -1, QTextLayout::DefaultRetrievalFlags | QTextLayout::RetrieveStringIndexes)) {
+            const QRawFont font = one.rawFont();
+            if (bitmapFont(font) || font.pixelSize() * font.pixelSize() * grown < kCached * kCached) return false;
+            if (font != of) of = font, known.clear();
+            const QList<quint32> glyphs = localGlyphs(info, one, from);
+            const QList<QPointF> positions = one.positions();
+            const QColor color = colorOf(info.spanAt(from + static_cast<int>(one.stringIndexes().value(0))).style);
+            ++run;
+            for (qsizetype g = 0; g < glyphs.size(); ++g) {
+                const auto [it, fresh] = known.try_emplace(glyphs[g]);
+                if (fresh) it->second = font.pathForGlyph(glyphs[g]);
+                if (!it->second.isEmpty()) out.push_back({it->second.translated(positions[g]), on, color, 0, run});
+            }
+        }
+    }
+    return true;
 }
 
 // Rendu de t sur une image qui couvre ses pixels dans le document ; origin : son coin ; deep : 16 bits par couche
@@ -3364,12 +3559,21 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
         const Outlines outlines = outlinesOf(*info, w);
         const QRect area = m.mapRect(outlines.extent.adjusted(-2, -2, 2, 2)).toAlignedRect();
         if (outlines.extent.isEmpty() || area.isEmpty() || large(area)) return {};
-        QImage im(area.size(), format);
-        im.fill(Qt::transparent);
+        QImage im = blankImage(area.size(), format);
+        if (im.isNull()) return {};
+        const QTransform place = m * QTransform::fromTranslate(-area.x(), -area.y());
+        const bool smooth = t.antialias != img::TextContent::AntiAlias::None;
+        std::vector<Blot> blots;
+        for (int run = 0; const auto& [s, letters] : outlines.letters) {
+            const double bold = s->style.has(img::TextContent::FauxBold) ? fauxBoldWidth(s->font) : 0;
+            for (const QPainterPath& g : letters) blots.push_back({g, place, color ? *color : colorOf(s->style), bold, run});
+            ++run;
+        }
+        fillBlots(im, blots, smooth);
         QPainter p(&im);
-        p.setRenderHint(QPainter::Antialiasing, t.antialias != img::TextContent::AntiAlias::None);
-        p.setTransform(m * QTransform::fromTranslate(-area.x(), -area.y()));
-        fillOutlines(p, *info, outlines, w, color);
+        p.setRenderHint(QPainter::Antialiasing, smooth);
+        p.setTransform(place);
+        paintWarpedEmoji(p, *info, w);
         p.end();
         shape(im);
         origin = area.topLeft();
@@ -3380,14 +3584,19 @@ QImage renderText(const img::TextContent& t, QPoint& origin, const QColor* color
     const QRectF ink = info->bounds.adjusted(-size * 0.5, -size * 0.25, size * 0.5, size * 0.25);
     const QRect area = m.mapRect(ink).toAlignedRect();
     if (area.isEmpty() || large(area)) return {};
-    QImage im(area.size(), format);
+    QImage im = blankImage(area.size(), format);
+    if (im.isNull()) return {};
     im.setDotsPerMeterX(2835);
     im.setDotsPerMeterY(2835);
-    im.fill(Qt::transparent);
-    QPainter p(&im);
-    p.setTransform(m * QTransform::fromTranslate(-area.x(), -area.y()));
-    paintText(p, t, *info, color);
-    p.end();
+    const QTransform place = m * QTransform::fromTranslate(-area.x(), -area.y());
+    std::vector<Blot> blots;
+    if (int run = 0; !color && t.antialias != img::TextContent::AntiAlias::None && blotsOf(*info, place, blots, run)) {
+        fillBlots(im, blots, true);
+    } else {
+        QPainter p(&im);
+        p.setTransform(place);
+        paintText(p, t, *info, color);
+    }
     shape(im);
     origin = area.topLeft();
     return im;
@@ -3516,8 +3725,28 @@ bool renderTextLayer(img::Layer& layer, qint64 most)
         writeText(layer, *c, im, o, real, shown);
         return true;
     }
-    layer.pixels.writeRect({o.x(), o.y(), im.width(), im.height()}, im.constBits(), im.bytesPerLine());
-    layer.pixels.pruneEmpty();
+    // Les tuiles qui ont des pixels, plusieurs à la fois
+    const img::Rect whole{o.x(), o.y(), im.width(), im.height()};
+    const int tx0 = img::floorDiv(whole.x, img::kTile), ty0 = img::floorDiv(whole.y, img::kTile), nx = img::floorDiv(whole.right() - 1, img::kTile) - tx0 + 1,
+              ny = img::floorDiv(whole.bottom() - 1, img::kTile) - ty0 + 1;
+    std::vector<std::shared_ptr<img::Tile>> tiles(static_cast<size_t>(nx) * static_cast<size_t>(ny));
+    const uchar* const bits = im.constBits();
+    img::parallelFor(tiles.size(), [&](size_t i) {
+        const int x = (tx0 + static_cast<int>(i) % nx) * img::kTile, y = (ty0 + static_cast<int>(i) / nx) * img::kTile;
+        const img::Rect part = whole.intersected({x, y, img::kTile, img::kTile});
+        for (int row = part.y; row < part.bottom(); ++row) {
+            const uchar* in = bits + (row - whole.y) * im.bytesPerLine() + static_cast<qsizetype>(part.x - whole.x) * 4;
+            if (!tiles[i]) {
+                int k = 0;
+                while (k < part.w && in[k * 4 + 3] == 0) ++k;
+                if (k == part.w) continue;
+                tiles[i] = std::make_shared<img::Tile>();
+            }
+            std::memcpy(tiles[i]->at(part.x - x, row - y), in, static_cast<size_t>(part.w) * 4);
+        }
+    });
+    for (size_t i = 0; i < tiles.size(); ++i)
+        if (tiles[i]) layer.pixels.setTile(tx0 + static_cast<int>(i) % nx, ty0 + static_cast<int>(i) / nx, std::move(tiles[i]));
     return true;
 }
 

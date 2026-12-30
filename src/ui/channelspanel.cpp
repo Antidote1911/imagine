@@ -286,8 +286,11 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     connect(add_, &QToolButton::clicked, this, [this] {
         if (!session_) return;
         const bool alt = addMods_ & Qt::AltModifier;
+        const bool spot = addMods_ == Qt::ControlModifier; // Ctrl : la boîte d'une couche de ton direct (PhotoCraft 695036a728)
         addMods_ = {};
-        if (alt) emit newChannelRequested(); // Alt : la boîte d'abord
+        if (spot) {
+            if (session_->canNewSpot()) emit newSpotRequested();
+        } else if (alt) emit newChannelRequested(); // Alt : la boîte d'abord
         else if (const img::AlphaChannel fresh = newChannelStart(QString()); session_->newChannel(fresh)) {
             recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(fresh.selectedAreas), fresh.color[0], fresh.color[1], fresh.color[2], std::round(fresh.opacity * 100)}});
         }
