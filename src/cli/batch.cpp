@@ -4,10 +4,12 @@
 
 #include "actionspanel.h"
 #include "batchdialog.h"
+#include "canvaswidget.h"
 #include "core/psd/atn.h"
 #include "filebands.h"
 #include "files.h"
 #include "player.h"
+#include "session.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -362,17 +364,18 @@ void batch(const Args& args)
         QStringList imported;
         try {
             if (!unknown.isEmpty()) throw Error{QStringLiteral("`%1`: %2").arg(unknown, text(QT_TRANSLATE_NOOP("cli", "commande inconnue")))};
+            const Stamp read = Session::fileStampOf(input);
             img::Document doc = open(input, imported);
             imported += missingFontWarnings(doc);
             imported.removeDuplicates();
             for (const QString& w : imported) complain(QStringLiteral("warning: %1: %2").arg(input, w));
-            player.window().addDocument(std::move(doc), input);
+            player.window().addDocument(std::move(doc), input)->session()->setFileStamp(read);
             const Outcome o = player.playAction(actions.set, actions.action);
             if (!o.ok) throw Error{o.step.isEmpty() ? o.why : QStringLiteral("`%1`: %2").arg(o.step, o.why)};
             const img::Document* result = player.document();
             if (!result) throw Error{text(QT_TRANSLATE_NOOP("cli", "aucun document à enregistrer"))};
             QString folder;
-            QStringList notes = o.warnings + save(*result, target, format.isEmpty() ? sameFormat(input) : format, args, &folder);
+            QStringList notes = o.warnings + save(*result, target, format.isEmpty() ? sameFormat(input) : format, args, &folder, player.known(target));
             print(QStringLiteral("ok    %1 -> %2").arg(input, target));
             notes.removeDuplicates();
             for (const QString& w : notes)

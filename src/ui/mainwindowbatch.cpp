@@ -58,6 +58,7 @@
 #include <QListWidgetItem>
 #include <QMessageBox>
 #include <QObject>
+#include <QScopedValueRollback>
 #include <QPoint>
 #include <QPointer>
 #include <QProgressDialog>
@@ -950,6 +951,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     const auto fail = [&](const QString& message) {
         errors << QStringLiteral("%1 : %2").arg(current, message);
         if (report) report->failed.emplace_back(currentPath, message);
+        if (std::exchange(batchSaveStopped_, false)) stopped = true; // Annuler pendant l'enregistrement : sans autre question
         if (!st.logErrors && !stopped) stopped = stops(message);
     };
     bool stepFailed = false;
@@ -965,6 +967,8 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     // Le numéro de série suit le rang de la source : un fichier lu mais illisible donne le sien au suivant, un fichier absent ou
     // un échec pendant l'action garde le sien (PhotoCraft #14875)
     int serial = st.startSerial, done = 0, written = 0;
+    const QScopedValueRollback batching(batching_, true);
+    batchSaveStopped_ = false;
     std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     QHash<QString, QString> made; // fichiers écrits par ce traitement → leur source
     for (size_t at = 0; at < items.size(); ++at) {
@@ -1020,7 +1024,12 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             for (const QPointer<CanvasWidget>& one : sources)
                 if (one) closeQuietly(one);
         };
-        if (!played && stopped) break;
+        if (std::exchange(batchSaveStopped_, false)) { // Annuler pendant l'enregistrement d'une étape
+            errors << QStringLiteral("%1 : %2").arg(current, tr("Enregistrement annulé."));
+            if (report) report->failed.emplace_back(currentPath, tr("Enregistrement annulé."));
+            stopped = true;
+        }
+        if (stopped) break;
         if (stepFailed || readFailed) { // « Continuer » : le fichier en échec n'est pas enregistré ; un document déjà ouvert garde son onglet
             closeSources();
             continue;

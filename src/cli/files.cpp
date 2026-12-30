@@ -2,6 +2,7 @@
 
 #include "core/pdfimport.h"
 #include "documentio.h"
+#include "filebands.h"
 #include "imageio.h"
 #include "orafile.h"
 #include "pdfsave.h"
@@ -217,7 +218,7 @@ QStringList imagesIn(const QString& dir)
     return out;
 }
 
-QStringList save(const img::Document& source, const QString& path, const QString& format, const Args& args, QString* folder)
+QStringList save(const img::Document& source, const QString& path, const QString& format, const Args& args, QString* folder, const Stamp& known)
 {
     const QString suffix = writeSuffix(path, format);
     const auto fail = [&](const QString& why) -> Error { return {QStringLiteral("%1: %2").arg(QDir::toNativeSeparators(path), why)}; };
@@ -234,8 +235,18 @@ QStringList save(const img::Document& source, const QString& path, const QString
 
     QString error;
     QStringList notes;
+    const Stamp before = known ? known : Session::fileStampOf(path);
+    const auto same = [&] {
+        const Stamp now = Session::fileStampOf(path);
+        return !now || now == before; // un fichier disparu n'a plus rien à perdre
+    };
+    const auto changed = [&] { return fail(text(QT_TRANSLATE_NOOP("cli", "une autre application a modifié ce fichier entre-temps : sa version est gardée"))); };
+    if (!same()) throw changed();
+    filebands::Replacing replacing{same, {}};
+    const filebands::ReplaceScope scope(&replacing);
     // Écrit : error ne dit plus que l'avis du dossier
     const auto done = [&](QStringList told) {
+        if (replacing.finish) throw changed();
         if (folder) *folder = error;
         else if (!error.isEmpty()) told << error;
         return told;

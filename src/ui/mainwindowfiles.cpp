@@ -904,7 +904,11 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         if (w.ok) w.finish = std::move(replacing.finish);
     };
     const bool tiff = suffix == QLatin1String("tif") || suffix == QLatin1String("tiff");
-    const bool late = open && lateSaves_ && !failure && !actionsPanel_->recording() && !actionsPanel_->playing() && drawable && s->bigEnoughForLate();
+    const bool apart = open && prefs_.backgroundSave && drawable && s->bigEnoughForLate(), step = actionsPanel_->recording() || actionsPanel_->playing() || batching_;
+    const bool late = apart && lateSaves_ && !failure && !step;
+    // Ce qui suit attend le fichier : une étape, un lot, Tout enregistrer. Sans fenêtre, sur place
+    const bool watched = apart && !late && (step || savingAll_) && isVisible();
+    const bool cancellable = native || psd || tiff || ora || pdf || suffix == QLatin1String("png") || suffix == QLatin1String("webp");
     const auto done = [=, this, tiffLayers = !options || options->tiffLayers](Session* to, const Written& result) {
         if (!result.ok) return refuse(result.error);
         Written w = result;
@@ -971,8 +975,17 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         return true;
     };
     if (late) {
-        writeLate(s, path, native || psd || tiff || ora || pdf || suffix == QLatin1String("png"), std::move(work), done);
+        writeLate(s, path, cancellable, std::move(work), done);
         return true;
+    }
+    if (watched) {
+        std::optional<bool> result;
+        writeLate(s, path, cancellable, std::move(work), [&](Session* to, const Written& w) { return *(result = done(to, w)); });
+        watchSave(savingAll_ ? Watch::SaveAll : Watch::Step);
+        if (result) return *result;
+        stepSaveStopped_ = batchSaveStopped_ = true;
+        if (failure) *failure = tr("Enregistrement annulé.");
+        return false;
     }
     if (psd || ora) QApplication::setOverrideCursor(Qt::WaitCursor);
     const Written w = written(work);
@@ -1387,6 +1400,8 @@ void MainWindow::saveAll()
 {
     if (savingAll_ || !idleSession()) return;
     savingAll_ = true;
+    saveAllStopped_ = false;
+    saveAllAt_ = 0;
     updateSaveAll();
     std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     const auto modified = [this] {
@@ -1399,7 +1414,11 @@ void MainWindow::saveAll()
     };
     QList<QPointer<Session>> written;
     QHash<Session*, QString> errors;
-    for (const auto& doc : modified()) {
+    const auto documents = modified();
+    saveAllCount_ = static_cast<int>(documents.size());
+    for (const auto& doc : documents) {
+        if (saveAllStopped_) break;
+        ++saveAllAt_;
         if (!doc || !doc->isModified()) continue;
         for (int i = 0; i < area_->count(); ++i) {
             auto* canvas = canvasAt(i);
@@ -1420,7 +1439,7 @@ void MainWindow::saveAll()
                                          : tr("Documents enregistrés : %1. Non enregistrés : %2").arg(saved).arg(remaining.size());
     if (actionsPanel_->recording()) report += tr(". « Tout enregistrer » ne figure pas dans l'action en cours.");
     statusBar()->showMessage(report, 10000);
-    if (!remaining.isEmpty()) {
+    if (!remaining.isEmpty() && (!saveAllStopped_ || !errors.isEmpty())) { // après Annuler, le bilan de la barre d'état suffit
         QStringList lines;
         for (const auto& doc : remaining) {
             const QString reason = errors.value(doc);

@@ -3,6 +3,7 @@
 #include "document.h"
 #include "effects.h"
 #include "paperimage.h"
+#include "parallel.h"
 #include "pdfsyntax.h"
 #include "readout.h"
 #include "xmp.h"
@@ -11,6 +12,8 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <limits>
+#include <memory>
 #include <zlib.h>
 
 namespace img {
@@ -26,12 +29,32 @@ std::string fixed(double v, int decimals)
     return buf;
 }
 
-std::string deflate(const uint8_t* data, size_t size)
+std::string deflate(const uint8_t* data, size_t size, bool tells)
 {
-    uLongf len = compressBound(static_cast<uLong>(size));
-    std::string out(len, '\0');
-    if (compress2(reinterpret_cast<Bytef*>(out.data()), &len, data, static_cast<uLong>(size), 3) != Z_OK) return {};
-    out.resize(len);
+    z_stream z{};
+    if (deflateInit(&z, 3) != Z_OK) return {};
+    const std::unique_ptr<z_stream, decltype(&deflateEnd)> end(&z, deflateEnd);
+    std::string out;
+    size_t given = 0, written = 0;
+    for (int state = Z_OK; state != Z_STREAM_END;) {
+        if (z.avail_in == 0) {
+            z.next_in = const_cast<Bytef*>(data + given);
+            z.avail_in = static_cast<uInt>(std::min<size_t>(size - given, std::numeric_limits<uInt>::max()));
+            given += z.avail_in;
+        }
+        // La sortie seule est découpée : le résultat est celui d'un seul appel
+        constexpr size_t kPiece = 1 << 18;
+        if (out.size() - written < kPiece) out.resize(std::max(out.size() + out.size() / 2, written + kPiece));
+        z.next_out = reinterpret_cast<Bytef*>(out.data() + written);
+        z.avail_out = static_cast<uInt>(kPiece);
+        state = ::deflate(&z, given == size ? Z_FINISH : Z_NO_FLUSH);
+        if (state != Z_OK && state != Z_STREAM_END) return {};
+        written += kPiece - z.avail_out;
+        if (!tells) continue;
+        cancellationPoint();
+        progress(size ? static_cast<double>(given - z.avail_in) / static_cast<double>(size) : 1);
+    }
+    out.resize(written);
     return out;
 }
 
@@ -271,6 +294,11 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
     };
     // Objets : 1 catalogue, 2 pages, puis page, contenu, image et tons directs de chaque page ; métadonnées, les trois
     // objets de la police de sélection, les étiquettes de pages, les profils, et la surimpression
+    double raw = 1, packed = 0; // les octets d'image à compresser, et ceux qui le sont : l'avancement
+    for (const PdfImagePage& p : pages) {
+        raw += static_cast<double>(p.px.size());
+        for (const PdfPlate& s : p.plates) raw += static_cast<double>(s.px.size());
+    }
     std::vector<size_t> first;
     size_t after = 3;
     bool plates = false;
@@ -357,7 +385,9 @@ std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::strin
         const std::string z = deflate(reinterpret_cast<const uint8_t*>(content.data()), content.size());
         object("<< /Length " + std::to_string(z.size()) + " /Filter /FlateDecode >>\nstream\n" + z + "\nendstream");
         const auto image = [&](const std::string& colors, const std::vector<uint8_t>& px) {
-            const std::string data = deflate(px.data(), px.size());
+            const ProgressPart part(packed / raw, (packed + static_cast<double>(px.size())) / raw);
+            packed += static_cast<double>(px.size());
+            const std::string data = deflate(px.data(), px.size(), true);
             object("<< /Type /XObject /Subtype /Image /Width " + std::to_string(p.width) + " /Height " + std::to_string(p.height) +
                    " /ColorSpace " + colors + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(data.size()) + " >>\nstream\n" + data +
                    "\nendstream");

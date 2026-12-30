@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/actions.h"
+#include "files.h"
 #include "core/json.h"
 #include "mainwindow.h"
 #include "namedparams.h"
@@ -56,6 +57,7 @@ public:
     MainWindow& window() { return *window_; }
     const img::Document* document() const; // celui au premier plan ; nullptr : aucun
     QString path() const;                  // son fichier
+    Stamp known(const QString& path) const; // ce qu'il en a lu ou écrit, si path est ce fichier (save)
     Place place() const;                   // ce document et les couleurs des outils
 
     bool knows(const QString& id);

@@ -954,8 +954,8 @@ void solarize(FloatImage& px, int, int)
 namespace {
 
 // Échantillon bilinéaire (centres des pixels en .5) d'une image non prémultipliée : couleur moyenne pondérée par
-// l'alpha ; hors de area, bords répétés (wrap : bouclés)
-void sample(const FloatImage& px, int w, float x, float y, Rect area, bool wrap, float out[4])
+// l'alpha ; hors de area, bords répétés (wrap : bouclés). px commence en (left, top)
+void sample(const FloatImage& px, int w, float x, float y, Rect area, bool wrap, float out[4], int left = 0, int top = 0)
 {
     const float fx = x - 0.5f, fy = y - 0.5f;
     const float x0f = std::floor(fx), y0f = std::floor(fy);
@@ -967,7 +967,7 @@ void sample(const FloatImage& px, int w, float x, float y, Rect area, bool wrap,
     const float wts[4] = {(1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay};
     for (int k = 0; k < 4; ++k) {
         if (wts[k] <= 0) continue;
-        const float* p = &px[(static_cast<size_t>(clampY(y0 + k / 2)) * w + clampX(x0 + k % 2)) * 4];
+        const float* p = &px[(static_cast<size_t>(clampY(y0 + k / 2) - top) * w + (clampX(x0 + k % 2) - left)) * 4];
         for (int c = 0; c < 3; ++c) acc[c] += p[c] * p[3] * wts[k];
         accA += p[3] * wts[k];
     }
@@ -975,8 +975,9 @@ void sample(const FloatImage& px, int w, float x, float y, Rect area, bool wrap,
     out[3] = accA;
 }
 
-// Chaque pixel du cadre prend l'échantillon de f(centre du pixel)
-template <class F> void remap(FloatImage& px, int w, int h, Rect frame, bool wrap, const F& f)
+// Chaque pixel du cadre prend l'échantillon de f(centre du pixel). (left, top) : la place de px dans l'image où f compte, dont il
+// n'est qu'une partie ; les arrondis sont alors ceux de l'image entière
+template <class F> void remap(FloatImage& px, int w, int h, Rect frame, bool wrap, const F& f, int left = 0, int top = 0)
 {
     frame = frame.intersected({0, 0, w, h});
     if (frame.empty()) return;
@@ -984,8 +985,8 @@ template <class F> void remap(FloatImage& px, int w, int h, Rect frame, bool wra
     parallelFor(static_cast<size_t>(frame.h), [&](size_t row) {
         const int y = frame.y + static_cast<int>(row);
         for (int x = frame.x; x < frame.right(); ++x) {
-            const auto [sx, sy] = f(x + 0.5f, y + 0.5f);
-            sample(px, w, sx, sy, frame, wrap, &res[(static_cast<size_t>(y) * w + x) * 4]);
+            const auto [sx, sy] = f(static_cast<float>(x + left) + 0.5f, static_cast<float>(y + top) + 0.5f);
+            sample(px, w, sx, sy, frame.translated(left, top), wrap, &res[(static_cast<size_t>(y) * w + x) * 4], left, top);
         }
     });
     px = std::move(res);
@@ -2369,7 +2370,7 @@ void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& sett
 
 // shift(i, c) : le décalage de la case i de la carte (mw × mh), en pixels à 100 %
 template <class Shift>
-static void displaceAt(FloatImage& px, int w, int h, Rect extent, Rect place, int mw, int mh, float scaleX, float scaleY, bool wrap, float scale, const Shift& shift)
+static void displaceAt(FloatImage& px, int w, int h, Rect extent, Rect place, int mw, int mh, float scaleX, float scaleY, bool wrap, float scale, const Shift& shift, int left = 0, int top = 0)
 {
     const auto percent = [](float v) { return std::isfinite(v) ? std::clamp(v, -999.0f, 999.0f) / 100 : 0.0f; };
     const float sx = percent(scaleX) * scale, sy = percent(scaleY) * scale;
@@ -2390,18 +2391,18 @@ static void displaceAt(FloatImage& px, int w, int h, Rect extent, Rect place, in
     remap(px, w, h, extent, wrap, [&](float x, float y) -> std::pair<float, float> {
         const float u = (x - static_cast<float>(place.x)) * kx, v = (y - static_cast<float>(place.y)) * ky;
         const float dx = read(u, v, 0) * sx, dy = read(u, v, 1) * sy;
-        if (wrap) return {wrapSeam(x, dx, extent.x, extent.w, 1e-3), wrapSeam(y, dy, extent.y, extent.h, 1e-3)};
+        if (wrap) return {wrapSeam(x, dx, extent.x + left, extent.w, 1e-3), wrapSeam(y, dy, extent.y + top, extent.h, 1e-3)};
         return {x + dx, y + dy};
-    });
+    }, left, top);
 }
 
-void displacePlaced(FloatImage& px, int w, int h, Rect extent, Rect place, const DisplaceMap& map, float scaleX, float scaleY, bool wrap, float scale)
+void displacePlaced(FloatImage& px, int w, int h, Rect extent, Rect place, const DisplaceMap& map, float scaleX, float scaleY, bool wrap, float scale, int left, int top)
 {
     if (!map.valid() || place.empty()) return;
-    displaceAt(px, w, h, extent, place, map.w, map.h, scaleX, scaleY, wrap, scale, [&](size_t i, int c) { return map.shift(i, c); });
+    displaceAt(px, w, h, extent, place, map.w, map.h, scaleX, scaleY, wrap, scale, [&](size_t i, int c) { return map.shift(i, c); }, left, top);
 }
 
-void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scaleX, float scaleY)
+void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scaleX, float scaleY, int left, int top)
 {
     const size_t n = static_cast<size_t>(std::max(0, w)) * static_cast<size_t>(std::max(0, h));
     if (n == 0 || px.size() < n * 4) return;
@@ -2416,7 +2417,7 @@ void displaceBySelf(FloatImage& px, int w, int h, SampleType sample, float scale
             }
     });
     const Rect all{0, 0, w, h};
-    displaceAt(px, w, h, all, all, w, h, scaleX, scaleY, false, 1, [&](size_t i, int c) { return shift[i * 2 + static_cast<size_t>(c)]; });
+    displaceAt(px, w, h, all, all.translated(left, top), w, h, scaleX, scaleY, false, 1, [&](size_t i, int c) { return shift[i * 2 + static_cast<size_t>(c)]; }, left, top);
 }
 
 float shearCurveAt(std::vector<std::array<float, 2>> points, float t)

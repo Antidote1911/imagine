@@ -1,6 +1,7 @@
 // Le module WebP de Qt est facultatif. En liant ce lecteur à Imagine, les boîtes de fichier,
 // les aperçus, l'import en calques et les exportations ont les mêmes capacités partout.
 #include "core/exif.h"
+#include "core/parallel.h"
 #include "webpformat.h"
 
 #include <QColorSpace>
@@ -80,20 +81,40 @@ public:
         return true;
     }
 
+    // WebPEncodeRGBA et WebPEncodeLosslessRGBA, avec l'avancement (img::progress) et l'abandon (img::CancelScope), dans ce fil
+    bool encode(const QImage& rgba, bool lossless, WebPMemoryWriter& to) const
+    {
+        WebPConfig config;
+        WebPPicture picture;
+        if (!WebPConfigPreset(&config, WEBP_PRESET_DEFAULT, lossless ? 70 : static_cast<float>(quality_)) || !WebPPictureInit(&picture)) return false;
+        const std::unique_ptr<WebPPicture, decltype(&WebPPictureFree)> freed(&picture, WebPPictureFree);
+        config.lossless = lossless;
+        picture.use_argb = lossless;
+        picture.width = rgba.width();
+        picture.height = rgba.height();
+        picture.writer = WebPMemoryWrite;
+        picture.custom_ptr = &to;
+        picture.progress_hook = [](int percent, const WebPPicture*) -> int { // rien ne doit sortir de la bibliothèque par une exception
+            img::progress(percent / 100.0);
+            return !img::detail::cancelFlag || !img::detail::cancelFlag->load(std::memory_order_relaxed);
+        };
+        return WebPPictureImportRGBA(&picture, rgba.constBits(), static_cast<int>(rgba.bytesPerLine())) && WebPEncode(&config, &picture);
+    }
+
     bool write(const QImage& image) override
     {
         if (image.isNull() || image.width() > WEBP_MAX_DIMENSION || image.height() > WEBP_MAX_DIMENSION || !device()) return false;
         const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
         if (rgba.isNull()) return false;
-        uint8_t* bytes = nullptr;
-        const int stride = static_cast<int>(rgba.bytesPerLine());
         // Qualité 100 reste sans perte pour les anciens appels. Un sous-type
         // explicite permet aussi de demander le niveau 100 du mode avec perte.
         const bool lossless = subtype_ == "lossless" || (subtype_.isEmpty() && quality_ == 100);
-        const size_t n = lossless ? WebPEncodeLosslessRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, &bytes)
-                                  : WebPEncodeRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, quality_, &bytes);
-        std::unique_ptr<uint8_t, decltype(&WebPFree)> buffer(bytes, WebPFree);
-        if (!n || !bytes) return false;
+        WebPMemoryWriter memory;
+        WebPMemoryWriterInit(&memory);
+        const std::unique_ptr<WebPMemoryWriter, decltype(&WebPMemoryWriterClear)> buffer(&memory, WebPMemoryWriterClear);
+        if (!encode(rgba, lossless, memory) || !memory.size) return false;
+        const uint8_t* const bytes = memory.mem;
+        const size_t n = memory.size;
         const QByteArray profile = image.colorSpace().iccProfile();
         const QByteArray xmp = image.text(kWebpXmp).toUtf8();
         const QByteArray photo = QByteArray::fromBase64(image.text(QString::fromLatin1(imageio::kExifKey)).toLatin1());

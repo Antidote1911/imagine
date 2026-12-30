@@ -5,9 +5,11 @@
 #include "args.h"
 #include "core/document.h"
 
+#include <QDateTime>
 #include <QSet>
 
 #include <optional>
+#include <utility>
 
 namespace cli {
 
@@ -46,7 +48,10 @@ QString lossyNotice();
 QStringList imagesIn(const QString& dir);
 // Écrit doc (son format : format, sinon l'extension de path) d'un coup ; les dossiers qui manquent sont créés. Rend ce que
 // le fichier ne garde pas, et l'avis d'un dossier non mis sur disque (PhotoCraft #5420), que folder reçoit à part s'il est donné
-QStringList save(const img::Document& doc, const QString& path, const QString& format, const Args& args, QString* folder = nullptr);
+// Un fichier qu'une autre application change pendant ce temps garde sa version : Error. known : ce qu'était path à la lecture du
+// document ; sinon, ce qu'il est au départ
+using Stamp = std::optional<std::pair<qint64, QDateTime>>; // Session::fileStampOf
+QStringList save(const img::Document& doc, const QString& path, const QString& format, const Args& args, QString* folder = nullptr, const Stamp& known = {});
 
 // Le même fichier, quel que soit le chemin (relatif, lien symbolique ou physique)
 bool sameFile(const QString& a, const QString& b);

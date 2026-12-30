@@ -113,6 +113,8 @@ inline constexpr const char* kPdfOverprint = "<< /Type /ExtGState /OP true /op t
 
 // Le document PDF, ou vide si une page est vide ou si un nombre n'est pas fini. xmp : paquet de métadonnées, title : titre du
 // document (vides : aucun)
+// L'avancement d'un PDF : l'image aplatie en a cette part, la compression le reste
+constexpr double kPdfComposed = 0.3;
 std::string documentPdf(const std::vector<PdfImagePage>& pages, const std::string& xmp, const std::string& title = {});
 // Les encres du document sur le rectangle r (blanc hors du document), dans l'ordre des couches : toutes celles d'un document
 // Multicouche, où une couche alpha est de l'encre noire là où elle n'est pas sélectionnée ; ailleurs, les tons directs

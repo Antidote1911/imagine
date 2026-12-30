@@ -203,17 +203,19 @@ bool MainWindow::waitForSave()
 }
 
 // Une boîte au lieu du curseur d'attente : la fenêtre se redessine et montre l'avancement, mais rien ne change dans le document
-void MainWindow::watchSave()
+void MainWindow::watchSave(Watch why)
 {
     if (!lateSave_) return;
     const quint64 id = lateSave_->id;
     const auto ended = [this, id] { return !lateSave_ || lateSave_->id != id || lateSave_->ended.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
     if (!ended()) {
+        const bool all = why == Watch::SaveAll;
         QDialog box(this);
-        box.setObjectName(QStringLiteral("saveBeforeClosing"));
-        box.setWindowTitle(tr("Fermer le document"));
+        box.setObjectName(why == Watch::Closing ? QStringLiteral("saveBeforeClosing") : all ? QStringLiteral("saveAllProgress") : QStringLiteral("saveStepProgress"));
+        box.setWindowTitle(why == Watch::Closing ? tr("Fermer le document") : all ? tr("Tout enregistrer") : tr("Enregistrer"));
         auto* column = new QVBoxLayout(&box);
-        auto* label = new QLabel(tr("Enregistrement de « %1 »…").arg(QFileInfo(lateSave_->path).fileName()));
+        const QString text = tr("Enregistrement de « %1 »…").arg(QFileInfo(lateSave_->path).fileName());
+        auto* label = new QLabel(all && saveAllCount_ > 1 ? text + QLatin1Char('\n') + tr("Document %1 sur %2").arg(saveAllAt_).arg(saveAllCount_) : text);
         label->setTextFormat(Qt::PlainText);
         column->addWidget(label);
         auto* row = new QHBoxLayout;
@@ -225,8 +227,8 @@ void MainWindow::watchSave()
         row->addWidget(percent);
         column->addLayout(row);
         auto* cancel = new QPushButton(tr("Annuler"));
-        cancel->setToolTip(tr("Arrêter l'enregistrement et garder l'ancien fichier"));
-        cancel->setVisible(lateSave_->cancellable);
+        cancel->setToolTip(all ? tr("Finir ce document et ne pas enregistrer les suivants") : tr("Arrêter l'enregistrement et garder l'ancien fichier"));
+        cancel->setVisible(all ? saveAllAt_ < saveAllCount_ : lateSave_->cancellable);
         column->addWidget(cancel, 0, Qt::AlignRight);
         connect(cancel, &QPushButton::clicked, &box, &QDialog::reject);
         QTimer timer;
@@ -235,7 +237,12 @@ void MainWindow::watchSave()
             showProgress(bar, percent, lateSave_->progress.load(std::memory_order_relaxed));
         });
         timer.start(50);
-        if (box.exec() == QDialog::Rejected && !ended() && lateSave_->cancellable) cancelLateSave();
+        while (!ended()) {
+            if (box.exec() == QDialog::Accepted || !cancel->isEnabled() || cancel->isHidden()) continue;
+            if (all) saveAllStopped_ = true;
+            else if (!ended()) cancelLateSave();
+            cancel->setEnabled(false); // la boîte reste jusqu'à la fin de l'écriture
+        }
     }
     waitForSave();
 }

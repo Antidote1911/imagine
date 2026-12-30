@@ -3,6 +3,7 @@
 #include "colormanage.h"
 #include "document.h"
 #include "paperimage.h"
+#include "parallel.h"
 #include "pdfsyntax.h"
 #include "pdfwriter.h"
 #include "xmp.h"
@@ -278,7 +279,10 @@ PdfXResult documentPdfX(const Document& doc, const PdfXOptions& o, const std::st
     const std::string content = "q 1 g 0 0 " + w + " " + h + " re f Q\nq " + fixed(page.w, 3) + " 0 0 " + fixed(page.h, 3) + " 0 0 cm /Im0 Do Q\n";
     stream("/Filter /FlateDecode", deflate(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
     const std::string device = image.channels == 1 ? "/DeviceGray" : image.channels == 4 ? "/DeviceCMYK" : "/DeviceRGB";
-    const std::string pixels = deflate(image.px.data(), image.px.size());
+    const std::string pixels = [&] {
+        const ProgressPart part(kPdfComposed, 1);
+        return deflate(image.px.data(), image.px.size(), true);
+    }();
     if (pixels.empty()) {
         r.problem = PdfXProblem::Convert;
         return r;

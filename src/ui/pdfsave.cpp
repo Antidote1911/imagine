@@ -5,6 +5,7 @@
 #include "core/channels.h"
 #include "core/document.h"
 #include "core/paperimage.h"
+#include "core/parallel.h"
 #include "core/pdfwriter.h"
 #include "documentio.h"
 #include "pdfoptions.h"
@@ -240,13 +241,15 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
             r.error = PdfSave::tr("Les plans de travail demandent trop de mémoire ; exportez-les en plusieurs fois.");
             return r;
         }
-        for (int b : boards) {
+        for (const int& b : boards) {
             const img::Layer& l = doc.layer(b);
             if (l.artboard->rect.empty()) continue;
+            img::cancellationPoint();
             const auto [one, rect] = img::artboardAlone(doc, b, false, true); // un plan masqué a aussi sa page
             img::PdfImagePage page = pageOf(one, rect, embed);
             page.label = l.name;
             pages.push_back(std::move(page));
+            img::progress(img::kPdfComposed * static_cast<double>(&b - boards.data() + 1) / static_cast<double>(boards.size()));
         }
         if (pages.empty()) {
             r.error = PdfSave::tr("Les plans de travail n'ont pas de surface.");
@@ -297,6 +300,8 @@ PdfSaveResult documentToPdf(const img::Document& doc, bool embed)
         r.warnings << pdfInkWarnings(plates);
         xmp = img::xmpWithPlates(std::move(xmp), plates);
     }
+    img::progress(img::kPdfComposed);
+    const img::ProgressPart part(img::kPdfComposed, 1);
     r.bytes = QByteArray::fromStdString(img::documentPdf(pages, xmp));
     if (r.bytes.isEmpty()) r.error = PdfSave::tr("Le PDF n'a pas pu être écrit.");
     return r;

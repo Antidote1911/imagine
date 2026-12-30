@@ -1217,7 +1217,13 @@ bool writeTo(const img::FileSink& to, const img::Document& doc, const QString& s
     }
     if (webp && !options.exif.isEmpty()) image.setText(QString::fromLatin1(kExifKey), QString::fromLatin1(options.exif.toBase64()));
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
-    if (!writer.write(image)) return fail(writer.errorString());
+    const bool written = [&] {
+        img::progress(0.2); // l'image aplatie
+        const img::ProgressPart part(0.2, 1);
+        return writer.write(image);
+    }();
+    img::cancellationPoint(); // l'encodeur WebP s'est arrêté
+    if (!written) return fail(writer.errorString());
     if (suffix == QLatin1String("bmp")) clearBmpPadding(out);
     return put(out);
 }

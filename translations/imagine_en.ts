@@ -18351,6 +18351,18 @@ Do you want to continue?</translation>
         <source>Le document a changé pendant le calcul : rien n'est modifié.</source>
         <translation>The document changed during the calculation: nothing was modified.</translation>
     </message>
+    <message>
+        <source>Document %1 sur %2</source>
+        <translation>Document %1 of %2</translation>
+    </message>
+    <message>
+        <source>Finir ce document et ne pas enregistrer les suivants</source>
+        <translation>Finish this document and do not save the next ones</translation>
+    </message>
+    <message>
+        <source>Tout enregistrer</source>
+        <translation>Save All</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -24111,6 +24123,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Glisser avec l’outil Zoom change le taux en continu. Toujours actif.</source>
         <translation>Dragging with the Zoom tool changes the magnification continuously. Always on.</translation>
+    </message>
+    <message>
+        <source>Enregistrer en arrière-plan</source>
+        <translation>Save in Background</translation>
+    </message>
+    <message>
+        <source>Continuer à travailler pendant qu&apos;un grand document s&apos;enregistre. Sinon, la fenêtre attend la fin.</source>
+        <translation>Keep working while a large document is being saved. Otherwise, the window waits until it is done.</translation>
     </message>
 </context>
 <context>
@@ -44656,6 +44676,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>les résultats gardés dépassent 8 Mio ; la commande de cette ligne est faite, et son résultat est écrit ci-dessus</source>
         <translation>the saved results exceed 8 MiB; the command on this line completed, and its result is printed above</translation>
+    </message>
+    <message>
+        <source>une autre application a modifié ce fichier entre-temps : sa version est gardée</source>
+        <translation>another app changed this file in the meantime: its version is kept</translation>
     </message>
 </context>
 <context>
