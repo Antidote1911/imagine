@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include "contentawarefilldialog.h"
 #include "recovery.h"
 
 #include <QDeadlineTimer>
@@ -197,6 +198,153 @@ private slots:
             w.dropDocuments();
         }
         QVERIFY2(before > 0 && after > 0, qPrintable(QStringLiteral("%1 avant, %2 après").arg(before).arg(after)));
+    }
+
+    // Des pixels déjà déplacés, repris avec Alt et lâchés sur un autre document : il en reçoit une copie, et l'original garde son
+    // premier déplacement, sans copie ni étape de plus (PhotoCraft #10059)
+    void movedPiecesGoToAnotherDocument463()
+    {
+        MainWindow w;
+        w.resize(1700, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* a = w.newDocument(300, 200, true);
+        Session* from = a->session();
+        from->layerFromBackground(QStringLiteral("Fond"));
+        const int blue = from->doc().addLayer("Bleu");
+        from->doc().layer(blue).pixels.fillRect({40, 50, 30, 20}, {0, 0, 200, 255});
+        from->setActiveLayer(blue);
+        from->commitLayerOpacity();
+        CanvasWidget* b = w.newDocument(400, 300, true);
+        Session* to = b->session();
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        w.tools().move.transformControls = false;
+        auto* tabs = w.documentArea()->tabs();
+        const auto tabAt = [&](CanvasWidget* c) { return tabs->tabBar()->mapToGlobal(tabs->tabBar()->tabRect(w.documentArea()->indexOf(c)).center()); };
+        const auto at = [](CanvasWidget* c, QPointF doc) { return c->mapToGlobal(c->fromDoc(doc).toPoint()); };
+        const auto send = [&](QWidget* to_, QEvent::Type type, QPoint global, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QMouseEvent e(type, to_->mapFromGlobal(global), global, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, mods);
+            QApplication::sendEvent(to_, &e);
+        };
+        for (CanvasWidget* c : {b, a}) {
+            tabs->setCurrentIndex(w.documentArea()->indexOf(c));
+            QCoreApplication::processEvents();
+            c->fitToWindow();
+            QCoreApplication::processEvents();
+        }
+        from->combineSelection(img::Mask::rect(300, 200, {40, 50, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        send(a, QEvent::MouseButtonPress, at(a, {45, 55}));
+        send(a, QEvent::MouseMove, at(a, {100, 90}));
+        send(a, QEvent::MouseMove, at(a, {145, 115}));
+        send(a, QEvent::MouseButtonRelease, at(a, {145, 115}));
+        const auto shown = [&] { return from->render(); };
+        const QImage moved = shown();
+        const img::Rect outline = from->doc().selection().bounds();
+        QVERIFY(std::abs(outline.x - 140) <= 1 && std::abs(outline.y - 110) <= 1);
+        QCOMPARE(moved.pixelColor(outline.x + 5, outline.y + 5), QColor(0, 0, 200));
+        const int steps = from->history().count(), index = from->history().index();
+        const QPointF grab(outline.x + 5, outline.y + 5);
+        send(a, QEvent::MouseButtonPress, at(a, grab), Qt::AltModifier);
+        send(a, QEvent::MouseMove, at(a, grab + QPointF(12, 9)), Qt::AltModifier);
+        send(a, QEvent::MouseMove, tabAt(b), Qt::AltModifier);
+        QCOMPARE(w.currentCanvas(), b);
+        QCoreApplication::processEvents();
+        send(&w, QEvent::MouseMove, at(b, {200, 150}));
+        send(&w, QEvent::MouseButtonRelease, at(b, {200, 150}));
+        QCoreApplication::processEvents();
+        QCOMPARE(to->doc().layerCount(), 2);
+        const img::Rect got = img::contentBounds(*to->doc().activeLayer());
+        QVERIFY(got.w == 10 && got.h == 10 && std::abs(got.x - 195) <= 1 && std::abs(got.y - 145) <= 1);
+        QCOMPARE(shown(), moved);
+        QVERIFY(from->doc().selection().bounds() == outline);
+        QCOMPARE(from->history().count(), steps);
+        QCOMPARE(from->history().index(), index);
+        // L'original se déplace encore, d'un seul morceau
+        tabs->setCurrentIndex(w.documentArea()->indexOf(a));
+        QCoreApplication::processEvents();
+        send(a, QEvent::MouseButtonPress, at(a, grab));
+        send(a, QEvent::MouseMove, at(a, grab + QPointF(20, 20)));
+        send(a, QEvent::MouseButtonRelease, at(a, grab + QPointF(20, 20)));
+        QVERIFY(shown().pixelColor(outline.x + 2, outline.y + 2) != QColor(0, 0, 200));
+        QCOMPARE(shown().pixelColor(outline.x + 25, outline.y + 25), QColor(0, 0, 200));
+    }
+
+    // Atténuer garde « Normal » en Couleurs indexées, où Remplir dit « Seuil » ; fermer un document en mode Masque rend au suivant
+    // ses couleurs (PhotoCraft #18551, #18039, #18135)
+    void fadeNameAndMaskColors463()
+    {
+        MainWindow w;
+        w.show();
+        img::Document doc(80, 60);
+        doc.color.format = {img::ColorMode::Indexed, img::SampleType::U8};
+        img::ColorTable table;
+        table.colors = {{255, 255, 255}, {0, 0, 0}};
+        doc.color.table = std::make_shared<const img::ColorTable>(table);
+        doc.addLayer("Index");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {255, 255, 255, 255});
+        Session* s = w.addDocument(std::move(doc), {}, QStringLiteral("index"))->session();
+        const auto first = [&](const char* id, const char* box) {
+            QString name;
+            QTimer::singleShot(100, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                if (const auto* mode = d->findChild<QComboBox*>(QLatin1String(box))) name = mode->itemText(mode->findData(int(img::BlendMode::Normal)));
+                d->reject();
+            });
+            w.command(QLatin1String(id))->trigger();
+            return name;
+        };
+        QCOMPARE(first("edit.fill", "fillMode"), QStringLiteral("Seuil"));
+        QVERIFY(s->fill(toToolColor(Qt::black), {}, QStringLiteral("Remplir")));
+        QVERIFY(s->fadeable());
+        QCOMPARE(first("edit.fade", "fadeMode"), QStringLiteral("Normal"));
+        s->setUnsaved(false);
+
+        w.tools().foreground = QColor(200, 0, 0);
+        w.tools().background = QColor(0, 0, 200);
+        CanvasWidget* masked = w.newDocument(80, 60, true);
+        w.command(QStringLiteral("select.editInQuickMaskMode"))->trigger();
+        QVERIFY(masked->session()->inQuickMask() && w.tools().foreground != QColor(200, 0, 0));
+        masked->session()->setUnsaved(false);
+        w.command(QStringLiteral("file.close"))->trigger();
+        QCOMPARE(w.currentSession(), s);
+        QCOMPARE(w.tools().foreground, QColor(200, 0, 0));
+        QCOMPARE(w.tools().background, QColor(0, 0, 200));
+    }
+
+    // Toute la zone d'échantillonnage effacée : l'aperçu le dit, OK garde la boîte ouverte avec l'erreur (PhotoCraft #7384)
+    void erasedSamplingAreaIsSaid463()
+    {
+        QSettings().remove(QStringLiteral("contentAwareFill"));
+        MainWindow w;
+        Session* s = w.newDocument(120, 80, true)->session();
+        s->selectMask(img::Mask::rect(120, 80, {48, 28, 24, 24}), QStringLiteral("Sélection"));
+        const int steps = s->history().count();
+        {
+            ContentAwareFillDialog d(&w, s);
+            d.show();
+            d.setSampling(img::CafSampling::Rectangular);
+            d.setTool(ContentAwareFillDialog::Tool::Brush);
+            d.setBrushAdd(false);
+            d.setBrushSize(400);
+            d.press({60, 40}, Qt::NoModifier);
+            d.move({62, 40});
+            d.release({62, 40});
+            d.waitPreview();
+            QVERIFY(!d.previewReady());
+            QVERIFY2(d.hintText().contains(QStringLiteral("Rien à échantillonner")), qPrintable(d.hintText()));
+            const auto buttons = d.findChildren<QPushButton*>();
+            const auto ok = std::ranges::find_if(buttons, [](QPushButton* b) { return b->objectName() == QLatin1String("cafOk"); });
+            QVERIFY(ok != buttons.end());
+            (*ok)->click();
+            QVERIFY(d.isVisible());
+            QVERIFY2(d.errorText().contains(QStringLiteral("Rien à échantillonner")), qPrintable(d.errorText()));
+            d.reject();
+        }
+        QCOMPARE(s->history().count(), steps);
+        QSettings().remove(QStringLiteral("contentAwareFill"));
     }
 
     // La Sélection de tracé déplace le tracé d'un texte par sa ligne, et le texte avec lui ; ses lettres glissent toujours le long du
