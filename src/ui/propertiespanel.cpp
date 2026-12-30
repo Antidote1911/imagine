@@ -587,7 +587,10 @@ void PropertiesPanel::rebuild()
 
 namespace {
 const auto kAutoSelect = QStringLiteral("properties/autoSelectParameter");
+const auto kLevelsClipping = QStringLiteral("properties/levelsClipping");
 }
+bool PropertiesPanel::levelsClipping() { return QSettings().value(kLevelsClipping, false).toBool(); }
+void PropertiesPanel::setLevelsClipping(bool on) { QSettings().setValue(kLevelsClipping, on); }
 bool PropertiesPanel::autoSelectParameter() { return QSettings().value(kAutoSelect, false).toBool(); }
 void PropertiesPanel::setAutoSelectParameter(bool on) { QSettings().setValue(kAutoSelect, on); }
 
@@ -1020,12 +1023,12 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
 
 bool PropertiesPanel::adjustmentShown() const { return session_ && !maskPage_ && !session_->vectorMaskShown(); }
 
-// Seuls ces trois réglages ont un menu mesuré. La page du masque garde ses propres commandes (PhotoCraft #19661, #25851, #25890).
+// Seuls ces réglages ont un menu mesuré. La page du masque garde ses propres commandes (PhotoCraft #19661, #25709, #25851, #25890).
 bool PropertiesPanel::hasAdjustmentMenu() const
 {
     const img::Layer* layer = session_ ? session_->doc().activeLayer() : nullptr;
     if (!layer || !layer->adjustment || !adjustmentShown()) return false;
-    if (layer->adjustment->kind == img::Adjustment::Kind::PhotoFilter || layer->adjustment->kind == img::Adjustment::Kind::Vibrance) return true;
+    if (const auto k = layer->adjustment->kind; k == img::Adjustment::Kind::PhotoFilter || k == img::Adjustment::Kind::Vibrance || k == img::Adjustment::Kind::Levels) return true;
     const auto mode = session_->doc().color.format.mode;
     return layer->adjustment->kind == img::Adjustment::Kind::Posterize &&
            mode != img::ColorMode::Cmyk && mode != img::ColorMode::Lab && mode != img::ColorMode::Indexed;
@@ -1070,14 +1073,12 @@ void PropertiesPanel::resetAdjustment()
     resetToDefaults();
 }
 
-// Réinitialiser la vibrance, au menu du panneau, y va directement (PhotoCraft #19661)
-void PropertiesPanel::resetToDefaults()
+img::Adjustment PropertiesPanel::defaultsOf(const img::Adjustment& now) const
 {
-    const int i = session_ ? session_->doc().active() : -1;
-    if (i < 0 || !session_->doc().layer(i).adjustment) return;
-    if (editor_) editor_->flush();
-    const img::Adjustment& now = *session_->doc().layer(i).adjustment;
+    using K = img::Adjustment::Kind;
     img::Adjustment def{.kind = now.kind};
+    // Ces trois réglages gardent les encres du CMJN et les composantes du Lab (PhotoCraft #25709)
+    if (now.kind == K::Levels || now.kind == K::Curves || now.kind == K::ChannelMixer) def.toneSpace = now.toneSpace;
     if (now.kind == img::Adjustment::Kind::GradientMap) {
         // En RVB 8 bits, les couleurs de premier plan et d'arrière-plan du moment ; ailleurs, le dégradé reste
         if (session_->doc().color.format == img::PixelFormat{}) {
@@ -1087,6 +1088,48 @@ void PropertiesPanel::resetToDefaults()
     }
     if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
     if (now.kind == img::Adjustment::Kind::PhotoFilter || now.kind == img::Adjustment::Kind::ColorBalance) def.preserveLuminosity = now.preserveLuminosity; // PhotoCraft #25850, #25609
+    return def;
+}
+
+bool PropertiesPanel::atDefaults() const
+{
+    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    return !l || !l->adjustment || img::encodeAdjustment(defaultsOf(*l->adjustment)) == img::encodeAdjustment(*l->adjustment);
+}
+
+// Un calque Niveaux : ses préréglages, les options d'Auto et l'écrêtage, au menu du panneau (PhotoCraft #25709). Chaque ligne
+// agit sur l'éditeur montré, comme le bouton du même nom.
+void PropertiesPanel::fillLevelsMenu(QMenu& menu)
+{
+    const auto preset = [this, &menu](const QString& text, const char* name) {
+        auto* source = editor_ ? editor_->findChild<QAction*>(QLatin1String(name)) : nullptr;
+        QAction* a = menu.addAction(text);
+        a->setEnabled(source && source->isEnabled());
+        if (source) connect(a, &QAction::triggered, source, &QAction::trigger);
+    };
+    preset(tr("Enregistrer le paramètre prédéfini de niveaux…"), "levelsPresetSave");
+    preset(tr("Charger le paramètre prédéfini de niveaux…"), "levelsPresetLoad");
+    preset(tr("Supprimer le paramètre prédéfini actif"), "levelsPresetDelete");
+    menu.addSeparator();
+    auto* options = editor_ ? editor_->findChild<QPushButton*>(QStringLiteral("levelsAutoOptions")) : nullptr;
+    QAction* automatic = menu.addAction(tr("Options automatiques…"));
+    automatic->setEnabled(options && !options->isHidden());
+    if (options) connect(automatic, &QAction::triggered, options, &QPushButton::click);
+    QAction* clipping = menu.addAction(tr("Afficher l'écrêtage des points noir et blanc"), this, &PropertiesPanel::setLevelsClipping);
+    clipping->setCheckable(true);
+    clipping->setChecked(levelsClipping());
+    menu.addSeparator();
+    menu.addAction(tr("Réinitialiser les niveaux"), this, &PropertiesPanel::resetToDefaults)->setEnabled(!atDefaults());
+}
+
+// Réinitialiser la vibrance, au menu du panneau, y va directement (PhotoCraft #19661)
+void PropertiesPanel::resetToDefaults()
+{
+    const int i = session_ ? session_->doc().active() : -1;
+    if (i < 0 || !session_->doc().layer(i).adjustment) return;
+    if (editor_) editor_->flush();
+    const img::Adjustment& now = *session_->doc().layer(i).adjustment;
+    const img::Adjustment def = defaultsOf(now);
     if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
     // Seuil et Isohélie se comparent ensuite à ces valeurs : les deux boutons se grisent (PhotoCraft #25889)
     if (now.kind == img::Adjustment::Kind::Threshold || now.kind == img::Adjustment::Kind::Posterize) resetTo_ = def;

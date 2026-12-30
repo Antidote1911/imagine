@@ -3276,6 +3276,7 @@ static std::optional<LastFilter> configureSmartBlur(QWidget* parent, Session* se
     AdjustDialog dlg(parent, session, QObject::tr("Flou optimisé"));
     QDoubleSpinBox* radius = dlg.addSlider(QObject::tr("Rayon"), 0.1, 100, remembered(QStringLiteral("smartBlurRadius"), 3), 1);
     QDoubleSpinBox* threshold = dlg.addSlider(QObject::tr("Seuil"), 0.1, 100, remembered(QStringLiteral("smartBlurThreshold"), 25), 1);
+    for (QDoubleSpinBox* f : {radius, threshold}) f->setProperty("rangeAlert", QObject::tr("Flou optimisé")), f->setProperty("rangeValue", true); // PhotoCraft #31997
     auto* quality = new QComboBox;
     quality->addItems({QObject::tr("Basse"), QObject::tr("Moyenne"), QObject::tr("Elevée")});
     quality->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("smartBlurQuality"), 0)));

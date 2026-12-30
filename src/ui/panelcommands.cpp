@@ -157,10 +157,16 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.properties.addMask", "properties", "MainWindow", "Ajouter le masque à la sélection"},
         {"panel.properties.subtractMask", "properties", "MainWindow", "Soustraire le masque de la sélection"},
         {"panel.properties.intersectMask", "properties", "MainWindow", "Intersection du masque avec la sélection"},
-        // Avec un calque Filtre photo, Isohélie ou Vibrance
+        // Avec un calque Filtre photo, Isohélie, Niveaux ou Vibrance
         {"panel.properties.autoSelectParameter", "properties", "PropertiesPanel", "Sélection automatique du paramètre"},
         {"panel.properties.resetPhotoFilters", "properties", "MainWindow", "Réinitialiser les filtres photo"},
         {"panel.properties.resetPosterize", "properties", "PropertiesPanel", "Réinitialiser l'isohélie"},
+        {"panel.properties.saveLevelsPreset", "properties", "PropertiesPanel", "Enregistrer le paramètre prédéfini de niveaux…"},
+        {"panel.properties.loadLevelsPreset", "properties", "PropertiesPanel", "Charger le paramètre prédéfini de niveaux…"},
+        {"panel.properties.deleteLevelsPreset", "properties", "PropertiesPanel", "Supprimer le paramètre prédéfini actif"},
+        {"panel.properties.levelsAutoOptions", "properties", "PropertiesPanel", "Options automatiques…"},
+        {"panel.properties.levelsClipping", "properties", "PropertiesPanel", "Afficher l'écrêtage des points noir et blanc"},
+        {"panel.properties.resetLevels", "properties", "PropertiesPanel", "Réinitialiser les niveaux"},
         {"panel.properties.resetVibrance", "properties", "PropertiesPanel", "Réinitialiser la vibrance"},
 
         {"panel.styles.gridView", "styles", "StylePicker", "Vue en grille"},

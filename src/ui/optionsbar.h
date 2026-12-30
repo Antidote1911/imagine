@@ -436,7 +436,7 @@ private:
         QDoubleSpinBox *radius = nullptr, *starIndent = nullptr, *weight = nullptr, *arrowWidth = nullptr, *arrowLength = nullptr, *arrowConcavity = nullptr;
         QSpinBox* sides = nullptr;
         QCheckBox *arrowStart = nullptr, *arrowEnd = nullptr;
-        QButtonGroup* constraint = nullptr; // roue dentée du Rectangle : ShapeSettings::Constraint
+        QButtonGroup* constraint = nullptr; // roue dentée du Rectangle et de l'Ellipse : ShapeGear::Constraint
         QDoubleSpinBox *fixedWidth = nullptr, *fixedHeight = nullptr, *ratioWidth = nullptr, *ratioHeight = nullptr;
         QCheckBox* fromCenter = nullptr;
         QToolButton* customShape = nullptr; // « Forme : » de la Forme personnalisée

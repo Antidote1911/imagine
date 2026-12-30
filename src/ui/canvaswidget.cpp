@@ -13884,6 +13884,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             k.in = k.out = k.anchor;
             k.smooth = false;
             pathNewKnot_ = true;
+            currentDoc_ = pressDoc_;
             pathGrab_.part = 2;
             // L'outil a ses propres noms d'étape ; Alt avec la Plume garde ceux du geste (PhotoCraft #12736)
             pathLabel_ = tool == Tool::ConvertPoint ? tr("Modifier le point d'ancrage") : tr("Convertir le point d'ancrage");
@@ -14181,10 +14182,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     img::Path* p = currentPath();
     if (!p || pathGrab_.sub < 0 || pathGrab_.sub >= static_cast<int>(p->subpaths.size())) return;
     if (pathGrab_.knot < 0 || pathGrab_.knot >= static_cast<int>(p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.size())) return;
-    if (pathAdded_) {
-        // Barre d'espace : le point posé et ses tangentes suivent le pointeur (PhotoCraft #33082)
+    if (const bool pulls = pathNewKnot_ && tools_->tool == Tool::ConvertPoint; pathAdded_ || pulls) {
+        // Barre d'espace : le point posé, ou celui dont la Conversion de point tire les tangentes, suit le pointeur avec
+        // elles (PhotoCraft #33082)
         const QPointF step = docPos - std::exchange(currentDoc_, docPos);
-        if (spaceDown_ && !step.isNull()) {
+        if (spaceDown_ && !step.isNull() && (!pulls || pathPulled_)) {
+            pathIn_.x += step.x(), pathIn_.y += step.y();
             img::Knot& knot = p->subpaths[static_cast<size_t>(pathGrab_.sub)].knots[static_cast<size_t>(pathGrab_.knot)];
             for (img::PathPoint* q : {&knot.anchor, &knot.in, &knot.out}) q->x += step.x(), q->y += step.y();
             pressDoc_ += step;
@@ -14741,15 +14744,16 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
     const Tool tool = frame ? ToolState::frameShapeTool(tools_->frame.shape) : tools_->tool == Tool::Artboard ? Tool::Rectangle : tools_->tool;
     const ToolState::ShapeSettings settings = frame ? tools_->frameShapeSettings() : tools_->tool == Tool::Artboard ? ToolState::ShapeSettings{} : tools_->shape;
     using Shape = ToolState::ShapeSettings;
-    const bool constrained = tools_->tool == Tool::Rectangle;
-    const bool square = shift != (constrained && settings.constraint == Shape::Square), center = alt != (constrained && settings.fromCenter);
+    const bool constrained = tools_->tool == Tool::Rectangle || tools_->tool == Tool::EllipseShape;
+    const ToolState::ShapeGear& gear = settings.gear(tool);
+    const bool square = shift != (constrained && gear.constraint == Shape::Square), center = alt != (constrained && gear.fromCenter);
     double w = b.x() - a.x(), h = b.y() - a.y(), x = a.x(), y = a.y();
-    const bool kept = square || (constrained && ((settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) ||
-                                                 (settings.constraint == Shape::Proportional && settings.ratioWidth > 0 && settings.ratioHeight > 0)));
-    if (constrained && settings.constraint == Shape::FixedSize && settings.fixedWidth > 0 && settings.fixedHeight > 0) {
+    const bool kept = square || (constrained && ((gear.constraint == Shape::FixedSize && gear.fixedWidth > 0 && gear.fixedHeight > 0) ||
+                                                 (gear.constraint == Shape::Proportional && gear.ratioWidth > 0 && gear.ratioHeight > 0)));
+    if (constrained && gear.constraint == Shape::FixedSize && gear.fixedWidth > 0 && gear.fixedHeight > 0) {
         // Taille fixe : le coin suit le pointeur (ou le centre, à partir du centre)
-        w = settings.fixedWidth;
-        h = settings.fixedHeight;
+        w = gear.fixedWidth;
+        h = gear.fixedHeight;
         x = center ? b.x() - w / 2 : b.x();
         y = center ? b.y() - h / 2 : b.y();
     } else {
@@ -14758,10 +14762,10 @@ img::Path CanvasWidget::draggedShape(std::optional<img::LiveShape>* live) const
             w = std::copysign(side, w);
             h = std::copysign(side, h);
         }
-        if (constrained && settings.constraint == Shape::Proportional && settings.ratioWidth > 0 && settings.ratioHeight > 0) {
-            const double k = std::min(std::abs(w) / settings.ratioWidth, std::abs(h) / settings.ratioHeight);
-            w = std::copysign(settings.ratioWidth * k, w);
-            h = std::copysign(settings.ratioHeight * k, h);
+        if (constrained && gear.constraint == Shape::Proportional && gear.ratioWidth > 0 && gear.ratioHeight > 0) {
+            const double k = std::min(std::abs(w) / gear.ratioWidth, std::abs(h) / gear.ratioHeight);
+            w = std::copysign(gear.ratioWidth * k, w);
+            h = std::copysign(gear.ratioHeight * k, h);
         }
         if (center) {
             x -= w;

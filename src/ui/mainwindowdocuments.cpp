@@ -503,7 +503,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (const img::Layer* l = canvas->session()->doc().activeLayer(); kind >= 1 && kind <= 3) {
             const img::LiveShape* live = l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
             if (kind == 1 && live && live->kind == img::LiveShape::Kind::Ellipse) {
-                if (live->rect[2] >= 1 && live->rect[3] >= 1) last.width = live->rect[2], last.height = live->rect[3], last.fromCenter = false;
+                if (live->rect[2] >= 1 && live->rect[3] >= 1) last.width = live->rect[2], last.height = live->rect[3];
             } else if (kind == 3 && live && live->kind == img::LiveShape::Kind::Polygon) {
                 // Le contour du polygone, courbes comprises ; hors des limites, 100 × 100 (PhotoCraft)
                 std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
@@ -517,7 +517,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             } else if (kind == 3 && !(l && l->shape)) {
                 last.width = last.height = 100;
             } else if (kind == 1 && !(l && l->shape)) {
-                last.width = last.height = 100, last.fromCenter = false;
+                last.width = last.height = 100;
             } else if (kind == 2 && live && live->kind == img::LiveShape::Kind::Triangle) {
                 std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
                 for (const img::Subpath& sp : l->vmask->path.subpaths) {
@@ -527,6 +527,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
                 if (b[0] <= b[2]) last.width = std::clamp(b[2] - b[0], 1.0, 300000.0), last.height = std::clamp(b[3] - b[1], 1.0, 300000.0);
             }
         }
+        if (kind == 1) last.fromCenter = s.ellipse.fromCenter; // celui de l'outil, qu'un OK coché allume (PhotoCraft #13233)
         last.radius = kind == 0 || kind == 4 ? s.radii[0] : kind == 2 ? s.triangleRadius : kind == 3 ? s.polygonRadius : 0;
         last.sides = kind == 4 ? s.starPoints : s.sides;
         last.starIndent = s.starIndent;
@@ -534,6 +535,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         const auto c = askShapeSize(this, kind, last, QSize(doc.width(), doc.height()), doc.resolution, prefs_.rulerUnit);
         if (!c || c->width <= 0) return;
         if (kind != 0) shapeSize_ = *c;
+        if (kind == 1 && c->fromCenter) s.ellipse.fromCenter = true;
         if (kind == 0 || kind == 4) s.radii = {c->radius, c->radius, c->radius, c->radius};
         if (kind == 4) s.starPoints = c->sides;
         else if (kind == 2) s.triangleRadius = c->radius;

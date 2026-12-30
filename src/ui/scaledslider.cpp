@@ -38,6 +38,7 @@ constexpr std::array<std::pair<double, double>, 10> kUnsharpAmount{{{0, 1}, {0.1
 constexpr std::array<std::pair<double, double>, 12> kLevels{{{0, 0}, {0.125, 22}, {0.25, 45}, {0.5, 92}, {0.625, 114}, {0.75, 136}, {0.8, 146}, {0.83, 152}, {0.875, 169}, {0.94, 192}, {0.98, 223}, {1, 255}}};
 
 constexpr std::array<std::pair<double, double>, 6> kVectorFeather{{{0, 0}, {0.25, 4.6}, {0.5, 36.2}, {0.75, 159.7}, {0.97, 867.1}, {1, 1000}}};
+constexpr std::array<std::pair<double, double>, 3> kPathTaper{{{0, 0}, {0.5, 20}, {1, 100}}};
 
 using Track = std::span<const std::pair<double, double>>;
 Track measured(TrackScale scale)
@@ -53,6 +54,7 @@ Track measured(TrackScale scale)
     case TrackScale::UnsharpAmount: return kUnsharpAmount;
     case TrackScale::Levels: return kLevels;
     case TrackScale::VectorFeather: return kVectorFeather;
+    case TrackScale::PathTaper: return kPathTaper;
     default: return {};
     }
 }

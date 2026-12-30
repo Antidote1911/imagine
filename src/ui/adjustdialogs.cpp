@@ -17,6 +17,7 @@
 #include "gradientpicker.h"
 #include "colorpicker.h"
 
+#include "propertiespanel.h"
 #include "scaledslider.h"
 #include "swatchespanel.h"
 #include "session.h"
@@ -1385,8 +1386,8 @@ class ClippingDrag final : public QObject {
 public:
     using Mode = img::ClippingPreview;
 
-    ClippingDrag(QWidget* control, Session* session, QCheckBox* option, std::function<Mode()> endpoint)
-        : QObject(control), session_(session), option_(option), endpoint_(std::move(endpoint))
+    ClippingDrag(QWidget* control, Session* session, std::function<bool()> option, std::function<Mode()> endpoint)
+        : QObject(control), session_(session), option_(std::move(option)), endpoint_(std::move(endpoint))
     {
         control->installEventFilter(this);
     }
@@ -1398,7 +1399,7 @@ protected:
     {
         if (e->type() == QEvent::MouseButtonPress) {
             const auto* mouse = static_cast<QMouseEvent*>(e);
-            armed_ = mouse->button() == Qt::LeftButton && ((option_ && option_->isChecked()) || (mouse->modifiers() & Qt::AltModifier));
+            armed_ = mouse->button() == Qt::LeftButton && (option_() || (mouse->modifiers() & Qt::AltModifier));
         } else if (e->type() == QEvent::MouseMove && armed_) {
             if (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton) setMode(endpoint_());
         } else if (e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::UngrabMouse || e->type() == QEvent::Hide ||
@@ -1418,7 +1419,7 @@ private:
     }
 
     QPointer<Session> session_;
-    QPointer<QCheckBox> option_;
+    std::function<bool()> option_; // sans Alt
     std::function<Mode()> endpoint_;
     Mode mode_ = Mode::None;
     bool armed_ = false;
@@ -2411,7 +2412,7 @@ bool runLevels(QWidget* parent, Session* session)
         store();
     });
     input->setObjectName(QStringLiteral("levelsInputBar"));
-    new ClippingDrag(input, session, nullptr, [input] { return input->endpoint(); });
+    new ClippingDrag(input, session, [embedded = dlg.embedded()] { return embedded && PropertiesPanel::levelsClipping(); }, [input] { return input->endpoint(); });
     input->setHistogram(hist[0]);
     addRow(input);
     auto* inRow = new QWidget;
@@ -2642,7 +2643,7 @@ bool runCurves(QWidget* parent, Session* session)
     dlg.addRow(fields);
     auto* clipping = new QCheckBox(QObject::tr("Afficher l'écrêtage"));
     clipping->setObjectName(QStringLiteral("curvesClipping"));
-    new ClippingDrag(editor, session, clipping, [editor] {
+    new ClippingDrag(editor, session, [clipping] { return clipping->isChecked(); }, [editor] {
         using Mode = img::ClippingPreview;
         if (editor->pencil() || editor->selected() < 0) return Mode::None;
         if (editor->selected() == 0) return Mode::Shadows;

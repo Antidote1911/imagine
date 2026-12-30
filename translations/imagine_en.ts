@@ -8830,6 +8830,14 @@ or drop a file in the window.</translation>
 <context>
     <name>GlyphsPanel</name>
     <message>
+        <source>Réduire les glyphes</source>
+        <translation>Scale down glyphs</translation>
+    </message>
+    <message>
+        <source>Agrandir les glyphes</source>
+        <translation>Scale up glyphs</translation>
+    </message>
+    <message>
         <source>Trier les glyphes par GID/CID</source>
         <translation>Sort Glyphs by GID/CID</translation>
     </message>
@@ -19116,6 +19124,10 @@ Do you want to continue?</translation>
 <context>
     <name>OptionsBar</name>
     <message>
+        <source>Cercle (tracé du diamètre ou du rayon)</source>
+        <translation>Circle (draw diameter or radius)</translation>
+    </message>
+    <message>
         <source>Appliquer à l&apos;objet</source>
         <translation>Apply to Object</translation>
     </message>
@@ -24613,6 +24625,30 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>PropertiesPanel</name>
+    <message>
+        <source>Enregistrer le paramètre prédéfini de niveaux…</source>
+        <translation>Save Levels Preset…</translation>
+    </message>
+    <message>
+        <source>Charger le paramètre prédéfini de niveaux…</source>
+        <translation>Load Levels Preset…</translation>
+    </message>
+    <message>
+        <source>Supprimer le paramètre prédéfini actif</source>
+        <translation>Delete Current Preset</translation>
+    </message>
+    <message>
+        <source>Options automatiques…</source>
+        <translation>Auto Options…</translation>
+    </message>
+    <message>
+        <source>Afficher l&apos;écrêtage des points noir et blanc</source>
+        <translation>Show Clipping for Black/White Points</translation>
+    </message>
+    <message>
+        <source>Réinitialiser les niveaux</source>
+        <translation>Reset Levels</translation>
+    </message>
     <message>
         <source>Réinitialiser la vibrance</source>
         <translation>Reset Vibrance</translation>
@@ -31219,6 +31255,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
 </context>
 <context>
     <name>Session</name>
+    <message>
+        <source>Créer un tracé</source>
+        <translation>Make Path</translation>
+    </message>
     <message>
         <source>Le filtre dynamique « %1 » n&apos;est pas pris en charge : Imagine ne peut pas le rendre une fois activé.</source>
         <translation>The “%1” smart filter is not supported, so Imagine cannot render it when enabled.</translation>

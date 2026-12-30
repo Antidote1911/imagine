@@ -242,6 +242,13 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
             for (double r : tools.shape.radii) radii.append(r);
             m.insert(QStringLiteral("radii"), radii);
         }
+        if (tool == Tool::Rectangle || tool == Tool::EllipseShape) {
+            const ToolState::ShapeGear& g = tools.shape.gear(tool);
+            m.insert(QStringLiteral("constraint"), static_cast<int>(g.constraint));
+            m.insert(QStringLiteral("fixedSize"), QVariantList{g.fixedWidth, g.fixedHeight});
+            m.insert(QStringLiteral("ratio"), QVariantList{g.ratioWidth, g.ratioHeight});
+            m.insert(QStringLiteral("fromCenter"), g.fromCenter);
+        }
         if (tool == Tool::Polygon) m.insert(QStringLiteral("sides"), tools.shape.sides);
         if (tool == Tool::CustomShape) { // la forme elle-même (PhotoCraft #31830)
             const img::ShapePreset shape = ToolState::customShape(tools.shape);
@@ -391,6 +398,16 @@ QString applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
             const auto radii = m.value(QStringLiteral("radii")).toList();
             for (int i = 0; i < 4; ++i)
                 real(radii.size() == 4 ? radii[i] : m.value(QStringLiteral("radius")), tools.shape.radii[static_cast<size_t>(i)], 0, ToolState::kMaxRadius);
+        }
+        if (tool == Tool::Rectangle || tool == Tool::EllipseShape) {
+            ToolState::ShapeGear& g = tools.shape.gear(tool);
+            choice("constraint", g.constraint, ToolState::ShapeGear::Proportional);
+            const auto pair = [&](const char* key, double& w, double& h, double most) {
+                if (const auto v = m.value(QLatin1String(key)).toList(); v.size() == 2) real(v[0], w, 0, most), real(v[1], h, 0, most);
+            };
+            pair("fixedSize", g.fixedWidth, g.fixedHeight, 300000);
+            pair("ratio", g.ratioWidth, g.ratioHeight, 99999);
+            flag("fromCenter", g.fromCenter);
         }
         if (tool == Tool::Polygon) number("sides", tools.shape.sides, 3, 100);
         if (tool == Tool::CustomShape && m.contains(QStringLiteral("shapePath"))) {
@@ -550,7 +567,11 @@ void resetTool(ToolState& t, Tool tool)
         const auto custom = t.shape.custom;
         const ToolState::ShapeStroke live = t.shape;
         const auto units = std::pair(t.shape.strokeWidthUnit, t.shape.radiusUnit); // gardées (PhotoCraft #16812)
+        // La roue dentée du Rectangle et celle de l'Ellipse ne repartent qu'avec leur outil (PhotoCraft #13233)
+        const ToolState::ShapeGear gears[2] = {t.shape.gear(Tool::Rectangle), t.shape.gear(Tool::EllipseShape)};
         t.shape = d.shape;
+        if (tool != Tool::Rectangle) t.shape.gear(Tool::Rectangle) = gears[0];
+        if (tool != Tool::EllipseShape) t.shape.gear(Tool::EllipseShape) = gears[1];
         std::tie(t.shape.strokeWidthUnit, t.shape.radiusUnit) = units;
         t.shape.custom = custom;
         if (t.penStroke) { // une plume en main garde son contour

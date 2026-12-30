@@ -1650,7 +1650,7 @@ void MainWindow::createDocks()
         Session* s = currentSession();
         if (!s || s->doc().active() < 0) return;
         const int i = s->doc().active();
-        // La coche est commune aux trois réglages. Filtre photo retrouve ses valeurs de départ, Isohélie et Vibrance les valeurs
+        // La coche est commune à ces réglages. Filtre photo retrouve ses valeurs de départ, Isohélie et Vibrance les valeurs
         // par défaut (PhotoCraft #19661).
         if (const auto& a = s->doc().layer(i).adjustment; a && propertiesPanel_->adjustmentShown()) {
             if (!propertiesPanel_->hasAdjustmentMenu()) return;
@@ -1660,6 +1660,8 @@ void MainWindow::createDocks()
             m.addSeparator();
             if (a->kind == img::Adjustment::Kind::PhotoFilter)
                 m.addAction(tr("Réinitialiser les filtres photo"), propertiesPanel_, &PropertiesPanel::restoreAdjustment);
+            else if (a->kind == img::Adjustment::Kind::Levels)
+                propertiesPanel_->fillLevelsMenu(m);
             else if (a->kind == img::Adjustment::Kind::Vibrance)
                 m.addAction(PropertiesPanel::tr("Réinitialiser la vibrance"), propertiesPanel_, &PropertiesPanel::resetToDefaults)
                     ->setEnabled(img::encodeAdjustment(*a) != img::encodeAdjustment({.kind = img::Adjustment::Kind::Vibrance}));
@@ -1808,7 +1810,7 @@ void MainWindow::createDocks()
     connect(glyphsPanel_, &GlyphsPanel::glyphChosen, this, [this](const QString& ch, const GlyphSource& chosen) {
         GlyphSource source = chosen;
         // À la place de plusieurs polices, un caractère prend la première
-        if (CanvasWidget* c = currentCanvas(); c && c->isEditingText() && !source.alternate && (tools_.textMixed.fields & (img::CharPatch::Family | img::CharPatch::FontStyle)))
+        if (CanvasWidget* c = currentCanvas(); c && c->isEditingText() && !source.alternate && !source.recent && (tools_.textMixed.fields & (img::CharPatch::Family | img::CharPatch::FontStyle)))
             source.family.clear();
         const auto change = [&source](const img::CharStyle& at) { return source.change(at); };
         // Dans le texte en cours de saisie (à la place de la sélection), sinon à la fin du calque de texte actif
