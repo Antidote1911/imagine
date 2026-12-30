@@ -498,14 +498,16 @@ struct Writer {
         const auto room = static_cast<size_t>(std::clamp(static_cast<double>(free ? free : uint64_t{1} << 30) / 4 / most, 1., 1024.));
         const int threads = static_cast<int>(std::min({n, img::threadCount(), room}));
         const std::atomic<bool>* const cancel = img::detail::cancelFlag;
+        const img::detail::Progress told = img::detail::progressNow; // chaque fil y dit l'avancement, un seul à la fois
         std::atomic<bool> stop{false};
-        std::atomic<size_t> next{0}, done{0};
+        std::atomic<size_t> next{0};
+        size_t done = 0;
         std::mutex lock;
         std::vector<QByteArray> ready(pictures.size());
         size_t written = 0;
         QByteArray last;
         std::exception_ptr failed;
-        img::onThreads(threads, [&](int t) {
+        img::onThreads(threads, [&](int) {
             const img::CancelScope none(nullptr); // rien ne sort d'un fil par une exception
             std::optional<img::SerialScope> alone;
             if (threads > 1) alone.emplace();
@@ -519,8 +521,10 @@ struct Writer {
                         ready[k - 1] = std::move(png);
                         for (; written < ready.size() && !ready[written].isNull(); ++written) zip.add(pictures[written].src, bytesOf(std::exchange(ready[written], {})), true);
                     }
-                    ++done;
-                    if (t == 0) img::progress(0.1 + 0.85 * static_cast<double>(done) / static_cast<double>(n));
+                    const std::lock_guard hold(lock);
+                    const img::detail::Progress was = std::exchange(img::detail::progressNow, told);
+                    img::progress(0.1 + 0.85 * static_cast<double>(++done) / static_cast<double>(n));
+                    img::detail::progressNow = was;
                 }
             } catch (...) {
                 stop = true;
