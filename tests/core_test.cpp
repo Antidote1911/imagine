@@ -42564,12 +42564,12 @@ static void testCurvesLightAndSumsCostTheirArea()
             return least;
         };
         double quick = best(false), whole = best(true);
-        for (int k = 0; k < 4 && !(quick * 1.5 < whole); ++k) { // une machine chargée fausse une mesure, pas toutes
+        for (int k = 0; k < 4 && !(quick * 1.25 < whole); ++k) { // une machine chargée fausse une mesure, pas toutes
             quick = std::min(quick, best(false));
             whole = std::min(whole, best(true));
         }
-        CHECK(quick * 1.5 < whole || !timesCount());
-        if (!(quick * 1.5 < whole)) std::fprintf(stderr, "  calque %d, fond %d, mode %d : %.0f contre %.0f\n", only, ground, static_cast<int>(mode), quick, whole);
+        CHECK(quick * 1.25 < whole || !timesCount()); // mesuré jusqu'à 1,49 sur une machine chargée ; 1 si tout se calculait
+        if (!(quick * 1.25 < whole)) std::fprintf(stderr, "  calque %d, fond %d, mode %d : %.0f contre %.0f\n", only, ground, static_cast<int>(mode), quick, whole);
     }
 }
 
