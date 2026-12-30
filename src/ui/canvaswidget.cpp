@@ -14375,6 +14375,12 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             const QPointF along(std::cos(a), std::sin(a));
             delta = along * QPointF::dotProduct(delta, along);
         }
+    } else if (pathGrab_.part == 4 && !straightSegment(pathStart_, pathGrab_.sub, pathGrab_.knot)) {
+        // Un segment courbe se plie, ses ancrages restent ; « Contraindre » ne vaut que sans touche (PhotoCraft #13214)
+        constexpr auto keys = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier;
+        s = pathStart_.subpaths[static_cast<size_t>(pathGrab_.sub)];
+        img::dragSegment(s, static_cast<size_t>(pathGrab_.knot), pathGrab_.t, delta.x(), delta.y(),
+                         tools_->tool == Tool::DirectSelection && tools_->constrainPathDragging && !((mods | pressMods_) & keys));
         // L'ancrage saisi avec la Sélection directe se pose sur les repères et la grille, pas sur les calques ni les bords du
         // document (PhotoCraft #19821)
         if (pathGrab_.part == 0 && !locked && tools_->tool == Tool::DirectSelection && !(mods & Qt::ControlModifier) &&

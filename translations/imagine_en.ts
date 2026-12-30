@@ -20570,7 +20570,7 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>All Layers</translation>
     </message>
     <message>
-        <source>Contraindre les dimensions du tracé</source>
+        <source>Contraindre le déplacement du tracé</source>
         <translation>Constrain path dragging</translation>
     </message>
     <message>

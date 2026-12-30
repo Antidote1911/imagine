@@ -10733,7 +10733,7 @@ private slots:
         auto* constrain = bar->findChild<QCheckBox*>(QStringLiteral("pathConstrainDragging"));
         QVERIFY(width && height && link && constrain);
         QTRY_VERIFY(width->isVisible() && !width->isEnabled() && !link->isEnabled());
-        QVERIFY(constrain->isHidden());
+        QVERIFY(constrain->isVisible() && constrain->isEnabled()); // aussi à la Sélection directe (PhotoCraft #13214)
         w.setTool(Tool::Rectangle);
         w.tools().shape.fill = Qt::green;
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(10, 10));

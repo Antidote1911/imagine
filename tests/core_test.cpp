@@ -26426,6 +26426,36 @@ static void testPaths()
         // Tirée du point : le x reste, et rien n'est retenu près de la verticale (PhotoCraft #12739)
         CHECK((lockPulledHandle({300, 300}, {360, 325}) == PathPoint{360, 300}) && (lockPulledHandle({300, 300}, {222, 440}) == PathPoint{222, 378}));
         CHECK((lockPulledHandle({300, 300}, {310, 360}) == PathPoint{310, 360}));
+        // Un segment courbe tiré avec « Contraindre le déplacement du tracé » : mesures de PhotoCraft (#13214)
+        const auto near = [](PathPoint p, PathPoint q) { return std::hypot(p.x - q.x, p.y - q.y) <= 1; };
+        const PathPoint pa{400, 450}, pb{700, 450};
+        for (const auto& [out, in, by, toOut, toIn] : std::vector<std::array<PathPoint, 5>>{
+                 {{{500, 350}, {600, 550}, {0, -50}, {527.5, 322.5}, {620.9, 529.1}}},
+                 {{{500, 350}, {600, 551}, {0, -50}, {527.5, 322.5}, {621, 529.8}}},
+                 {{{499, 351}, {640.4, 576.7}, {0, -50}, {526.5, 323.5}, {658.6, 537.9}}},
+                 {{{499, 351}, {643.1, 577.9}, {0, -50}, {392, 458}, {750.1, 337.6}}},
+                 {{{500, 350}, {600, 550}, {-150, 60}, {354.7, 495.3}, {490.1, 659.9}}},
+                 {{{420, 350}, {680, 350}, {30, 0}, {460, 150}, {720, 550}}},
+                 {{{400, 450}, {620, 370}, {0, -50}, {400, 450}, {592.1, 342.1}}},
+                 {{{480, 370}, {700, 450}, {0, -50}, {507.9, 342.1}, {700, 450}}},
+                 {{{400, 450}, {700, 450}, {20, -50}, {420, 400}, {720, 400}}}}) {
+            Subpath one{false, {{pa, pa, out, true}, {pb, in, pb, true}}};
+            CHECK(dragSegment(one, 0, 0.2, by.x, by.y, true));
+            CHECK(near(one.knots[0].out, toOut) && near(one.knots[1].in, toIn));
+        }
+        // Un quart de cercle : rien d'autre que ses deux tangentes ne change ; sans contrainte, le point saisi suit la souris
+        Subpath ring{true, {}};
+        for (const auto& [x, y, dx, dy] : {std::array{430., 70., 44.2, 0.}, {510., 150., 0., 44.2}, {430., 230., -44.2, 0.}, {350., 150., 0., -44.2}})
+            ring.knots.push_back({{x, y}, {x - dx, y - dy}, {x + dx, y + dy}, true});
+        Subpath held = ring, bent = ring;
+        CHECK(dragSegment(held, 0, 0.5, 20, -20, true) && near(held.knots[0].out, {527.5, 70}) && near(held.knots[1].in, {510, 52.5}));
+        held.knots[0].out = ring.knots[0].out, held.knots[1].in = ring.knots[1].in;
+        CHECK(held == ring);
+        const PathPoint from = segmentPoint(ring, 3, 0.3);
+        CHECK(dragSegment(bent, 3, 0.3, 12, -7));
+        const PathPoint moved = segmentPoint(bent, 3, 0.3);
+        CHECK(std::hypot(moved.x - from.x - 12, moved.y - from.y + 7) < 1e-6 && bent.knots[3].anchor == ring.knots[3].anchor && bent.knots[0].anchor == ring.knots[0].anchor);
+        CHECK(!dragSegment(bent, 4, 0.5, 1, 1) && !dragSegment(bent, 0, 0.5, std::numeric_limits<double>::infinity(), 0, true));
         Subpath split = s;
         const size_t k = insertKnot(split, 0, 0.5);
         CHECK(k == 1 && split.knots.size() == 3 && split.knots[1].smooth);
