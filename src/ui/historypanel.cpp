@@ -5,6 +5,7 @@
 #include "i18n.h"
 #include "icons.h"
 #include "imageio.h"
+#include "samerows.h"
 #include "session.h"
 
 #include "core/colormanage.h"
@@ -30,6 +31,7 @@
 #include <utility>
 #include <QLineEdit>
 #include <QListWidget>
+#include <optional>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -654,21 +656,22 @@ void HistoryPanel::rebuild()
         if (item->data(RatioRole).toReal() == ratio)
             previews.insert(item->data(IdRole).toULongLong(), item->data(PreviewRole).value<QImage>());
     }
-    list_->clear();
     const bool on = session_;
     newDocument_->setEnabled(on);
     newSnapshot_->setEnabled(on);
     if (!session_) {
+        list_->clear();
         delete_->setEnabled(false);
         return;
     }
+    std::optional<SameRows> same(list_);
     const img::History& h = session_->history();
     const int sourceSnapshot = h.sourceSnapshotIndex(), sourceState = h.sourceStateIndex();
     const QColor dim = palette().color(QPalette::Disabled, QPalette::Text);
     for (int i = 0; i < h.snapshotCount(); ++i) {
         const quint64 id = h.snapshotId(i);
         const auto preview = previews.value(id);
-        auto* item = new QListWidgetItem(snapshotIcon(i == sourceSnapshot, preview, ratio), QString::fromStdString(h.snapshotName(i)), list_);
+        auto* item = same->next(QString::fromStdString(h.snapshotName(i)), snapshotIcon(i == sourceSnapshot, preview, ratio));
         item->setData(IdRole, id);
         if (previews.contains(id)) {
             item->setData(PreviewRole, preview);
@@ -684,7 +687,7 @@ void HistoryPanel::rebuild()
         const QString label = QString::fromStdString(h.label(i)), step = stepIcon(label);
         QIcon icon = i == sourceState ? stateIcon(true, step, ratio) : steps.value(step);
         if (icon.isNull()) steps.insert(step, icon = stateIcon(false, step, ratio));
-        auto* item = new QListWidgetItem(icon, label, list_);
+        auto* item = same->next(label, icon);
         item->setData(KindRole, StateKind);
         item->setData(IndexRole, i);
         if (i > h.index()) item->setForeground(dim); // états rétablissables
@@ -706,7 +709,7 @@ void HistoryPanel::rebuild()
             const QString text = i < 0   ? tr("%1 (actuelle)").arg(title)
                                  : start ? tr("%1 : %n état(s) depuis « %2 »", nullptr, h.branchSize(i)).arg(title, QString::fromStdString(*start))
                                          : tr("%1 : %n état(s)", nullptr, h.branchSize(i)).arg(title);
-            auto* item = new QListWidgetItem(i >= 0 && h.branchHasSource(i) ? sourceIcon(true) : icons::get(QStringLiteral("git-branch")), text, list_);
+            auto* item = same->next(text, i >= 0 && h.branchHasSource(i) ? sourceIcon(true) : icons::get(QStringLiteral("git-branch")));
             item->setData(KindRole, BranchKind);
             item->setData(IndexRole, i);
             if (i >= 0) item->setToolTip(QString::fromStdString(h.branchLabel(i, h.branchSize(i) - 1)));
@@ -717,6 +720,7 @@ void HistoryPanel::rebuild()
             }
         }
     }
+    same.reset();
     const int snap = selectedSnapshot();
     if (snap < 0) picked_.on = false;
     list_->setCurrentRow(snap >= 0 ? snapshotRow(snap) : stateRow(h.index()));

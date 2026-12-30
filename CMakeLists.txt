@@ -441,7 +441,7 @@ add_library(imagine_ui STATIC
     src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp src/ui/developlayer.h src/ui/developlayer.cpp
     src/ui/updater.h src/ui/updater.cpp
     src/ui/filtergallery.h src/ui/filtergallery.cpp
-    src/ui/textstylespanel.h src/ui/textstylespanel.cpp
+    src/ui/samerows.h src/ui/textstylespanel.h src/ui/textstylespanel.cpp
     src/ui/fileinfodialog.h src/ui/fileinfodialog.cpp
     src/ui/findreplace.h src/ui/findreplace.cpp
     src/ui/spellcheck.h src/ui/spellcheck.cpp
