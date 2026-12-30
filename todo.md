@@ -51,8 +51,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       direct qui prend la sélection (#32125), Ctrl + clic sur Créer une couche, note d'Aperçu du motif, Sélectionner et masquer en
       Bitmap et Couleurs indexées, forme déposée hors du document, flèches de Taille du texte de paragraphe (#29457), Alt + lettre
       dans Tourbillon et Ondulation.
-- [ ] Même vague, en cours : coller un dessin vectoriel (#11158, lot 471), étapes Réduction du bruit et centre du Flou radial dans
-      les actions `.atn` (#31790, #30156, lot 470).
+- [x] Coller un dessin vectoriel venu d'une autre application : objet dynamique, pixels, tracé ou calque de forme (#11158), série
+      449.
+- [ ] Coller un dessin vectoriel : l'objet dynamique contient des pixels, un calque de forme ne prend qu'une forme. Un vrai dessin
+      copié d'Inkscape, d'Illustrator ou d'un navigateur reste à essayer.
+- [ ] Même vague, en cours : étapes Réduction du bruit et centre du Flou radial dans les actions `.atn` (#31790, #30156, lot 470).
+- [ ] Un fichier SVG piégé (renvois `<use>` imbriqués) peut bloquer Imagine à l'ouverture ou à l'importation ; seul Coller le
+      refuse. En cours (lot 474).
 - [ ] Verrouiller les calques : l'Arrière-plan est toujours laissé tel quel ; PhotoCraft le verrouille encore quand une action est
       rejouée ou qu'un groupe est choisi (#30758).
 - [x] Lot calques de la série 448 (`test_464_calques.cpp`) : roue dentée de l'Ellipse, à part de celle du Rectangle (#13233) ;
@@ -60,8 +65,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       du Flou optimisé, Effilé du Flou de tracé, facteur des Proportions des pixels (#31997, #31527, #27906) ; menu d'un calque
       Niveaux (#25709) ; Réinitialiser garde le CMJN ou le Lab de Niveaux, Courbes et Mélangeur de couches ; échelle des glyphes,
       défilement du panneau, police des récents (#30332, #30342).
-- [ ] Objet dynamique sans pixel au masque filtrant peint : le masque semble perdu dans un PSD, sans avertissement. À essayer (lot
-      471).
+- [x] Objet dynamique sans pixel au masque filtrant peint : le masque se garde dans un PSD, série 449
+      (`testPsdEmptySmartFilterMask`).
 - [x] EXIF des RAW RW2, ORF, RAF et CR3 gardé (#7791) ; liste d'une case d'outils après 0,15 s (#4788) ; icône de l'outil Dégradé
       ; sélecteur de couleur : code court complété, nombre hors plage ramené avec une alerte, 360° lu 0, point cliqué gardé en
       Couleurs Web (#16739 à #16744, #19724 à #19727), série 448.
@@ -2350,8 +2355,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
       fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
       propres dessins, pas ceux de Photoshop). Groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer…
-      (`.asl`, `core/psd/asl.h` avec importation des motifs). Le biseau ciselé n’a pas les bords nets au
-      sous-pixel de PhotoCraft. Les contours de calques vectoriels ne sont pas traités comme des tracés.
+      (`.asl`, `core/psd/asl.h` avec importation des motifs). Les contours de calques vectoriels ne sont pas traités comme des tracés.
 - [x] Panneau Styles. Vue en grille avec filtre par groupe, vue en liste et
       renommage des groupes et des styles de l’utilisateur.
 - [x] Styles de calque. « Définir par défaut » persiste après fermeture d’Imagine.
@@ -2404,8 +2408,8 @@ est terminée. Les écarts qui restent sont en section 7.
 
 #### Filtres et réglages
 
-- [ ] Calques de réglage. Dans Propriétés, les commandes reprennent la disposition des boîtes de dialogue.
-      Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
+- [x] Calques de réglage : pipettes vérifiées réglage par réglage ; bouton de réglage sur l'image dans Courbes, Teinte/Saturation
+      et Noir et blanc, série 449. Les pas du glisser sont un choix d'Imagine, à comparer à Photoshop.
 - [x] Aperçu avec zoom dans les boîtes de filtre (#3769). Vérifications en série 181.
 - [ ] Filtres. Onde : le calcul conserve la limite
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
