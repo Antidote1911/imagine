@@ -6579,12 +6579,22 @@ void Session::pathEdited(const QString& label, bool commitNow, bool recorded)
     commit(label);
 }
 
-QString Session::nextPathName() const
+static QString freePathName(const img::Document& doc, const QString& pattern)
 {
     for (int n = 1;; ++n) {
-        const std::string name = tr("Tracé %1").arg(n).toStdString();
-        if (std::none_of(doc_.paths.begin(), doc_.paths.end(), [&](const img::NamedPath& p) { return p.name == name; })) return QString::fromStdString(name);
+        const std::string name = pattern.arg(n).toStdString();
+        if (std::none_of(doc.paths.begin(), doc.paths.end(), [&](const img::NamedPath& p) { return p.name == name; })) return QString::fromStdString(name);
     }
+}
+QString Session::nextPathName() const { return freePathName(doc_, tr("Tracé %1")); }
+QString Session::nextPastedPathName() const { return freePathName(doc_, tr("Tracé collé %1")); }
+
+void Session::addSavedPath(img::Path path, const QString& name, const QString& label)
+{
+    const auto at = std::ranges::find_if(doc_.paths, &img::NamedPath::work);
+    doc_.activePath = static_cast<int>(at - doc_.paths.begin());
+    doc_.paths.insert(at, {.name = name.toStdString(), .path = std::move(path)});
+    pathEdited(label, true, false);
 }
 
 std::optional<img::Symmetry> Session::symmetry() const { return img::activeSymmetry(doc_); }

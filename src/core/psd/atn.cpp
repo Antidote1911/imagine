@@ -752,6 +752,7 @@ constexpr std::pair<const char*, const char*> kMasks[] = {
     {"RvlA", "revealAll"}, {"HdAl", "hideAll"}, {"RvlS", "revealSelection"}, {"HdSl", "hideSelection"},
 };
 constexpr std::pair<const char*, const char*> kPurges[] = {{"Al  ", "all"}, {"Clpb", "clipboard"}, {"Hsty", "histories"}, {"Undo", "undo"}};
+constexpr std::pair<const char*, const char*> kPasteForms[] = {{"smartObject", "0"}, {"Path", "2"}, {"shapeClass", "3"}}; // Op::PasteForm
 constexpr std::pair<const char*, const char*> kOrders[] = {
     {"Frnt", "bringToFront"}, {"Back", "sendToBack"}, {"Nxt ", "bringForward"}, {"Prvs", "sendBackward"},
     {"Frwr", "bringForward"}, {"Bckw", "sendBackward"}, // anciennes versions de Photoshop
@@ -3117,8 +3118,12 @@ Mapped map(const Item& it)
     }
     if (code == "past") {
         if (!only(d, {"inPlace", "AntA", "As  "})) return {};
-        if (const Value* as = d.get("As  "); as && (as->type != Value::Type::Class || as->id != "Pxel")) return {};
         if (const Value* anti = d.get("AntA"); anti && (anti->type != Value::Type::Enum || anti->id != "Anno")) return {};
+        if (const Value* as = d.get("As  "); as && (as->type != Value::Type::Class || as->id != "Pxel")) {
+            const char* form = as->type == Value::Type::Class ? lookup(kPasteForms, as->id) : nullptr;
+            if (!form || d.flag("inPlace", false)) return {};
+            return playable({.kind = Op::Kind::PasteAs, .v = {double(form[0] - '0')}});
+        }
         return {stepOf(d.flag("inPlace", false) ? "edit.pasteSpecial.pasteInPlace" : "edit.paste")};
     }
     if (code == "Dlt ") {
@@ -3920,6 +3925,14 @@ std::optional<Event> opEvent(const std::vector<Op>& all)
         if (!c->then.empty()) d.with("then", actionReference(c->then));
         if (!c->otherwise.empty()) d.with("else", actionReference(c->otherwise));
         return Event{"", "conditional", "If", std::move(d)};
+    }
+    case K::PasteAs: {
+        const char* form = lookupBack(kPasteForms, std::to_string(static_cast<int>(std::clamp(o.v[0], 0., 9.))));
+        if (!form) return std::nullopt;
+        Value cls;
+        cls.type = Value::Type::Class;
+        cls.id = form;
+        return Event{"past", "paste", "Paste", std::move(Descriptor().with("As  ", std::move(cls)))};
     }
     case K::WebFile:
         if (auto d = webTo(o)) return Event{"Expr", "export", "Export", std::move(*d)};

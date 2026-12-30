@@ -1313,6 +1313,8 @@ public:
     int duplicatePath(int index, const QString& name = {}); // en une étape ; sans nom, pathCopyName
     QString pathCopyName(const QString& name) const;       // « … copie », puis « … copie 2 » si ce nom est pris (PhotoCraft #31588)
     void deletePath(int index, const QString& label = {}); // label : le nom de l'état (par défaut selon le tracé)
+    void addSavedPath(img::Path path, const QString& name, const QString& label); // après les tracés enregistrés, et choisi
+    QString nextPastedPathName() const; // « Tracé collé n »
     QString nextPathName() const; // « Tracé n »
     // Symétrie de peinture (règles de PhotoCraft, symmetry_cmds.rs) : gardée dans les tracés du document, elle suit donc
     // l'historique et l'enregistrement. Celle qui est en vigueur, lue dans son tracé tel qu'il est maintenant :
