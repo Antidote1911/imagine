@@ -139,6 +139,24 @@ private slots:
             for (int x = 0; x < 8; ++x) QCOMPARE(shown.pixelColor(x, y), x ? QColor(200, 20 * x, 40 * y) : QColor(0, 0, 0, 0));
     }
 
+    // Vu à l'écran : avec l'outil Texte, un clic droit dans la boîte de transformation ouvrait le menu du texte
+    void typeToolTransformMenu488()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        addText(c->session(), content("Essai", 80));
+        w.setTool(Tool::Type);
+        const auto has = [&](const QString& label) { return std::ranges::any_of(w.canvasContextItems({80, 170}), [&](const auto& i) { return i.label == label || i.id == label; }); };
+        QVERIFY(has(QStringLiteral("type.rasterizeTypeLayer")) && !has(QStringLiteral("edit.transform.warp")));
+        c->beginTransform();
+        QVERIFY(c->isTransforming());
+        QVERIFY(has(QStringLiteral("edit.transform.warp")) && !has(QStringLiteral("type.rasterizeTypeLayer")));
+        c->cancelTransform();
+        QVERIFY(has(QStringLiteral("type.rasterizeTypeLayer")));
+        c->session()->setUnsaved(false);
+    }
+
     // Vus à l'écran : le panneau Glyphes gardait la police d'avant pour un texte à la police par défaut, et la fin de ses rangées
     // était coupée dans un volet étroit
     void glyphsPanelFont488()
