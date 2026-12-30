@@ -1,4 +1,5 @@
 #include "imagepick.h"
+#include "screenfit.h"
 
 #include "icons.h"
 #include "paintcursors.h"
@@ -449,7 +450,10 @@ void takeViewKeys(QWidget* dialog)
 void placeBeside(QWidget* dialog, QWidget* view)
 {
     // Garder le centre de l'image accessible, même à la première ouverture.
+    // Les champs cachés depuis la mise en place comptaient encore : la boîte s'ouvrait deux fois trop haute
+    for (QWidget* w : dialog->findChildren<QWidget*>()) w->updateGeometry();
     dialog->adjustSize();
+    dialog->resize(dialog->size().boundedTo(screenfit::room(dialog)));
     if (view && view->screen()) {
         const QRect screen = view->screen()->availableGeometry();
         const int right = view->window()->frameGeometry().right();

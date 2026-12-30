@@ -177,7 +177,10 @@ private slots:
         QTRY_VERIFY(channels->isVisible() && channels->isInFloatingContainer());
         QCOMPARE(menuRows(channels->tabWidget(), {5, 5}), tabRows(true, true));
         ads::CDockAreaTitleBar* row = channels->dockAreaWidget()->titleBar();
-        QCOMPARE(menuRows(row, {row->width() - 1, row->height() - 1}), tabRows(true, true));
+        // Le vide entre l'onglet et le bouton « Menu du panneau », qui touche le bord droit
+        auto* button = row->findChild<QToolButton*>(QStringLiteral("panelMenuButton"));
+        QTRY_VERIFY(button && button->isVisible());
+        QCOMPARE(menuRows(row, {button->x() - 3, row->height() / 2}), tabRows(true, true));
         menuRows(channels->tabWidget(), {5, 5}, QStringLiteral("Fermer"));
         QTRY_VERIFY(channels->isClosed());
     }

@@ -376,6 +376,14 @@ QWidget* withLoad(QComboBox* box, std::function<bool(const InstalledProfile&)> f
     auto* line = new QHBoxLayout(row);
     line->setContentsMargins(0, 0, 0, 0);
     line->addWidget(box, 1);
+    // Le nom du profil le plus long n'élargit pas la boîte au-delà de l'écran : la liste ouverte le montre en entier
+    box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    box->setMinimumContentsLength(30);
+    const auto whole = [box] { box->setToolTip(box->currentText()); };
+    QObject::connect(box, &QComboBox::currentTextChanged, box, whole);
+    whole();
+    box->view()->ensurePolished();
+    box->view()->setMinimumWidth(std::min(900, box->view()->sizeHintForColumn(0) + 30));
     auto* load = new QPushButton(Couleur::tr("Charger…"));
     load->setObjectName(box->objectName() + QStringLiteral("Load"));
     load->setAutoDefault(false);

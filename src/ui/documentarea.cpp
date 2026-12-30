@@ -169,6 +169,7 @@ public:
         setAttribute(Qt::WA_ShowWithoutActivating); // plusieurs s'ouvrent à la suite : seule l'active prend le clavier
         setAcceptDrops(true);
         setWindowFlags(kind());
+        setAttribute(Qt::WA_X11NetWmWindowTypeDialog); // KDE cache les fenêtres d'outils quand une autre application est devant
         setFrameShape(QFrame::Box);
         setStyleSheet(kFrameStyle.arg(QStringLiteral("1px solid #1e1e1e")));
         auto* l = new QVBoxLayout(this);
@@ -280,6 +281,7 @@ public:
         }
         return QFrame::event(e);
     }
+    // Qt::Tool : les raccourcis de la fenêtre principale y répondent aussi
     static Qt::WindowFlags kind() { return apart() ? Qt::Tool | Qt::FramelessWindowHint : Qt::SubWindow; }
     // Sa place, vue de la zone des documents
     QRect place() const { return isWindow() ? geometry().translated(-area->mapToGlobal(QPoint())) : geometry(); }
@@ -1221,17 +1223,34 @@ void DocumentArea::putAwayFrames()
 void DocumentArea::restoreFrames()
 {
     if (!std::exchange(putAway_, false)) return;
-    for (const QPointer<FloatFrame>& f : floats_) {
-        f->fill(false, {});
-        f->reveal();
-    }
+    for (const QPointer<FloatFrame>& f : floats_) f->fill(false, {});
+    revealFrames();
+}
+
+// Dans leur empilement : montrées dans un autre ordre, le document actif restait derrière sous X11
+void DocumentArea::revealFrames()
+{
+    const std::vector<QPointer<FloatFrame>> order(stacked_.begin(), stacked_.end());
+    for (const QPointer<FloatFrame>& f : order) f->reveal();
+    if (!isVisible()) return;
+    const auto stack = [this, order] {
+        for (const QPointer<FloatFrame>& f : order)
+            if (f && f->isVisible()) f->raise();
+    };
+    stack();
+    if (!apart()) return;
+    // Le gestionnaire de fenêtres place et active à son idée celles qu'il vient de recevoir : la fenêtre active revient ensuite devant
+    QTimer::singleShot(150, this, [this, stack] {
+        if (putAway_) return;
+        stack();
+        if (FloatFrame* f = frameOf(documentAt(tabs_->currentIndex()))) f->lift();
+    });
 }
 
 void DocumentArea::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
-    if (!putAway_)
-        for (const QPointer<FloatFrame>& f : floats_) f->reveal();
+    if (!putAway_) revealFrames();
 }
 
 void DocumentArea::hideEvent(QHideEvent* event)

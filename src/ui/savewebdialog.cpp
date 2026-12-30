@@ -400,7 +400,7 @@ SaveForWebDialog::SaveForWebDialog(QWidget* parent, Session* session) : QDialog(
     auto* column = new QWidget;
     buildSettings(column);
     scroll->setWidget(column);
-    scroll->setMinimumWidth(column->sizeHint().width() + 24);
+    scroll->setMinimumWidth(column->minimumSizeHint().width() + 24); // la table des couleurs suit la largeur
     right->addWidget(scroll, 1);
     auto* buttons = new QDialogButtonBox;
     QPushButton* save = buttons->addButton(tr("Enregistrer…"), QDialogButtonBox::AcceptRole);

@@ -635,8 +635,10 @@ void MainWindow::expandStrip(int index)
     }
     strip.dock->toggleView(false);
     columnBusy_ = false;
-    if (ads::CFloatingDockContainer* floating = area->dockContainer()->floatingWidget())
+    if (ads::CFloatingDockContainer* floating = area->dockContainer()->floatingWidget()) {
+        if (QLayoutItem* all = area->dockContainer()->layout()->itemAt(0)) all->setAlignment({}); // voir fitIconColumn
         if (const QSize before = strip.memo.value(QStringLiteral("floating")).toSize(); before.isValid()) floating->resize(before);
+    }
     if (auto* column = qobject_cast<QSplitter*>(area->parentWidget()); column && column->orientation() == Qt::Vertical && column->count() == rows.size())
         column->setSizes(rows);
     if (split) {
@@ -779,6 +781,8 @@ void MainWindow::refreshColumns()
             if (top) header->setLeftSide(onLeft(column));
         }
         area->layout()->setContentsMargins(0, top ? kHeaderHeight : 0, 0, 0);
+        // ADS ne compte pas la bande de tête dans la hauteur minimale : dans une fenêtre basse, le bas du panneau était coupé
+        if (!isReduced(area)) area->setMinimumHeight(top ? area->minimumSizeHint().height() + kHeaderHeight : 0);
     }
     fitReducedGroups();
     watchBottomRows();
