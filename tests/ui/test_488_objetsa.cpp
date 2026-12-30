@@ -1,5 +1,7 @@
 #include "common.h"
 
+#include "imageio.h"
+
 #include "textrender.h"
 #include "typefields.h"
 #include "typetaskbar.h"
@@ -113,6 +115,27 @@ private slots:
         c->session()->setActiveLayer(flat);
         QTRY_VERIFY(look() == across);
         c->session()->setUnsaved(false);
+    }
+
+    // Vu à l'écran : un PNG RVB 16 bits à couleur transparente s'ouvrait rayé, aux trois quarts de sa largeur (Qt)
+    void pngDeepColorKey488()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("clef.png"));
+        {
+            QFile f(path); // 8 × 4 : la colonne 0 noire, transparente ; ailleurs 200, 20 x, 40 y
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAEEAIAAABsPzXkAAAABnRSTlMAAAAAAABupgeRAAAAVklEQVR4nD3NQRHAMAhE0YiICEQgYkUgYkWssMjq/LYTDu/Eh7XeOWdvrMJulHAGbUy+7T+oIsBulHAGbUw4eAOJALtRwhm0MeHrDWwC7EYJZ9DGxH4AWCtKYYsS3uEAAAAASUVORK5CYII="));
+        }
+        img::Document doc(1, 1);
+        QString error;
+        QVERIFY2(imageio::read(path, {}, doc, error), qPrintable(error));
+        QCOMPARE(doc.width(), 8);
+        QCOMPARE(doc.height(), 4);
+        QVERIFY(doc.color.format.sample == img::SampleType::U16 && !doc.layer(0).background);
+        const QImage shown = imageio::filePreview(doc);
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 8; ++x) QCOMPARE(shown.pixelColor(x, y), x ? QColor(200, 20 * x, 40 * y) : QColor(0, 0, 0, 0));
     }
 
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
