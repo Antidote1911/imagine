@@ -40,6 +40,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.48.0
 
+- [x] OpenRaster : un calque peint puis déplacé était coupé à son ancien cadre dans le `.ora`, sans message (0.47.0 et 0.48.0
+      touchées),
+      série 451 (`openRasterKeepsMovedLayers`).
 - [x] PSD, PSB et OpenRaster : enregistrement sur tous les cœurs, mêmes octets, série 450. 100 Mpx et 20 calques : PSD et PSB de
       10 s à 5,6 s.
 - [x] Images abîmées : environ 185 000 variantes de 74 fichiers lues sans plantage ; une image de plus de 300 000 pixels de côté
