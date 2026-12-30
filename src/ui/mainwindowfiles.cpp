@@ -1443,7 +1443,12 @@ void MainWindow::saveAll()
     statusBar()->showMessage(report, 10000);
     if (!remaining.isEmpty() && (!saveAllStopped_ || !errors.isEmpty())) { // après Annuler, le bilan de la barre d'état suffit
         QStringList lines;
+        constexpr int kShown = 20; // plus de lignes sortiraient de l'écran
         for (const auto& doc : remaining) {
+            if (lines.size() == kShown && remaining.size() > kShown + 1) {
+                lines << tr("… et %n autre(s)", nullptr, static_cast<int>(remaining.size()) - kShown);
+                break;
+            }
             const QString reason = errors.value(doc);
             lines << (reason.isEmpty() ? doc->title() : tr("%1 : %2").arg(doc->title(), reason));
         }

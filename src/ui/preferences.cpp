@@ -16,6 +16,7 @@
 #include "optionsbar.h"
 #include "paintcursors.h"
 #include "scaledslider.h"
+#include "screenfit.h"
 #include "scratchtable.h"
 
 #include <QButtonGroup>
@@ -893,7 +894,6 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences"));
-    dlg.resize(880, 520);
     auto* list = new QListWidget;
     list->setObjectName(QStringLiteral("preferencesPages"));
     auto* stack = new QStackedWidget;
@@ -2521,10 +2521,21 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* row = new QHBoxLayout;
     outer->addLayout(row, 1);
     row->addWidget(list);
-    row->addWidget(stack, 1);
+    row->addWidget(new screenfit::Scroll(stack), 1); // une page plus haute que l'écran défile, la liste et les boutons restent en vue
     row->addWidget(buttons);
     QWidget::setTabOrder(search, list);
     search->setFocus();
+    dlg.resize(dlg.sizeHint().expandedTo(QSize(880, 520)));
+    // La boîte a la taille de la plus grande page ; sur un petit écran, seule la page montrée compte pour le défilement
+    const auto onlyShown = [stack] {
+        for (int i = 0; i < stack->count(); ++i) {
+            const auto policy = i == stack->currentIndex() ? QSizePolicy::Preferred : QSizePolicy::Ignored;
+            stack->widget(i)->setSizePolicy(stack->widget(i)->sizePolicy().horizontalPolicy(), policy);
+        }
+        stack->updateGeometry();
+    };
+    QObject::connect(stack, &QStackedWidget::currentChanged, stack, onlyShown);
+    onlyShown();
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.typeUnit = typeUnit->currentData().toInt();
     prefs.legacyNewDocument = legacyNew->isChecked();

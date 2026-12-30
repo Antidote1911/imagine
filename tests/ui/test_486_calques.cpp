@@ -1,7 +1,14 @@
 #include "common.h"
 
 #include "dropmarks.h"
+#include "i18n.h"
 #include "mainwindow_p.h"
+#include "optionsbar.h"
+#include "toolbox.h"
+
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QScrollArea>
 
 // Fenêtres et panneaux vus sur un vrai écran X11, lot 486
 class UiTest486Calques : public UiTests {
@@ -206,6 +213,132 @@ private slots:
         QVERIFY(centre);
         QTRY_VERIFY(cross->mask().contains(centre->geometry()));
         place->hideOverlay();
+    }
+
+    // Une boîte plus grande que l'écran s'y réduit, et défile si elle ne peut pas ; ses boutons restent en vue
+    void dialogsStayOnTheScreen()
+    {
+        const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
+        MainWindow w;
+        w.show();
+        for (const bool form : {false, true}) {
+            QDialog d(&w);
+            auto* list = new QVBoxLayout;
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+            QLineEdit* last = nullptr;
+            const auto fill = [&](const auto& add) {
+                for (int i = 0; i < 80; ++i) add(last = new QLineEdit(QString::number(i)));
+            };
+            if (form) {
+                delete list;
+                auto* rows = new QFormLayout(&d);
+                fill([&](QLineEdit* e) { rows->addRow(QStringLiteral("Champ"), e); });
+                rows->addRow(buttons);
+            } else {
+                d.setLayout(list);
+                fill([&](QLineEdit* e) { list->addWidget(e); });
+                auto* row = new QHBoxLayout;
+                row->addWidget(new QCheckBox(QStringLiteral("Aperçu")));
+                row->addWidget(buttons);
+                list->addLayout(row);
+            }
+            last->setFocus();
+            d.show();
+            QCoreApplication::processEvents();
+            QVERIFY2(screen.contains(d.geometry()), qPrintable(QStringLiteral("%1x%2").arg(d.width()).arg(d.height())));
+            QVERIFY(buttons->isVisible() && d.rect().contains(QRect(buttons->mapTo(&d, QPoint()), buttons->size())));
+            QCOMPARE(d.focusWidget(), last);
+            QVERIFY(!last->visibleRegion().isEmpty() || last->isVisible());
+            auto* scroll = d.findChild<QScrollArea*>(QStringLiteral("dialogScroll"));
+            QVERIFY(scroll && !scroll->isAncestorOf(buttons));
+            scroll->ensureWidgetVisible(last);
+            QVERIFY(!last->visibleRegion().isEmpty());
+        }
+        // Une boîte qui tient reste comme elle est
+        QDialog small(&w);
+        auto* rows = new QVBoxLayout(&small);
+        rows->addWidget(new QLineEdit);
+        small.show();
+        QCoreApplication::processEvents();
+        QVERIFY(!small.findChild<QScrollArea*>());
+        QCOMPARE(small.layout(), rows);
+    }
+
+    // Les grandes boîtes d'Imagine : tout tient sur l'écran, les boutons compris
+    void largeDialogsStayOnTheScreen()
+    {
+        const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
+        MainWindow w;
+        w.resize(780, 700);
+        w.show();
+        w.newDocument(200, 150, false);
+        for (const char* id : {"edit.preferences.general", "edit.colorSettings", "file.automate.batch", "filter.blurGallery.fieldBlur", "filter.blurGallery.irisBlur",
+                               "filter.render.lightingEffects", "filter.lensCorrection", "file.export.saveForWebLegacy", "filter.cameraRaw"}) {
+            QAction* command = w.command(QLatin1String(id));
+            QVERIFY2(command && command->isEnabled(), id);
+            QRect size;
+            bool ok = false, seen = false;
+            QTimer::singleShot(150, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                seen = true;
+                size = d->geometry();
+                ok = screen.contains(d->geometry());
+                if (qstrncmp(id, "filter.blurGallery", 18) == 0) QVERIFY2(size.height() <= 700, id); // la hauteur de ses réglages
+                d->reject();
+            });
+            command->trigger();
+            QTRY_VERIFY2(seen, id);
+            QVERIFY2(ok, qPrintable(QStringLiteral("%1 : %2,%3 %4x%5").arg(QLatin1String(id)).arg(size.x()).arg(size.y()).arg(size.width()).arg(size.height())));
+        }
+    }
+
+    // La boîte de fichiers de Qt est en français jusqu'à ses raccourcis
+    void fileDialogIsInFrench()
+    {
+        const QLocale before;
+        i18n::install(*qApp);
+        const auto undo = qScopeGuard([&] {
+            for (QTranslator* t : qApp->findChildren<QTranslator*>()) delete t; // se retire en partant
+            QLocale::setDefault(before);
+        });
+        QCOMPARE(QCoreApplication::translate("QFileDialog", "&Look in:"), QStringLiteral("&Voir dans :"));
+        QCOMPARE(QCoreApplication::translate("QFileDialog", "Files of &type:"), QStringLiteral("Fichiers de &type :"));
+        QCOMPARE(QCoreApplication::translate("QAbstractFileIconProvider", "Folder"), QStringLiteral("Dossier"));
+    }
+
+    // Réinitialiser l'espace de travail montre de nouveau la barre d'options et la barre d'outils
+    void resetWorkspaceShowsBothBars()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        w.newDocument(100, 80, true);
+        auto* options = w.findChild<OptionsBar*>();
+        w.command(QStringLiteral("window.panel.tools"))->trigger();
+        options->toggleViewAction()->trigger();
+        QVERIFY(!options->isVisible() && !w.toolBox()->isVisible());
+        w.command(QStringLiteral("workspace.reset"))->trigger();
+        QVERIFY(options->isVisible());
+        QVERIFY(w.toolBox()->isVisible());
+        QVERIFY(w.command(QStringLiteral("window.panel.tools"))->isChecked());
+    }
+
+    // Fenêtre étroite : le volet d'un panneau réduit recouvre la colonne, il ne sort pas par le bord
+    void flyoutStaysInANarrowWindow()
+    {
+        MainWindow w;
+        w.resize(780, 700);
+        w.show();
+        w.newDocument(100, 80, true);
+        w.command(QStringLiteral("window.panel.brushSettings"))->trigger();
+        QWidget* flyout = nullptr;
+        QTRY_VERIFY([&] {
+            for (auto* icons : w.findChildren<PanelIcons*>())
+                if (icons->flyout() && icons->flyout()->isVisible()) flyout = icons->flyout();
+            return flyout != nullptr;
+        }());
+        QVERIFY(w.rect().contains(flyout->geometry()));
     }
 };
 

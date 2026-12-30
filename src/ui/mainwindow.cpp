@@ -2231,7 +2231,7 @@ void MainWindow::selectWorkspace(const QString& id)
     if (!kBuiltinWorkspaces.contains(id) && !(id.startsWith(QLatin1String("custom:")) && customWorkspaces().contains(id.mid(7)))) return;
     if (id != workspace_) {
         if (panelsHidden_ != 0) togglePanels(true); // la barre d'options masquée par Tab n'est pas celle de l'espace
-        // Chaque espace garde sa barre d'options, montrée ou masquée, même après Réinitialiser (PhotoCraft #31226)
+        // Chaque espace garde sa barre d'options, montrée ou masquée (PhotoCraft #31226)
         keepOptionsBarShown();
         storeWorkspaceChanges(); // Photoshop garde les changements d'un espace jusqu'à Réinitialiser
         const QString left = std::exchange(workspace_, id);
@@ -2263,6 +2263,9 @@ void MainWindow::resetWorkspace()
     setOptionsPlace(false);
     if (const auto own = ownToolbar(workspace_)) setToolbarLayout(*own);
     if (!workspace_.startsWith(QLatin1String("custom:"))) toolBox_->showOneColumn(); // PhotoCraft #13045
+    // Les deux barres reviennent, même masquées (PhotoCraft #10071)
+    optionsBar_->show();
+    toolBox_->show();
 }
 
 QStringList MainWindow::customWorkspaces() const { return QSettings().value(QStringLiteral("workspace/custom")).toStringList(); }

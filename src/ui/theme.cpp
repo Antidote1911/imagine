@@ -1,5 +1,7 @@
 #include "theme.h"
+
 #include "menukeys.h"
+#include "screenfit.h"
 
 #include <QApplication>
 #include <QKeySequence>
@@ -133,6 +135,7 @@ void apply(QApplication& app)
     if (!guard) {
         guard = new MenuHeightGuard(&app);
         app.installEventFilter(guard);
+        screenfit::install(&app);
     }
     app.setStyle(new MenuScrollStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
     QPalette p;

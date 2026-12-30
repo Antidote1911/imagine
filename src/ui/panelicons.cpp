@@ -351,7 +351,9 @@ void PanelIcons::place()
     }
     int top = entry->button->mapTo(w, QPoint(0, 0)).y();
     top = std::max(0, std::min(top, w->height() - height - 4));
-    flyout_->setGeometry(left_ ? column.x() + this->width() + 1 : column.x() - width - 1, top, width, height);
+    // Fenêtre étroite : le volet recouvre la colonne plutôt que de sortir par le bord
+    const int x = left_ ? column.x() + this->width() + 1 : column.x() - width - 1;
+    flyout_->setGeometry(std::max(0, std::min(x, w->width() - width)), top, std::min(width, w->width()), height);
 }
 
 void PanelIcons::setShown(const QStringList& ids)

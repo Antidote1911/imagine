@@ -12590,6 +12590,13 @@ Fill: %3%</translation>
 </context>
 <context>
     <name>MainWindow</name>
+    <message numerus="yes">
+        <source>… et %n autre(s)</source>
+        <translation>
+            <numerusform>… and %n more</numerusform>
+            <numerusform>… and %n more</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Aplatir les calques ?</source>
         <translation>Flatten the layers?</translation>
