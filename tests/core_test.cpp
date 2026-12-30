@@ -37,6 +37,7 @@
 #include "core/clarity.h"
 #include "core/dngopcodes.h"
 #include "core/rawfile.h"
+#include "core/rawtone.h"
 #include "core/heiffile.h"
 #include "core/jpegpixels.h"
 #include "core/jp2file.h"
@@ -1445,6 +1446,53 @@ static void testRawTone462()
     const auto light = [](const std::vector<float>& v, int x, int y, int c) { return std::pow(v[(size_t(y) * 400 + size_t(x)) * 4 + size_t(c)], 1.8f); };
     for (int c = 0; c < 3; ++c) CHECK(std::abs(light(clear, 200, 40, c) - haze[0][size_t(c)]) < 0.02f && light(veiled, 200, 260, c) > haze[1][size_t(c)]);
     CHECK(light(clear, 200, 260, 2) < 0.03f && light(clear, 200, 260, 0) <= 0.121f);
+}
+
+// La courbe des tons d'une photo est défaite avant les réglages et refaite après. Valeurs de référence : retone de PhotoCraft
+// (crates/raw/src/tone.rs), aux points (5, 5), (48, 30), (80, 50) et (20, 60) de cette image
+static void testRawToneCurve468()
+{
+    using namespace img;
+    constexpr int w = 96, h = 64;
+    const ToneKnots knots{{0, 0}, {.1, .06}, {.3, .34}, {.5, .66}, {.75, .9}, {1, 1}};
+    std::vector<float> px;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            for (int c = 0; c < 3; ++c) px.push_back(float(std::min(3000 + x * 500 + y / 16 * 9000 + (x * 7 + y * 13) % 5 * 600 + c * 1500, 65535)) / 65535);
+            px.push_back(1);
+        }
+    struct Row {
+        CameraRaw p;
+        std::array<std::array<float, 3>, 4> wanted;
+    };
+    const Row rows[] = {
+        {{.shadows = 100}, {{{0.2205f, 0.2656f, 0.3117f}, {0.6185f, 0.6381f, 0.6531f}, {1.0000f, 1.0000f, 1.0000f}, {0.6529f, 0.6689f, 0.6936f}}}},
+        {{.highlights = -100}, {{{0.0787f, 0.1007f, 0.1227f}, {0.5162f, 0.5377f, 0.5591f}, {0.9059f, 0.9059f, 0.9059f}, {0.5632f, 0.5865f, 0.6222f}}}},
+        {{.clarity = 100}, {{{0.0738f, 0.0950f, 0.1162f}, {0.5511f, 0.5737f, 0.5964f}, {0.9738f, 0.9738f, 0.9738f}, {0.6294f, 0.6450f, 0.6685f}}}},
+        {{.clarity = -100}, {{{0.0834f, 0.1063f, 0.1291f}, {0.5700f, 0.5932f, 0.6165f}, {1.0000f, 1.0000f, 1.0000f}, {0.6183f, 0.6382f, 0.6613f}}}},
+        {{.texture = 100}, {{{0.0835f, 0.1064f, 0.1292f}, {0.5576f, 0.5805f, 0.6033f}, {1.0000f, 1.0000f, 1.0000f}, {0.6093f, 0.6326f, 0.6555f}}}},
+        {{.dehaze = 100}, {{{0.0369f, 0.0586f, 0.0872f}, {0.2370f, 0.2751f, 0.3124f}, {1.0000f, 1.0000f, 1.0000f}, {0.2711f, 0.3141f, 0.3820f}}}},
+        {{.dehaze = -100}, {{{0.6027f, 0.6099f, 0.6178f}, {0.7526f, 0.7608f, 0.7691f}, {1.0000f, 1.0000f, 1.0000f}, {0.7714f, 0.7806f, 0.7949f}}}},
+        {{.highlights = -70, .shadows = 60, .texture = 50, .clarity = 40, .dehaze = 45}, {{{0.1139f, 0.1513f, 0.1876f}, {0.4505f, 0.4792f, 0.5076f}, {0.9106f, 0.9106f, 0.9106f}, {0.5047f, 0.5362f, 0.5840f}}}},
+    };
+    constexpr std::array<std::array<int, 2>, 4> at{{{5, 5}, {48, 30}, {80, 50}, {20, 60}}};
+    const auto worst = [&](const Row& row, const RawCurve& curve) {
+        auto out = px;
+        cameraRawDevelop(out, w, h, row.p, {.encodingGamma = 1.8f, .rawCurve = curve, .raw = true});
+        float d = 0;
+        for (size_t i = 0; i < 4; ++i)
+            for (size_t c = 0; c < 3; ++c) d = std::max(d, std::abs(out[size_t(at[i][1] * w + at[i][0]) * 4 + c] - row.wanted[i][c]) * 255);
+        return d;
+    };
+    const auto curve = std::make_shared<const ToneKnots>(knots);
+    for (const Row& row : rows) CHECK(worst(row, curve) < 0.1f);
+    CHECK(worst(rows[0], nullptr) > 2 && worst(rows[5], nullptr) > 5); // sans elle, d'autres tons
+    for (double v : {0., .001, .05, .2, .7, 1.}) CHECK(std::abs(toneCurveInverse(knots, toneCurve(knots, v)) - v) < 1e-9);
+    // Une valeur qui n'est pas un nombre ne casse rien
+    px[0] = std::numeric_limits<float>::quiet_NaN();
+    auto out = px;
+    rawTone(out, w, h, {.shadows = 100, .dehaze = 50}, &knots);
+    CHECK(std::ranges::none_of(out, [](float v) { return std::isnan(v); }));
 }
 
 static void testCameraRaw()
@@ -60362,6 +60410,7 @@ static void testEllipseEdge()
     X(testFieldBlurLevels456) \
     X(testCameraLook) \
     X(testRawTone462) \
+    X(testRawToneCurve468) \
     X(testCameraRaw) \
     X(testRasterCodecs) \
     X(testPrintLayout) \

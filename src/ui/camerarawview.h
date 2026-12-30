@@ -33,8 +33,9 @@ class CameraRawPreview : public QWidget
         gamma_ = gamma;
         toned_.clear();
     }
-    void setRaw() // la photo RAW qu'on ouvre, et non le filtre
+    void setRaw(const img::RawCurve& curve) // la photo RAW qu'on ouvre, et non le filtre
     {
+        curve_ = curve;
         raw_ = true;
         toned_.clear();
     }
@@ -100,6 +101,7 @@ class CameraRawPreview : public QWidget
     QImage overlay_;
     bool floating_, failed_ = false;
     float gamma_ = 0;
+    img::RawCurve curve_;
     bool raw_ = false;
     img::CameraRaw settings_;
     QFutureWatcher<Frame> watcher_;

@@ -399,9 +399,10 @@ CameraInfo rawCameraInfo(std::span<const uint8_t> bytes)
     return info;
 }
 
-bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic method, std::string& error, CameraInfo* info, bool* cameraLook, RawFailure* failure)
+bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic method, std::string& error, CameraInfo* info, bool* cameraLook, RawFailure* failure, RawCurve* curve)
 {
     if (failure) *failure = RawFailure::None;
+    if (curve) curve->reset();
     auto fail = [&](int rc) {
         if (failure)
             *failure = rc == LIBRAW_FILE_UNSUPPORTED || rc == LIBRAW_NOT_IMPLEMENTED                         ? RawFailure::Unsupported
@@ -458,6 +459,7 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
                 return Rgb3{v[0] * (gain / 65535.), v[1] * (gain / 65535.), v[2] * (gain / 65535.)};
             });
         *cameraLook = look.has_value();
+        if (look && curve) *curve = std::make_shared<const ToneKnots>(look->knots);
     }
     parallelFor(size_t(h), [&](size_t y) {
         for (int x = 0; x < w; ++x) {

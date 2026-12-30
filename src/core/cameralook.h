@@ -14,9 +14,14 @@ namespace img
 using Rgb3 = std::array<double, 3>;
 using Matrix3 = std::array<Rgb3, 3>;
 
+// La courbe des tons d'un décodage : racines carrées de l'entrée et de la sortie, de (0, 0) à (1, 1) ; rien sans courbe
+using ToneKnots = std::vector<std::pair<double, double>>;
+double toneCurve(const ToneKnots& knots, double linear);
+double toneCurveInverse(const ToneKnots& knots, double linear); // la plus basse entrée là où un plat répète la valeur
+
 struct CameraLook {
     Matrix3 matrix{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}; // du ProPhoto linéaire du développement d'usine à celui de l'appareil
-    std::vector<std::pair<double, double>> knots;      // racines carrées de l'entrée et de la sortie, de (0, 0) à (1, 1)
+    ToneKnots knots;                                   // racines carrées de l'entrée et de la sortie, de (0, 0) à (1, 1)
     double error = 0, factoryError = 0;                // ΔE moyen avec le JPEG de l'appareil, avec ce rendu puis sans
     Rgb3 apply(const Rgb3& linear) const;
 };

@@ -314,6 +314,9 @@ std::optional<Grid> grid(int w, int h, const std::function<Rgb3(int, int)>& phot
 }
 } // namespace
 
+double toneCurve(const ToneKnots& knots, double linear) { return knots.size() < 2 ? std::clamp(linear, 0., 1.) : curve(knots, linear); }
+double toneCurveInverse(const ToneKnots& knots, double linear) { return knots.size() < 2 ? std::clamp(linear, 0., 1.) : uncurve(knots, linear).first; }
+
 Rgb3 CameraLook::apply(const Rgb3& linear) const
 {
     Rgb3 out = times(matrix, linear);
