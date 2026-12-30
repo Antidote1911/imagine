@@ -52,12 +52,21 @@ std::string installedPostScriptName(const std::string& family, const std::string
 // La police dessine-t-elle autrement certains caractères dans cette langue (BCP 47) ? Pas dans celle que Qt demande toujours, celle
 // du système. D'un fil quelconque
 bool hasLocalForms(const QRawFont& font, const std::string& language);
+struct LocalGlyph {
+    uint32_t glyph = 0;
+    double x = 0, y = 0; // depuis la place du glyphe remplacé, en cadratins, y vers le bas
+};
 struct LocalForm {
     int index = 0; // indice UTF-16 dans le texte
-    uint32_t glyph = 0, local = 0;
+    uint32_t glyph = 0;
+    std::vector<LocalGlyph> local; // plusieurs : une lettre et ses accents
 };
-// Les glyphes de [from, to[ que cette langue remplace, sans changer leur nombre ni, à un vingtième de cadratin près, leur largeur
+// Les glyphes de [from, to[ que cette langue remplace sans changer, à un vingtième de cadratin près, la largeur de leur caractère
 std::vector<LocalForm> localForms(const QRawFont& font, const QString& text, int from, int to, const std::string& language);
+// Les caractères de [from, to[ que cette langue ne lie pas au précédent (« fi » en turc), quand Qt en ferait une ligature
+std::vector<int> unboundLetters(const QRawFont& font, const QString& text, int from, int to, const std::string& language);
+// La police a-t-elle en catalan un dessin pour « l·l » en index : un « ŀ » et un « l » ?
+bool geminate(const QRawFont& font, const QString& text, int index, const std::string& language);
 
 // La police a ses propres petites capitales (fonction smcp)
 bool hasSmallCaps(const QFont& font);

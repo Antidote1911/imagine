@@ -398,8 +398,14 @@ bool readDataSets(const Variables& vars, std::string_view text, const DataImport
             return false;
         }
         DataSet set;
-        const std::string numbered = replaceArg(numberedName, std::to_string(kept + place));
-        set.name = opts.firstColumnNames && !cells.empty() && !blank(cells.front()) && !taken.count(cells.front()) ? cells.front() : numbered;
+        // Un nom déjà pris, dans le document ou plus haut dans le fichier, laisse place au premier numéro libre (PhotoCraft 3ce929d8ea)
+        if (opts.firstColumnNames && !cells.empty() && !blank(cells.front()) && !taken.contains(cells.front())) set.name = cells.front();
+        else {
+            size_t n = kept + place;
+            do set.name = replaceArg(numberedName, std::to_string(n++));
+            while (taken.contains(set.name) && numberedName.find("%1") != std::string::npos);
+        }
+        taken.insert(set.name);
         for (size_t k = 0; k < named.size(); ++k) {
             const VariableDef* def = vars.def(named[k]);
             const std::string& cell = cells[start + k];

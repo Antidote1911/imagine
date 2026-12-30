@@ -89,6 +89,7 @@ std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l, const img::D
 
     // Un morceau par caractère visible ; il va jusqu'au suivant, ce qui garde les retours à la ligne et les espaces
     QTextBoundaryFinder cut(QTextBoundaryFinder::Grapheme, info->text);
+    const QString typed = exportedText(info->text); // de même longueur
     int done = 0;
     for (int n = 0; n < info->shownLines; ++n) {
         const TextLayoutInfo::Line& line = info->lines[static_cast<size_t>(n)];
@@ -103,7 +104,7 @@ std::optional<img::PdfVectorLayer> textVectors(const img::Layer& l, const img::D
             const double a = caret(i), b = caret(next);
             const bool lastOne = next >= line.end;
             const int end = !lastOne ? next : n + 1 < info->shownLines ? info->lines[static_cast<size_t>(n + 1)].start : static_cast<int>(info->text.size());
-            const std::u32string text = QStringView(info->text).mid(done, std::max(end, next) - done).toString().toStdU32String();
+            const std::u32string text = QStringView(typed).mid(done, std::max(end, next) - done).toString().toStdU32String();
             done = std::max(end, next);
             const double width = std::abs(b - a) / std::max<double>(1, QStringView(info->text).mid(i, next - i).toUcs4().size());
             const QPointF origin = m.map(QPointF(std::min(a, b), line.base));

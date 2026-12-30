@@ -410,7 +410,13 @@ bool CanvasWidget::snapSkips(int layer) const
 // Une forme n'a pas de pixels : son cadre se calcule, une fois par état de la forme.
 img::Rect CanvasWidget::snapBounds(const img::Layer& l, bool shown) const
 {
-    if (!l.shape || !l.vmask) return img::contentBounds(l);
+    if (!l.shape || !l.vmask) {
+        if (drag_ == Drag::None || !l.hasPixels()) return img::contentBounds(l);
+        const auto [it, fresh] = pixelFrames_.try_emplace(l.uid);
+        PixelFrame& f = it->second;
+        if (fresh || f.pixels.color() != l.pixels.color() || !f.pixels.sameTiles(l.pixels)) f = {l.pixels, img::contentBounds(l).translated(-l.x, -l.y)};
+        return f.frame.empty() ? img::Rect{} : f.frame.translated(l.x, l.y);
+    }
     const img::Document& doc = session_->doc();
     ShapeFrames& f = shapeFrames_[l.uid];
     const img::SampleType sample = doc.color.format.sample;
