@@ -35,6 +35,62 @@ private slots:
         QVERIFY(writeFile(path, file));
         QVERIFY(imageio::read(path, {}, doc, error) && doc.width() == 1300);
     }
+
+    // Le fichier ne dépend ni du nombre de fils ni des bandes : le même qu'écrit par un seul, et ses calques reviennent
+    void openRasterOnSeveralThreads()
+    {
+        for (const auto sample : {img::SampleType::U8, img::SampleType::U16}) {
+            img::Document doc(700, 900);
+            doc.color.format.sample = sample;
+            for (int k = 0; k < 5; ++k) {
+                const int i = doc.addLayer("Calque " + std::to_string(k));
+                std::vector<float> px(size_t(300) * 520 * 4);
+                for (size_t p = 0; p < px.size() / 4; ++p) {
+                    const int x = int(p % 300), y = int(p / 300);
+                    px[p * 4] = float((x * 7 + y * k) % 97) / 96, px[p * 4 + 1] = float((x ^ y) & 63) / 63, px[p * 4 + 2] = float(k) / 5;
+                    px[p * 4 + 3] = x < 3 || y > 510 ? 0.f : float((x + y) % 51) / 50;
+                }
+                img::writeRgba(doc.layer(i).pixels, doc.color.format.plainRgb8() ? nullptr : &doc.color, {90 * k - 40, 80 * k + 11, 300, 520}, px.data());
+                doc.layer(i).fillOpacity = uint8_t(255 - 40 * k);
+            }
+            const int empty = doc.addLayer("Vide");
+            Q_UNUSED(empty);
+            QString error;
+            const QByteArray several = orafile::encode(doc, error);
+            QByteArray one;
+            {
+                const img::SerialScope alone;
+                one = orafile::encode(doc, error);
+            }
+            QVERIFY(!several.isEmpty() && several == one);
+            const std::vector<uint8_t> bytes(several.begin(), several.end());
+            const auto zip = img::ZipReader::open(bytes);
+            QVERIFY(zip);
+            const auto xml = zip->read("stack.xml", size_t(1) << 20);
+            QVERIFY(xml);
+            const QByteArray text(reinterpret_cast<const char*>(xml->data()), qsizetype(xml->size()));
+            QVERIFY2(text.contains("x=\"53\" y=\"91\" src=\"data/layer4.png\""), text.constData()); // le cadre serré du calque 1
+            img::Document back;
+            QVERIFY(orafile::decode(several, back, error));
+            QCOMPARE(back.layerCount(), doc.layerCount());
+            const auto near = [](int a, int b) { return std::abs(a - b) <= 1; };
+            for (const auto& [x, y] : {std::pair(100, 200), std::pair(260, 333), std::pair(420, 640), std::pair(40, 30)}) {
+                const auto a = mergedAt(doc, x, y), b = mergedAt(back, x, y);
+                QVERIFY(near(a.r, b.r) && near(a.g, b.g) && near(a.b, b.b) && near(a.a, b.a));
+            }
+        }
+    }
+
+    // Trop grand pour être relu : refusé avant d'écrire le moindre calque
+    void openRasterRefusesATooLargeLayer()
+    {
+        img::Document doc(9000, 9000);
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {10, 20, 30, 255});
+        QString error;
+        QVERIFY(orafile::encode(doc, error).isEmpty());
+        QVERIFY2(error.contains("9000 × 9000"), qPrintable(error)); // le cadre des pixels, pas celui des tuiles
+    }
 };
 
 static const UiTestsIn<UiTest470Fichiers> registered;
