@@ -2784,6 +2784,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **PSD** : le Tsume et le cylindre d'un texte sont gardés à l'ouverture et à l'enregistrement.
 - **Définir une sélection** (panneau Tracés) garde son contour progressif et son lissage d'une fois à l'autre ; le
   bouton du panneau s'en sert aussi.
+- **Sélection directe** : tirer un segment courbe le plie, sans déplacer ses points. « Contraindre le déplacement du
+  tracé » garde la direction de ses tangentes.
+- **Conversion de point** : les tangentes s'aimantent aux repères et à la grille.
+- **Styles de texte** : Maj + clic applique un style au calque de texte, comme un clic ; Alt + clic aussi pour un style
+  de paragraphe.
+- Un document de plus de 1000 groupes emboîtés se récupère après un arrêt imprévu. Un TIFF à calques en ordre Intel
+  s'enregistre avec moins de mémoire.
 - Dans le panneau **Caractère**, une valeur hors plage est remplacée par la plus proche.
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
 - Pendant la saisie d'un texte, Alt+Retour arrière et Alt+Suppr effacent un mot. Ctrl+Maj+L, C, R, J ou F aligne tout le

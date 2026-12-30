@@ -40,6 +40,13 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.49.0
 
+- [ ] Copie de secours d'un calque placé à plus de 268 millions de pixels : elle s'écrit et ne se relit pas ; voir si l'on peut
+      aller si loin.
+- [x] Tracés et styles de texte, série 455 (`test_485_fichiers.cpp`) : la Sélection directe plie un segment courbe (#13214) ; les
+      tangentes de la Conversion de point s'aimantent aux repères et à la grille (#33382) ; Maj + clic et Alt + clic dans les
+      panneaux de styles (#31493).
+- [x] TIFF à calques en ordre Intel écrit au fur et à mesure, mêmes octets, environ un quart de mémoire en moins, série 455.
+- [x] Attente de l'historique sous un menu ouvert : dite dans la barre d'état, série 455.
 - [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, sélections et vues, série 455 (`test_484_objetsb.cpp`) : Définir une
       sélection garde
       le contour progressif et le lissage (#29272) ; une ellipse, une rangée ou une colonne avertit quand rien n'est sélectionné à
@@ -83,7 +90,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       s), mêmes octets, série 452.
 - [x] Krita : la mémoire libre fixe la limite de lecture d'un `.kra`, plus 1 Gio ; ses messages sont traduits, série 453
       (`test_480_fichiers.cpp`).
-- [ ] Une copie de secours d'un document de plus de 1000 groupes emboîtés s'écrit encore, mais ne se relirait pas.
+- [x] Copie de secours de plus de 1000 groupes emboîtés : elle se relit, série 455 (`test_485_fichiers.cpp`).
 - [ ] Langue du panneau Caractère : une forme de lettre plus large ou plus étroite de plus d'un vingtième de cadratin garde le
       dessin de Qt.
 - [x] Langue du panneau Caractère : texte vertical, « fi » séparé en turc et en azéri, « l·l » catalan resserré ; la largeur du
