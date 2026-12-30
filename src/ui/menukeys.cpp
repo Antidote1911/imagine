@@ -193,7 +193,7 @@ bool MenuKeys::eventFilter(QObject* object, QEvent* event)
         return plain && run(menu, letter);
     }
     const QWidget* active = QApplication::activeWindow();
-    if (active && active->windowType() == Qt::Tool && active->parentWidget()) active = active->parentWidget()->window(); // une fenêtre flottante
+    if (active && (active->windowType() == Qt::Tool || active->objectName() == QLatin1String("floatingDocument")) && active->parentWidget()) active = active->parentWidget()->window(); // une fenêtre flottante
     if (active != bar_->window() || QApplication::mouseButtons() != Qt::NoButton) return false;
     if (key->key() == Qt::Key_F10 && plain && !bar_->hasFocus()) {
         // Le même chemin qu'un appui bref sur Alt

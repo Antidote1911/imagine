@@ -1479,6 +1479,36 @@ void MainWindow::emptyTabBarMenu(QPoint globalPos)
 
 // ---------------------------------------------------------------- menu des panneaux
 
+// Un panneau seul dans une fenêtre flottante garde sa rangée d'onglet : ADS la cache, sauf sous Wayland, et avec elle le menu
+// du panneau, Réduire et Réduire en icônes
+class FloatingTabRow final : public QObject {
+public:
+    FloatingTabRow(ads::CDockAreaWidget* area, std::function<bool(ads::CDockWidget*)> icons) : QObject(area->titleBar()), area_(area), icons_(std::move(icons))
+    {
+        area->titleBar()->installEventFilter(this);
+        later();
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* e) override
+    {
+        if (watched == parent() && e->type() == QEvent::HideToParent) later();
+        return false;
+    }
+
+private:
+    void later()
+    {
+        QTimer::singleShot(0, this, [this] {
+            ads::CDockWidget* front = area_->currentDockWidget();
+            if (front && area_->titleBar()->isHidden() && area_->dockContainer() && area_->dockContainer()->isFloating() && !icons_(front))
+                area_->titleBar()->show();
+        });
+    }
+    ads::CDockAreaWidget* area_;
+    std::function<bool(ads::CDockWidget*)> icons_;
+};
+
 // Bouton « Menu du panneau » de chaque zone de panneaux (PhotoCraft #19814) : le menu est refait à chaque ouverture
 // pour le panneau affiché de la zone.
 void MainWindow::installPanelMenu(ads::CDockAreaWidget* area)
@@ -1511,6 +1541,10 @@ void MainWindow::installPanelMenu(ads::CDockAreaWidget* area)
     };
     connect(area, &ads::CDockAreaWidget::currentChanged, button, sync);
     sync();
+    new FloatingTabRow(area, [this, sync](ads::CDockWidget* d) {
+        sync(); // le premier panneau de la zone arrive sans currentChanged
+        return isIconsDock(d);
+    });
 }
 
 QString MainWindow::panelTitle(const char* id) const

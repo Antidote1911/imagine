@@ -24,6 +24,7 @@
 #include "core/silentpath.h"
 #include "core/smartobject.h"
 #include "docksizes.h"
+#include "dropmarks.h"
 #include "documentarea.h"
 #include "documentio.h"
 #include "fieldcalc.h"
@@ -284,10 +285,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     dm_ = new DM(pages_);
     pages_->addWidget(dm_);
     dm_->setStyleSheet(dm_->styleSheet() + theme::dockStyleSheet());
+    for (auto* place : dm_->findChildren<ads::CDockOverlay*>()) new DropMarks(place);
     connect(dm_, &DM::dockAreaCreated, this, &MainWindow::installPanelMenu);
     auto* floatingParent = new FloatingParent(this);
     connect(dm_, &DM::floatingWidgetCreated, floatingParent,
-            [floatingParent](ads::CFloatingDockContainer* f) { f->installEventFilter(floatingParent); });
+            [floatingParent](ads::CFloatingDockContainer* f) {
+                // Qt ne dit au gestionnaire de fenêtres X11 à quelle fenêtre elle appartient que pour ce genre de fenêtre : sinon, un
+                // panneau rétabli avec l'espace de travail restait derrière la principale
+                if (QGuiApplication::platformName() == QLatin1String("xcb")) f->setWindowFlag(Qt::Dialog);
+                f->installEventFilter(floatingParent);
+            });
 
     // Une fenêtre qui reçoit son premier widget OpenGL après son affichage est recréée (elle clignote) :
     // ce widget vide lui donne dès le départ le bon type de surface.
@@ -2567,6 +2574,11 @@ void MainWindow::fitIconColumn()
         ads::CFloatingDockContainer* floating = area->dockContainer()->floatingWidget();
         strip.dock->setFeatures(floating ? ads::CDockWidget::NoTab | ads::CDockWidget::DockWidgetClosable : ads::CDockWidget::DockWidgetFeatures(ads::CDockWidget::NoTab));
         if (floating) {
+            // Au bord d'une fenêtre plus large qu'elle (son titre, le volet ouvert) : la mise en page la centrait, et le volet s'éloignait
+            if (QLayoutItem* all = area->dockContainer()->layout()->itemAt(0)) {
+                all->setAlignment(area->dockContainer()->openedDockAreas().size() == 1 ? Qt::AlignLeading : Qt::Alignment());
+                area->dockContainer()->layout()->invalidate();
+            }
             if (!strip.icons->flyout() && area->dockContainer()->openedDockAreas().size() == 1) floating->resize(area->width(), floating->height());
             continue;
         }

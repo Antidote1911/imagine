@@ -635,8 +635,10 @@ void MainWindow::expandStrip(int index)
     }
     strip.dock->toggleView(false);
     columnBusy_ = false;
-    if (ads::CFloatingDockContainer* floating = area->dockContainer()->floatingWidget())
+    if (ads::CFloatingDockContainer* floating = area->dockContainer()->floatingWidget()) {
+        if (QLayoutItem* all = area->dockContainer()->layout()->itemAt(0)) all->setAlignment({}); // voir fitIconColumn
         if (const QSize before = strip.memo.value(QStringLiteral("floating")).toSize(); before.isValid()) floating->resize(before);
+    }
     if (auto* column = qobject_cast<QSplitter*>(area->parentWidget()); column && column->orientation() == Qt::Vertical && column->count() == rows.size())
         column->setSizes(rows);
     if (split) {

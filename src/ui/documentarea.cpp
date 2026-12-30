@@ -280,7 +280,12 @@ public:
         }
         return QFrame::event(e);
     }
-    static Qt::WindowFlags kind() { return apart() ? Qt::Tool | Qt::FramelessWindowHint : Qt::SubWindow; }
+    // Sous X11, pas Qt::Tool : KDE cache ces fenêtres quand une autre application est devant
+    static Qt::WindowFlags kind()
+    {
+        if (!apart()) return Qt::SubWindow;
+        return (QGuiApplication::platformName() == QLatin1String("xcb") ? Qt::Dialog : Qt::Tool) | Qt::FramelessWindowHint;
+    }
     // Sa place, vue de la zone des documents
     QRect place() const { return isWindow() ? geometry().translated(-area->mapToGlobal(QPoint())) : geometry(); }
     void setPlace(const QRect& r) { setGeometry(isWindow() ? r.translated(area->mapToGlobal(QPoint())) : r); }
@@ -1220,17 +1225,23 @@ void DocumentArea::putAwayFrames()
 void DocumentArea::restoreFrames()
 {
     if (!std::exchange(putAway_, false)) return;
-    for (const QPointer<FloatFrame>& f : floats_) {
-        f->fill(false, {});
-        f->reveal();
-    }
+    for (const QPointer<FloatFrame>& f : floats_) f->fill(false, {});
+    revealFrames();
+}
+
+// Dans leur empilement : montrées dans un autre ordre, le document actif restait derrière sous X11
+void DocumentArea::revealFrames()
+{
+    const std::vector<FloatFrame*> order = stacked_;
+    for (FloatFrame* f : order) f->reveal();
+    if (isVisible())
+        for (FloatFrame* f : order) f->raise();
 }
 
 void DocumentArea::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
-    if (!putAway_)
-        for (const QPointer<FloatFrame>& f : floats_) f->reveal();
+    if (!putAway_) revealFrames();
 }
 
 void DocumentArea::hideEvent(QHideEvent* event)
