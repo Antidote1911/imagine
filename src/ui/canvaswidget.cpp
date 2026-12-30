@@ -850,7 +850,7 @@ img::Rect CanvasWidget::composedFor(const img::Rect& r, double zoom, const img::
 bool CanvasWidget::composesApart() const
 {
     const img::Document& doc = session_->doc();
-    const bool still = drag_ == Drag::None || drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_);
+    const bool still = drag_ == Drag::None || draftsGesture() || drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_);
     return still && !patternPreview_ && !text_ && isVisible() && (doc.filterMargin() >= 0 || wideLate_) && static_cast<int64_t>(doc.width()) * doc.height() > LivePreview::kSmallArea &&
            composesPlainly() && !session_->layerDropPreview() && !frameDrag_.shown && !familyPreview_.shown && !isTransforming() && pyramid_.allocatedTiles() > 0;
 }
@@ -863,20 +863,51 @@ bool CanvasWidget::changesWide(const img::Rect& r) const
     return static_cast<int64_t>(again.w) * again.h > wideArea;
 }
 
+bool CanvasWidget::draftsGesture() const
+{
+    // Un déplacement change une grande surface à chaque pas : une ébauche dès qu'un réglage ou un filtre fait composer à part
+    if (drag_ == Drag::MoveLayer) return session_->doc().filterMargin() >= 0;
+    return drag_ == Drag::Paint && (session_->grayTarget() || session_->allColorsTargeted()) && session_->doc().readsWholeImage();
+}
+
+void CanvasWidget::stopApart()
+{
+    if (!apart_) return;
+    if (apart_->draft || apart_->settles) drafted_ = true;
+    if (!apart_->settles) late_ |= apart_->changed;
+    apart_->cancel = true;
+    stopping_.push_back(std::move(apart_));
+}
+
 void CanvasWidget::composeApart()
 {
+    const bool draft = draftsGesture();
+    if (apart_ && draft && !apart_->draft) { // le geste n'attend pas l'image exacte d'avant lui
+        stopApart();
+        drafted_ = true;
+    } else if (apart_ && !draft && apart_->draft) {
+        stopApart();
+    }
     if (apart_ || stopping_.size() > 1) return; // pas plus de deux images à la fois : le dernier arrêté relancera
     const img::Rect wanted = composedFor(seen(), zoom_ * devicePixelRatioF(), session_->doc().bounds());
     if (wanted.empty()) return finishPicture();
     apart_ = std::make_unique<Apart>();
     Apart* const job = apart_.get();
     job->changed = std::exchange(late_, {});
+    if (!draft && std::exchange(drafted_, false)) {
+        job->changed = session_->docRect();
+        job->settles = true;
+    }
+    job->draft = draft;
     job->covered = {wanted};
+    int level = 0; // d'un million et demi de pixels au plus
+    if (draft)
+        while ((static_cast<int64_t>(session_->doc().width()) >> level) * (session_->doc().height() >> level) > 3 << 19) ++level;
     // Le document est copié (tuiles partagées) : ce fil ne lit plus la session
-    job->thread = std::thread(img::withColorSettings([this, job, doc = session_->shownDocument()] {
+    job->thread = std::thread(img::withColorSettings([this, job, level, doc = session_->shownDocument()] {
         try {
             const img::CancelScope scope(&job->cancel);
-            job->pixels = img::composeTiles(doc, job->covered);
+            job->pixels = img::draftTiles(doc, job->covered, level);
         } catch (const img::Cancelled&) {
         } catch (const std::bad_alloc&) {
         }
@@ -891,33 +922,33 @@ void CanvasWidget::apartDone(const Apart* job)
         if (at == stopping_.end()) return;
         (*at)->thread.join();
         stopping_.erase(at);
-        if (!late_.isEmpty()) update();
+        if (!late_.isEmpty() || drafted_) update();
         return;
     }
     const std::unique_ptr<Apart> done = std::move(apart_);
     done->thread.join();
+    drafted_ = drafted_ || done->draft;
     if (!done->pixels) { // mémoire insuffisante : comme avant, tuile par tuile
         late_ |= done->changed;
         return finishPicture();
     }
     pyramid_.setReady(done->pixels, done->covered);
+    readyExact_ = !done->draft;
     pyramid_.invalidate(toRect(done->changed));
     if (late_.isEmpty()) wideLate_ = false;
     apartReady_ = session_->doc().filterMargin() < 0;
     update(); // le document a changé depuis : cette image se montre, et la suivante se compose
     emit pictureChanged();
+    if (hover_ && !pictureLate() && session_->doc().readsWholeImage()) reportHover(hoverAt_); // la lecture qui attendait
 }
 
 void CanvasWidget::finishPicture()
 {
     wideLate_ = false;
     if (!pictureLate()) return;
+    stopApart();
     QRect changed = std::exchange(late_, {});
-    if (apart_) {
-        changed |= apart_->changed;
-        apart_->cancel = true;
-        stopping_.push_back(std::move(apart_));
-    }
+    if (std::exchange(drafted_, false)) changed = session_->docRect();
     pyramid_.dropReady(); // l'image d'avant
     pyramid_.invalidate(toRect(changed));
     update();
@@ -1012,6 +1043,7 @@ void CanvasWidget::showReady(std::shared_ptr<const img::TileBuffer> pixels, std:
     finishPicture();
     apartReady_ = false;
     pyramid_.setReady(std::move(pixels), std::move(covered));
+    readyExact_ = false;
     if (!fresh) return;
     pyramid_.invalidate(pyramid_.extent(0));
     update();
@@ -1024,7 +1056,8 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     const bool apart = composesApart();
     if (!apart) {
         finishPicture();
-        if (pyramid_.dropReady()) pyramid_.invalidate(pyramid_.extent(0));
+        // Composée ici d'après le document, l'image n'a rien à refaire hors de ce qui change
+        if (pyramid_.dropReady() && !readyExact_) pyramid_.invalidate(pyramid_.extent(0));
     }
     strokeUnshown_ = drag_ == Drag::Paint;
     cropOutside_.reset();
@@ -1034,7 +1067,12 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     quickMaskBounds_.reset();
     // Un changement de la pile, même hors de la vue, peut atteindre les tuiles voisines.
     std::vector<img::Document::EffectFrame> frames = session_->doc().effectFrames();
-    const QRect r = toQRect(repaintedArea(session_->doc(), frames, effectFrames_, toRect(changed)));
+    QRect r = toQRect(repaintedArea(session_->doc(), frames, effectFrames_, toRect(changed)));
+    if (apart && draftsGesture() && !changed.isEmpty()) { // le reste de l'image changera à peine : il attend la fin du geste
+        const int around = session_->doc().styleMargin() + 2;
+        r = changed.adjusted(-around, -around, around, around).intersected(session_->docRect());
+        drafted_ = true;
+    }
     effectFrames_ = std::move(frames);
     if (r.isEmpty()) return;
     if (session_->computesLive()) sinceLive_.push_back(toRect(r));
@@ -1175,10 +1213,16 @@ static void appendTiles(CanvasWidget::Frame& f, img::Pyramid& pyramid, const img
 CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
 {
     Frame f;
-    if (!late_.isEmpty() && !apart_) {
-        if (composesApart()) composeApart();
+    const bool drafts = draftsGesture();
+    bool apart = false;
+    if (apart_ ? (drafts ? !apart_->draft && !late_.isEmpty() : apart_->draft) : !late_.isEmpty() || (drafted_ && !drafts)) {
+        if (composesApart()) apart = true;
         else finishPicture();
     }
+    // Une fois les tuiles de cette image prêtes : ses fils ne disputent pas la machine à ceux de la fenêtre
+    const auto start = qScopeGuard([&] {
+        if (apart) composeApart();
+    });
     const auto shownStroke = qScopeGuard([this] {
         if (drag_ != Drag::Paint) return;
         strokeUnshown_ = false;
@@ -7345,6 +7389,9 @@ bool CanvasWidget::scrollInside(QPointF step)
 
 void CanvasWidget::pointerRelease()
 {
+    const auto settle = qScopeGuard([this] {
+        if (drafted_) update(); // l'image exacte, à la place des ébauches du geste
+    });
     const auto erase = qScopeGuard([self = QPointer(this)] { if (self && self->tools_->heldErase != self->eraseHeld_) self->holdErase(self->eraseHeld_); });
     const auto notify = qScopeGuard([this] { emit canvasReleased(); });
     const auto released = qScopeGuard([this] { diagnostics::record("pointer.release", session_, tools_); });

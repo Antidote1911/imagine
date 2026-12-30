@@ -413,6 +413,10 @@ public:
     // Les Clartés empilées n'y comptent que pour kMaxClarityMargin au plus, sauf avec whole : jusqu'où un changement se voit.
     static constexpr int kMaxClarityMargin = 512;
     int filterMargin(int below = -1, bool whole = false) const;
+    // Jusqu'où une retouche se voit autour d'elle à travers les réglages qui lisent leurs voisins ; -1 : partout (calque de filtre,
+    // Lumière, Développement RAW qui lit l'image, couleur du voile)
+    int retouchReach() const;
+    bool readsWholeImage() const; // un réglage visible lit toute l'image (Lumière, une partie du Développement RAW)
     // Celle qui suffit à r, au plus margin : les Clartés dont le masque ne va pas jusque-là n'y comptent pas
     int filterMarginAt(Rect r, int margin) const;
     // Couleurs du voile des calques Correction du voile visibles (PhotoCraft prepare_haze) : pour chacun, la couleur la

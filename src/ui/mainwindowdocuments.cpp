@@ -824,6 +824,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas->session(), &Session::guidesChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) updateShowAllNone(), updateInfo(); // le point zéro des règles aussi
     });
+    connect(canvas, &CanvasWidget::pictureChanged, this, [this, canvas] {
+        if (canvas == currentCanvas() && !canvas->session()->samplers().empty() && !canvas->readingWaits() && canvas->session()->doc().readsWholeImage()) updateInfo();
+    });
     connect(canvas, &CanvasWidget::hoverChanged, this, [this, canvas](std::optional<QPointF> at) {
         if (canvas == currentCanvas()) updateInfoPointer(at);
     });
@@ -1891,7 +1894,7 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
     // Dégradé en cours de tracé : le classique montre sa ligne, sans couleur ; un nouveau calque garde les valeurs du point
     // d'appui jusqu'au relâchement (PhotoCraft #17535)
     if (held && docPos) docPos = held->gradientPress().value_or(*docPos);
-    const bool noColor = sampling || (held && held->gradientLine());
+    const bool noColor = sampling || (held && (held->gradientLine() || held->readingWaits()));
     if (s && docPos) {
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
@@ -1996,11 +1999,14 @@ void MainWindow::updateInfo()
     infoPanel_->setDocumentSizes(s->documentSizes());
     infoPanel_->setDocumentColor(&s->doc().color);
     updateInfoStatus();
-    std::vector<std::optional<img::Readout>> colors;
-    if (!tools_.hideColorSamplers)
-        for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.eyedropperSize));
-    infoPanel_->setSamplers(colors, tools_.hideColorSamplers ? std::vector<int>{} : s->samplerModes());
-    histogramPanel_->setSamplers(colors);
+    // Les échantillonneurs gardent leurs valeurs tant que l'image à lire se compose
+    if (const CanvasWidget* view = currentCanvas(); !view || s->samplers().empty() || tools_.hideColorSamplers || !view->readingWaits()) {
+        std::vector<std::optional<img::Readout>> colors;
+        if (!tools_.hideColorSamplers)
+            for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.eyedropperSize));
+        infoPanel_->setSamplers(colors, tools_.hideColorSamplers ? std::vector<int>{} : s->samplerModes());
+        histogramPanel_->setSamplers(colors);
+    }
     if (infoMeasured_ || (tools_.tool == Tool::Ruler && s->doc().ruler)) updateInfoMeasure();
 }
 

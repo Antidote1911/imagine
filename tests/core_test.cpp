@@ -46850,6 +46850,73 @@ static void testPsdWarpOfManyPatches()
     CHECK(sum / (300 * 220) < 1);
 }
 
+// Des ébauches plus petites, à la place exacte ; et jusqu'où une retouche se voit sous un réglage qui lit ses voisins
+static void testDraftTilesAndReach()
+{
+    using namespace img;
+    CameraRaw look;
+    look.exposure = .5f, look.clarity = 40, look.shadows = 30;
+    const Document d = developScene(700, 520, look);
+    CHECK(d.readsWholeImage() && d.retouchReach() == -1);
+    const auto pixels = [](const TileBuffer& b, Rect r) {
+        std::vector<uint8_t> px(static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4);
+        b.readRect(r, px.data(), r.w * 4);
+        return px;
+    };
+    const Rect part{260, 10, 300, 200};
+    CHECK(pixels(*draftTiles(d, {part}, 0), part) == pixels(*composeTiles(d, {part}), part));
+    for (const int level : {1, 2}) {
+        const auto draft = draftTiles(d, {part}, level);
+        const Document small = reducedForPreview(d, level);
+        std::vector<uint8_t> less(static_cast<size_t>(small.width()) * static_cast<size_t>(small.height()) * 4);
+        small.composite(small.bounds(), less.data(), small.width() * 4);
+        bool same = true;
+        for (int y = 0; y < 520 && same; y += 3)
+            for (int x = 256; x < 700; x += 3) { // les tuiles entières que touche la zone
+                const Rgba8 at = draft->pixel(x, y);
+                const uint8_t* from = &less[(static_cast<size_t>(y >> level) * static_cast<size_t>(small.width()) + static_cast<size_t>(x >> level)) * 4];
+                same = same && (y >= 256 || (at.r == from[0] && at.g == from[1] && at.b == from[2] && at.a == from[3]));
+            }
+        CHECK(same);
+    }
+    // Une retouche hors de portée ne change pas un octet ; sans portée connue, toute l'image
+    const auto check = [&](Document doc, int wanted) {
+        const int reach = doc.retouchReach();
+        CHECK(wanted < 0 ? reach == -1 : wanted == 0 ? reach == 0 : reach > 0);
+        if (reach < 0) return;
+        Document after = doc;
+        const Rect dab{330, 250, 20, 20};
+        after.layer(0).pixels.fillRect(dab, {255, 0, 90, 255});
+        std::vector<uint8_t> a(static_cast<size_t>(700) * 520 * 4), b(a.size());
+        doc.composite(doc.bounds(), a.data(), 700 * 4), after.composite(after.bounds(), b.data(), 700 * 4);
+        int far = -1;
+        for (int y = 0; y < 520; ++y)
+            for (int x = 0; x < 700; ++x)
+                if (std::memcmp(&a[static_cast<size_t>(y * 700 + x) * 4], &b[static_cast<size_t>(y * 700 + x) * 4], 4) != 0)
+                    far = std::max({far, dab.x - x, x - dab.right() + 1, dab.y - y, y - dab.bottom() + 1});
+        CHECK(far >= 0 && far <= reach);
+    };
+    CameraRaw light;
+    light.exposure = .5f;
+    check(developScene(700, 520, light), 0);
+    const auto with = [&](Adjustment a) {
+        Document doc = developScene(700, 520, {});
+        doc.layer(1).adjustment = std::make_shared<const Adjustment>(std::move(a));
+        return doc;
+    };
+    Adjustment clarity{.kind = Adjustment::Kind::ClarityDehaze};
+    clarity.clarity = 60;
+    check(with(clarity), 1);
+    clarity.dehaze = 40;
+    check(with(clarity), -1);
+    Adjustment tones{.kind = Adjustment::Kind::Light};
+    tones.shadows = 30;
+    check(with(tones), -1);
+    Document hidden = with(tones);
+    hidden.layer(1).visible = false;
+    CHECK(!hidden.readsWholeImage() && hidden.retouchReach() == 0);
+}
+
 static void testStoredHistory()
 {
     using namespace img;
@@ -61670,6 +61737,7 @@ static void testEllipseEdge()
     X(testDevelopLayerHidden) \
     X(testPsdFilterMaskOfEmptyObject) \
     X(testPsdWarpOfManyPatches) \
+    X(testDraftTilesAndReach) \
     X(testFilterLayers) \
     X(testSpecialLayerFill) \
     X(testShapeStroke) \
