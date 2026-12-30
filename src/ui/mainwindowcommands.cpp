@@ -1687,9 +1687,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              });
              d->show();
          }}},
-        {QStringLiteral("type.languageOptions.defaultFeatures"), {[] { QSettings().remove(QStringLiteral("type/languageFeatures")); }, false}},
-        {QStringLiteral("type.languageOptions.eastAsianFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 1); }, false}},
-        {QStringLiteral("type.languageOptions.middleEasternFeatures"), {[] { QSettings().setValue(QStringLiteral("type/languageFeatures"), 2); }, false}},
+        {QStringLiteral("type.languageOptions.defaultFeatures"), {[this] { chooseLanguageFeatures(0); }, false}},
+        {QStringLiteral("type.languageOptions.eastAsianFeatures"), {[this] { chooseLanguageFeatures(1); }, false}},
+        {QStringLiteral("type.languageOptions.middleEasternFeatures"), {[this] { chooseLanguageFeatures(2); }, false}},
         // Sur les calques de texte choisis, le texte en cours de saisie ou le prochain texte, comme le panneau Caractère (PhotoCraft
         // #32323)
         {QStringLiteral("type.languageOptions.standardVerticalRomanAlignment"), {[this] {
@@ -1971,6 +1971,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      bool changed = false;
                      for (const auto& [k, was] : texts) {
                          img::TextContent n = was;
+                         if (p.cylindrical()) { // la boîte garde les cylindres, elle n'en fait pas (PhotoCraft #28577)
+                             s->setLayerText(k, n);
+                             continue;
+                         }
+                         n.cylinder.reset();
                          n.warpStyle = p.warpStyle;
                          n.warpVertical = p.warpVertical;
                          n.warpBend = p.warpBend;

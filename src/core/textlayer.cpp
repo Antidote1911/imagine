@@ -23,7 +23,7 @@ std::string firstChars(const std::string& s, size_t n)
 
 constexpr CharPatch::Field kAllFields[] = {CharPatch::Family, CharPatch::FontStyle, CharPatch::Size, CharPatch::Color, CharPatch::Leading, CharPatch::Tracking,
                                            CharPatch::Kern, CharPatch::HScale, CharPatch::VScale, CharPatch::Shift, CharPatch::Sheet,
-                                           CharPatch::Language, CharPatch::Digits, CharPatch::Alternate};
+                                           CharPatch::Language, CharPatch::Digits, CharPatch::Alternate, CharPatch::Tsume};
 
 bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
 {
@@ -42,6 +42,7 @@ bool sameField(const CharStyle& a, const CharStyle& b, CharPatch::Field f)
     case CharPatch::Language: return a.language == b.language;
     case CharPatch::Digits: return a.digits == b.digits;
     case CharPatch::Alternate: return a.alternate == b.alternate;
+    case CharPatch::Tsume: return a.tsume == b.tsume;
     }
     return true;
 }
@@ -104,6 +105,7 @@ void CharPatch::apply(CharStyle& to, double scale, double points) const
     if (fields & Sheet) to.charStyle = value.charStyle;
     if (fields & Language) to.language = value.language;
     if (fields & Digits) to.digits = value.digits;
+    if (fields & Tsume) to.tsume = value.tsume;
     if (everyAxis) to.variations = value.variations;
     for (const std::string& tag : axes) to.setAxis(tag, value.axis(tag));
     to.styles = static_cast<uint8_t>((to.styles & ~styles) | (value.styles & styles));
@@ -118,7 +120,7 @@ void CharPatch::apply(CharStyle& to, double scale, double points) const
 CharPatch CharPatch::all(const CharStyle& value)
 {
     CharPatch p;
-    p.fields = 2 * Alternate - 1;
+    p.fields = 2 * Tsume - 1;
     p.styles = 0xff;
     p.openType = p.stylisticSets = ~0u;
     p.everyAxis = true;
@@ -596,6 +598,12 @@ DynamicText DynamicText::normalized() const
     return d;
 }
 
+bool TextContent::drawsCylinder() const
+{
+    return cylindrical() && cylinder && (*cylinder)[2] > (*cylinder)[0] &&
+           std::ranges::all_of(*cylinder, [](double v) { return std::abs(v) <= 1e7; });
+}
+
 bool TextContent::drawsBlock() const
 {
     if (!dynamic || dynamic->layout != DynamicText::Layout::Block || !box || onPath() || text.empty() || text.size() > block::kMaxText) return false;
@@ -730,7 +738,10 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     const bool inks = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.exactInks() != nullptr; });
     const bool alternates = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.alternate.has_value(); });
     const bool leadings = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.autoLeading != ParaStyle::kAutoLeading; });
-    const bool tabs = t.text.find('\t') != std::string::npos && t.tabs.every != TextContent::TabStop::kBefore;
+    // Puis le Tsume des caractères, et les valeurs d'un texte en Cylindre ; l'écart des tabulations, nul s'il n'y a rien à dire
+    const bool cylinder = t.cylindrical() && t.cylinder;
+    const bool tight = cylinder || std::any_of(all.begin(), all.end(), [](const CharRun& r) { return r.style.tsume != 0; });
+    const bool spread = t.text.find('\t') != std::string::npos && t.tabs.every != TextContent::TabStop::kBefore, tabs = spread || tight;
     const bool hanging = tabs || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hangingPunctuation; });
     const bool spacings = hanging || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.spacing != ParaStyle::Spacing{}; });
     const bool limits = spacings || std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.hyphenation != ParaStyle::Hyphenation{}; });
@@ -770,7 +781,11 @@ std::vector<uint8_t> encodeText(const TextContent& t)
                 for (const float v : {r.least, r.ideal, r.most}) putF(o, v);
     if (hanging)
         for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i) o.push_back(styles[i].hangingPunctuation ? 1 : 0);
-    if (tabs) putF(o, t.tabs.every);
+    if (tabs) putF(o, spread ? t.tabs.every : 0);
+    if (tight)
+        for (const CharRun& r : all) putF(o, r.style.tsume);
+    if (cylinder)
+        for (const double v : *t.cylinder) putD(o, v);
     return o;
 }
 
@@ -854,7 +869,7 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
     }
     if (version >= 5) {
         t.warpStyle = u8();
-        if (t.warpStyle == 1 || t.warpStyle > 16) t.warpStyle = 0; // pas de déformation personnalisée sur un texte
+        if (t.warpStyle == 1 || t.warpStyle > TextContent::kCylinder) t.warpStyle = 0; // pas de déformation personnalisée sur un texte
         t.warpVertical = u8() != 0;
         for (float* v : {&t.warpBend, &t.warpHDistort, &t.warpVDistort}) *v = std::clamp(f32(), -100.f, 100.f);
     }
@@ -1033,6 +1048,14 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
             for (ParaStyle& s : t.paras) s.hangingPunctuation = u8() != 0;
         }
         if (const float every = ok && p < end ? f32() : 0; every > 0) tabs = every;
+        if (ok && p < end) {
+            t.tsume = std::clamp(f32(), 0.f, 1.f);
+            for (CharRun& r : t.runs) r.style.tsume = std::clamp(f32(), 0.f, 1.f);
+        }
+        if (ok && p < end && t.cylindrical()) {
+            t.cylinder.emplace();
+            for (double& v : *t.cylinder) v = f64();
+        }
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     if (t.text.find('\t') != std::string::npos) t.tabs.every = tabs;

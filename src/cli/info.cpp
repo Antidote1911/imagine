@@ -437,6 +437,7 @@ Value textDetail(img::TextContent t, Value v, double points)
         r.set("color", rgb(s.color));
         r.set("leading", s.leading > 0 ? num(s.leading) : Value());
         r.set("tracking", s.tracking);
+        if (s.tsume != 0) r.set("tsume", num(s.tsume));
         r.set("horizontalScale", num(s.hscale));
         r.set("verticalScale", num(s.vscale));
         r.set("baselineShift", num(s.baselineShift));

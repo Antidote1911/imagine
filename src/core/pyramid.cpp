@@ -1,5 +1,6 @@
 #include "pyramid.h"
 
+#include "geometry.h"
 #include "parallel.h"
 
 #include <algorithm>
@@ -252,6 +253,11 @@ void Pyramid::compute(const Document& doc, int level, int tx, int ty, Slot& slot
 
     if (level == 0) {
         if (ready_ && !source_ && std::any_of(covered_.begin(), covered_.end(), [&](const Rect& r) { return r.intersected(part) == part; })) {
+            // Sans filtre d'affichage, la tuile elle-même, sans la recopier : fresh ne touche pas à une tuile partagée
+            if (const auto it = ready_->tiles().find(tileKey(tx, ty)); !filter_ && it != ready_->tiles().end() && it->second && !it->second->px.empty() && !it->second->native) {
+                slot.tile = it->second;
+                return;
+            }
             Tile* t = fresh();
             ready_->readRect(part, t->px.data(), kTile * 4);
             if (filter_) filter_(t->px.data(), part.w, part.h, kTile * 4);
@@ -324,6 +330,48 @@ std::shared_ptr<const TileBuffer> composeTiles(const Document& doc, const std::v
         auto& [at, tile] = *list[i];
         tile = std::make_shared<Tile>();
         compositeView(doc, Rect{at.first * kTile, at.second * kTile, kTile, kTile}.intersected(doc.bounds()), tile->px.data(), kTile * 4);
+    });
+    auto pixels = std::make_shared<TileBuffer>();
+    for (auto& [at, tile] : tiles) pixels->setTile(at.first, at.second, std::move(tile));
+    return pixels;
+}
+
+std::shared_ptr<const TileBuffer> draftTiles(const Document& doc, const std::vector<Rect>& wanted, int level)
+{
+    if (level <= 0) return composeTiles(doc, wanted);
+    const Document small = reducedForPreview(doc, level);
+    std::vector<Rect> parts;
+    for (const Rect& w : wanted) {
+        const Rect r = w.intersected(doc.bounds());
+        if (r.empty()) continue;
+        const int x = r.x >> level, y = r.y >> level;
+        parts.push_back({x, y, ((r.right() - 1) >> level) + 1 - x, ((r.bottom() - 1) >> level) + 1 - y});
+    }
+    const auto from = composeTiles(small, parts);
+    std::map<std::pair<int, int>, std::shared_ptr<Tile>> tiles;
+    for (const Rect& w : wanted) {
+        const Rect r = w.intersected(doc.bounds());
+        for (int ty = r.y / kTile; ty * kTile < r.bottom(); ++ty)
+            for (int tx = r.x / kTile; tx * kTile < r.right(); ++tx) tiles.try_emplace({tx, ty});
+    }
+    std::vector<decltype(tiles)::value_type*> list;
+    for (auto& t : tiles) list.push_back(&t);
+    parallelFor(list.size(), [&](size_t i) {
+        auto& [at, tile] = *list[i];
+        tile = std::make_shared<Tile>();
+        const Rect part = Rect{at.first * kTile, at.second * kTile, kTile, kTile}.intersected(doc.bounds());
+        const int x = part.x >> level, w = ((part.right() - 1) >> level) + 1 - x;
+        std::vector<uint8_t> row(static_cast<size_t>(w) * 4);
+        for (int v = 0; v < part.h; ++v) {
+            uint8_t* const out = tile->at(0, v);
+            if (const int y = (part.y + v) >> level; v > 0 && y == (part.y + v - 1) >> level) {
+                std::copy_n(tile->at(0, v - 1), static_cast<size_t>(part.w) * 4, out);
+                continue;
+            } else {
+                from->readRect({x, y, w, 1}, row.data(), w * 4);
+            }
+            for (int u = 0; u < part.w; ++u) std::copy_n(&row[static_cast<size_t>(((part.x + u) >> level) - x) * 4], 4, out + static_cast<size_t>(u) * 4);
+        }
     });
     auto pixels = std::make_shared<TileBuffer>();
     for (auto& [at, tile] : tiles) pixels->setTile(at.first, at.second, std::move(tile));

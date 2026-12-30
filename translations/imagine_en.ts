@@ -1727,6 +1727,10 @@
         <source>%1 de l'ensemble « %2 »</source>
         <translation>%1 of set “%2”</translation>
     </message>
+    <message>
+        <source>Tsume : %1 %</source>
+        <translation>Tsume: %1%</translation>
+    </message>
 </context>
 <context>
     <name>AdjustDialog</name>
@@ -4715,6 +4719,10 @@
         <source>Dupliquer les tracés</source>
         <translation>Duplicate Paths</translation>
     </message>
+    <message>
+        <source>Déformation impossible : le cylindre de ce texte ne peut pas être modifié. Texte &gt; Déformer le texte peut le remplacer.</source>
+        <translation>Could not warp: this type has a cylinder that can&apos;t be edited. Type &gt; Warp Text can replace it.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -5331,6 +5339,14 @@
     <message>
         <source>Définir l&apos;axe « %1 » de la police variable</source>
         <translation>Set the “%1” axis of the variable font</translation>
+    </message>
+    <message>
+        <source>Tsume :</source>
+        <translation>Tsume:</translation>
+    </message>
+    <message>
+        <source>Définir le tsume des caractères sélectionnés</source>
+        <translation>Set the tsume for the selected characters</translation>
     </message>
 </context>
 <context>
@@ -30548,6 +30564,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Lab</source>
         <translation>Lab</translation>
     </message>
+    <message>
+        <source>Cylindre</source>
+        <translation>Cylinder</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -33251,6 +33271,18 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Mémoire insuffisante.</source>
         <translation>Not enough memory.</translation>
     </message>
+    <message>
+        <source>Déformation impossible : un cylindre demande un texte aux lignes visibles, qui ne suit pas un tracé.</source>
+        <translation>Could not warp: a cylinder needs type with visible lines that is not on a path.</translation>
+    </message>
+    <message>
+        <source>Déformation impossible : le cylindre s&apos;étend trop loin du texte.</source>
+        <translation>Could not warp: the cylinder reaches too far past the type.</translation>
+    </message>
+    <message>
+        <source>Déformation impossible : le cylindre est trop grand pour être dessiné.</source>
+        <translation>Could not warp: the cylinder is too large to draw.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -34566,6 +34598,10 @@ Use higher values to reduce the shakiness of brush strokes</translation>
     <message>
         <source>Renommer le style</source>
         <translation>Rename Style</translation>
+    </message>
+    <message>
+        <source>Tsume :</source>
+        <translation>Tsume:</translation>
     </message>
 </context>
 <context>

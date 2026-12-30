@@ -56,6 +56,8 @@ struct CharStyle {
     enum class Kerning : uint8_t { Metrics, Optical, Zero }; // Métrique, Optique, 0 (ou la valeur kern)
     float leading = 0;         // interlignage en points ; 0 : (Auto), 120 % du corps
     int tracking = 0;          // approche, en millièmes de cadratin
+    float tsume = 0;           // part (0 à 1) du blanc de chaque côté d'un caractère qui lui est retirée (PhotoCraft #32330)
+    double tsumeShare() const { return tsume > 0 ? std::min(tsume, 1.f) : 0; }
     Kerning kerning = Kerning::Metrics;
     int kern = 0;              // crénage manuel avant le caractère suivant, en millièmes de cadratin
     float hscale = 100, vscale = 100; // échelles horizontale et verticale, en %
@@ -109,7 +111,7 @@ struct CharStyle {
 // propre à chaque caractère
 struct CharPatch {
     enum Field : uint32_t { Family = 1, FontStyle = 2, Size = 4, Color = 8, Leading = 16, Tracking = 32, Kern = 64, HScale = 128, VScale = 256, Shift = 512, Sheet = 1024, Language = 2048,
-                           Digits = 4096, Alternate = 8192 };
+                           Digits = 4096, Alternate = 8192, Tsume = 16384 };
     uint32_t fields = 0;
     uint8_t styles = 0;         // bits de CharStyle::styles à prendre dans value
     uint32_t openType = 0, stylisticSets = 0;
@@ -300,11 +302,16 @@ struct TextContent : CharStyle, ParaStyle {
 
     // Texte › Déformer le texte : style (numéro de WarpStyle de warp.h ; 0 : aucun), orientation, inflexion et
     // distorsions en pourcentages (-100 … 100). La déformation s'applique aux contours des caractères, sur la boîte
-    // des lignes du texte (règle de PhotoCraft)
+    // des lignes du texte (règle de PhotoCraft). Un Cylindre (17) n'a pas d'inflexion : ses sept valeurs (CylinderValues), dans
+    // l'espace du texte (PhotoCraft #28577) ; un PSD peut donner un cylindre sans elles, qui ne se dessine pas
     uint8_t warpStyle = 0;
     bool warpVertical = false;
     float warpBend = 50, warpHDistort = 0, warpVDistort = 0;
-    bool warped() const { return warpStyle >= 2 && warpStyle <= 16; }
+    static constexpr uint8_t kCylinder = 17;
+    std::optional<std::array<double, 7>> cylinder;
+    bool warped() const { return warpStyle >= 2 && warpStyle <= kCylinder; }
+    bool cylindrical() const { return warpStyle == kCylinder; }
+    bool drawsCylinder() const; // ses valeurs disent un cylindre qui se dessine ; ni l'orientation ni les distorsions ne le changent
 
     // Plages de même style : [start, fin de la plage suivante ou du texte[ ; au moins une
     std::vector<CharRun> charRuns() const;

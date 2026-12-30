@@ -38,8 +38,16 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - Un essai tué peut l'être par cette limite : chercher `Memory cgroup out of memory` dans `journalctl -k` avant de
   conclure à un défaut d’Imagine.
 
-### Après la version 0.48.0
+### Version 0.49.0
 
+- [x] Second lancement pendant une ouverture longue : plantage possible, jamais dans une version publiée, vu par la vérification mémoire,
+      corrigé (`slowOpenFromLaunch`).
+- [x] Cylindre sur un texte (#28577) et Tsume (#32330), série 454 (`test_483_objetsa.cpp`) : panneau Caractère, styles, actions,
+      PSD et
+      `.imagine`. Transformer la sélection se déforme au-dessus d'un calque lié à l'arrière-plan (#28320).
+- [ ] Tsume et Cylindre sur un texte : à comparer avec un vrai PSD de Photoshop. À 100 %, des signes japonais peuvent se
+      chevaucher avec
+      le crénage Métriques (règle mesurée par PhotoCraft).
 - [x] Nouveautés de PhotoCraft dd22a727e3..dfff885dea, calques, série 454 (`test_482_calques.cpp`) : question avant de fusionner
       un
       ton direct (#27563), Calques masqués et calques écrêtés (#30492), flèches de l'outil Tranche dans une vue tournée (#26605).
@@ -218,8 +226,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Boîtes de réglage plus hautes que l'écran : elles défilent (#1822), série 444.
 - [x] Développement RAW en calque de réglage (#1755), série 449. RVB et niveaux de gris ; tous les réglages agissent, alors que
       PhotoCraft en ignore neuf. Un document qui a ce calque passe en version 13 du format.
-- [ ] Calque Développement RAW : aspect du PSD dans Photoshop et rendu après conversion en Lab non vérifiés ; le temps de calcul
-      sur une grande image reste à mesurer (lot 475).
+- [ ] Calque Développement RAW : aspect du PSD dans Photoshop et rendu après conversion en Lab non vérifiés. Peindre ou déplacer
+      dessous sur 6000 × 4000 : la fenêtre se figeait de 0,5 à 4,6 s, 95 ms au pire depuis la série 454 ; la vue montre une
+      ébauche
+      pendant le geste, l'image exacte après (`test_475_objetsb.cpp`). À voir avec une carte graphique.
 - [ ] Tout nouveau réglage écrit par `crEncode` devra monter la version du format quand il n'est pas neutre : `crDecode` refuse
       une clé inconnue.
 - [x] Recherche, profils et presse-papiers, série 442 (`test_447_objetsa.cpp`) : l'occurrence est choisie dans la saisie de son
@@ -469,6 +479,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       sa valeur, avec une alerte (#14842, #14854). Essais ajoutés : effet d'un filtre non pris en charge gardé dans l'aperçu d'une
       transformation (#15448), appui au loin (#23555), dépôt d'effets sur un calque verrouillé (#26024), Copier le SVG (#18300),
       sauts dans l'historique entre deux modes de couleur et en Multicouche.
+- Contrôle avant publication de la 0.49.0 : 2755 essais ui et 608 essais de `core_test`. AddressSanitizer et UBSan : 3557 essais, un
+  plantage trouvé et corrigé, puis 116 essais choisis autour de la correction, sans erreur. ThreadSanitizer : 28 essais du cœur choisis
+  pour la dernière série, sans conflit.
 
 ### Version 0.48.0
 
@@ -706,8 +719,9 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       texte agrandi donne les mêmes pixels à chaque dessin.
 - [x] Texte vertical agrandi : contours pris d'une police neuve, espaces et liants invisibles de fin de colonne (#12326), série
       422, essais `verticalTypeDrawsTheSame420`, `verticalJoinersHang420`.
-- [ ] #27048 : signes plus, moins et croix des pointeurs de sélection ; leur dessin est dans une version de craft-libs absente
-      ici.
+- [x] #27048 : signes plus, moins et croix des pointeurs de sélection : même place, même taille et mêmes formes que craft-libs,
+      lus dans
+      le code ; pas comparés en image.
 - [x] Nouveautés de PhotoCraft (7af3df0aa5) : Fragmentation moyenne les quatre copies en diagonale ; flèches de l'outil Tranche
       (#26605), essai `sliceToolArrows` ; Tous les calques proposé pour un objet dynamique, essai `rasterizeAllNeedsSomething` ;
       teinte gardée près du noir dans le vecteurscope ; image de remplacement refusée sur un remplissage ou une forme (#34895).
@@ -8574,7 +8588,9 @@ la 0.37.0.
 - [x] Lien sans copie lisible. Réédition manuelle depuis l’aperçu et copie partagée vérifiées en série 47.
 - [ ] Pour un élément de bibliothèque, le rendu et les blocs originaux restent conservés
       tant que les pixels sont intacts et en place.
-- [ ] La grille des transformations composées est approchée, dans la limite de 16 × 16 carreaux.
+- [x] La grille des transformations composées va jusqu'à 64 × 64 carreaux (PhotoCraft #6913), et celles de Photoshop, jusqu'à 50
+      par côté,
+      se relisent d'un PSD, série 454 (`testPsdWarpOfManyPatches`). Pas relu dans Photoshop.
 - [ ] Texte dans une forme : enregistré en PSD comme texte de paragraphe, avec un avertissement (comme PhotoCraft).
 
 ## 5. Autres grands blocs de PhotoCraft

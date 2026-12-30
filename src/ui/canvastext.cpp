@@ -772,8 +772,8 @@ bool CanvasWidget::inWarpedText(QPointF widgetPos) const
     QPolygonF drawn;
     for (int i = 0; i <= steps; ++i)
         for (int j = 0; j <= steps; ++j) {
-            const auto [x, y] = warp->map(b.left() + b.width() * i / steps, b.top() + b.height() * j / steps);
-            if (std::isfinite(x) && std::isfinite(y)) drawn << QPointF(x, y);
+            const QPointF at = bentPoint(*warp, {b.left() + b.width() * i / steps, b.top() + b.height() * j / steps});
+            if (std::isfinite(at.x()) && std::isfinite(at.y())) drawn << at;
         }
     return textToWidget().map(QPolygonF(textFrameRect().united(drawn.boundingRect()))).containsPoint(widgetPos, Qt::WindingFill);
 }
@@ -784,9 +784,7 @@ QLineF CanvasWidget::drawnCaret() const
     const QLineF l = caretLine(*textLayout_, text_->caret);
     const auto warp = textWarp(text_->t, *textLayout_);
     if (!warp) return l;
-    const auto [x1, y1] = warp->map(l.x1(), l.y1());
-    const auto [x2, y2] = warp->map(l.x2(), l.y2());
-    return {x1, y1, x2, y2};
+    return {bentPoint(*warp, l.p1()), bentPoint(*warp, l.p2())};
 }
 
 int CanvasWidget::textIndexAt(QPointF widgetPos) const
@@ -2314,10 +2312,7 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
     const auto warp = textWarp(text_->t, layout);
     const auto screen = [&p, &warp, &layout](QPointF point, double line) {
         point = layout.placed(point, line);
-        if (warp) {
-            const auto [x, y] = warp->map(point.x(), point.y());
-            point = {x, y};
-        }
+        if (warp) point = bentPoint(*warp, point);
         return p.worldTransform().map(point);
     };
     std::vector<std::pair<QRectF, QPainterPath>> waves; // chacune et la place de son trait
@@ -2507,8 +2502,7 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             const QLineF under = layout.vertical ? QLineF(r.topLeft(), r.bottomLeft()) : QLineF(r.bottomLeft(), r.bottomRight());
             if (!bent) p.drawLine(under);
             else {
-                const auto a = bent->map(under.x1(), under.y1()), b = bent->map(under.x2(), under.y2());
-                p.drawLine(QPointF(a.first, a.second), QPointF(b.first, b.second));
+                p.drawLine(bentPoint(*bent, under.p1()), bentPoint(*bent, under.p2()));
             }
         }
     }
@@ -2533,9 +2527,7 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
             const int parts = std::clamp(static_cast<int>(std::ceil(base.length() / 4)), 1, 512); // courbée avec les lettres (PhotoCraft)
             QPolygonF curve;
             for (int i = 0; i <= parts; ++i) {
-                const QPointF at = base.pointAt(double(i) / parts);
-                const auto [x, y] = bent->map(at.x(), at.y());
-                curve << QPointF(x, y);
+                curve << bentPoint(*bent, base.pointAt(double(i) / parts));
             }
             p.drawPolyline(curve);
         }

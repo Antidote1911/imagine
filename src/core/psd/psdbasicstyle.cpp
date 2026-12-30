@@ -110,6 +110,7 @@ std::optional<EngineValue> basicParagraphEntry(const TextStyle& basic, double dp
     }
     if (c.fields & CharPatch::Leading) put(chars, "leading_pt", s.leading > 0 ? number(s.leading * points) : Json());
     if (c.fields & CharPatch::Tracking) put(chars, "tracking", s.tracking);
+    if (c.fields & CharPatch::Tsume) put(chars, "tsume", number(s.tsume));
     if (c.fields & CharPatch::Kern) {
         put(chars, "kerning", std::string(kKernings[static_cast<size_t>(s.kerning)]));
         put(chars, "kern", s.kern);
@@ -198,6 +199,7 @@ TextStyle readBasicParagraph(const EngineValue& entry, double dpi, const CmykSpa
         else if (name == "size_pt" && n && *n > 0) s.size = std::max(static_cast<float>(*n * pixels), 0.01f), c.fields |= CharPatch::Size;
         else if (name == "leading_pt" && (v.isNull() || (n && *n >= 0))) s.leading = n ? static_cast<float>(*n * pixels) : 0, c.fields |= CharPatch::Leading;
         else if (name == "tracking" && n) s.tracking = static_cast<int>(std::lround(*n)), c.fields |= CharPatch::Tracking;
+        else if (name == "tsume" && n) s.tsume = std::clamp(static_cast<float>(*n), 0.f, 1.f), c.fields |= CharPatch::Tsume;
         else if (name == "kern" && n) s.kern = static_cast<int>(std::lround(*n)), c.fields |= CharPatch::Kern;
         else if (name == "horizontal_scale" && n) s.hscale = *n * 100, c.fields |= CharPatch::HScale;
         else if (name == "vertical_scale" && n) s.vscale = *n * 100, c.fields |= CharPatch::VScale;

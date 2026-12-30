@@ -7441,14 +7441,14 @@ void OptionsBar::refresh()
             warpSplit_[i]->setEnabled(mesh);
             warpSplit_[i]->setVisible(!t.typeWarp);
         }
-        // Un texte ne prend que les styles : Personnalisé grisé, ni Cylindre ni fractionnement (PhotoCraft #3004, #12499)
+        // Un texte ne prend que les styles : Personnalisé grisé, sans fractionnement (PhotoCraft #3004, #12499) ; Cylindre aussi,
+        // sauf sur un tracé (#28577)
         warpSplitLabel_->setVisible(!t.typeWarp);
         if (auto* model = qobject_cast<QStandardItemModel*>(warpStyle_->model()))
             model->item(warpStyle_->findData(static_cast<int>(img::WarpStyle::Custom)))->setEnabled(!t.typeWarp);
         const int cylinder = warpStyle_->findData(static_cast<int>(img::WarpStyle::Cylinder));
-        if (auto* list = qobject_cast<QListView*>(warpStyle_->view()))
-            for (const int k : {cylinder - 1, cylinder}) list->setRowHidden(k, t.typeWarp);
-        if (auto* model = qobject_cast<QStandardItemModel*>(warpStyle_->model())) model->item(cylinder)->setEnabled(!t.typeWarp); // au clavier aussi
+        if (auto* model = qobject_cast<QStandardItemModel*>(warpStyle_->model()))
+            model->item(cylinder)->setEnabled(!t.typeWarp || !documentTarget_ || !documentTarget_->transformsType() || !documentTarget_->floatingLayer().text->onPath());
     }
     if (t.puppet && puppetMode_) {
         const TransformState::Puppet& p = *t.puppet;

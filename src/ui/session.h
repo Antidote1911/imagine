@@ -2024,9 +2024,10 @@ public:
     // Transformation › Déformation d'un seul calque de texte : son style de Déformer le texte (PhotoCraft #3004). L'aperçu montre
     // le texte dessiné avec le style de w ; sans w, comme avant.
     bool transformsType() const;
-    void showTypeWarp(const img::Warp* w);
+    void showTypeWarp(const std::optional<img::Warp>& w);
     // Valide le style et un déplacement en pixels entiers, en une étape ; faux : rien n'a changé
     bool endTransformType(const img::Warp& w, int dx, int dy);
+    QString typeWarpRefusal(const img::Warp& w); // pourquoi le texte ne peut pas prendre ce Cylindre ; vide s'il le peut
     void endTransformStoredWarp(const img::Warp& w, bool overSource); // w plane : la déformation est retirée
     void endTransformWarp(const img::Warp& w, img::Resample method, const QString& label = {}, bool hardOutline = false);
     // Déformation de la marionnette : les pixels flottants (la sélection, sinon le calque) passent par le maillage ;
@@ -2500,6 +2501,7 @@ private:
             QRect rect;
         };
         std::optional<img::TextContent> typed; // le texte que montre l'aperçu, avec son style en cours
+        bool typedTooLarge = false;            // trop grand pour être dessiné
         std::optional<img::ToolColor> hole; // ce que laisse une partie de l'arrière-plan : la couleur d'arrière-plan
         bool storedAsked = false;
         std::shared_ptr<const img::StoredWarp> stored;
