@@ -4647,8 +4647,16 @@ img::Mask regionMask(const img::QuickRegion& region, int w, int h)
 
 } // namespace
 
+// PhotoCraft 7bcd231d30
+bool Session::selectAndMaskMode() const
+{
+    const auto mode = doc_.color.format.mode;
+    return mode != img::ColorMode::Bitmap && mode != img::ColorMode::Indexed;
+}
+
 bool Session::canSelectAndMask() const
 {
+    if (!selectAndMaskMode()) return false;
     const img::Layer* l = doc_.activeLayer();
     return doc_.hasSelection() || (l && l->mask);
 }
@@ -10689,6 +10697,12 @@ bool Session::newSpotChannel(const img::AlphaChannel& options)
     }
     emit pixelsChanged(docRect());
     emit layersChanged();
+    // L'encre prend la place de la sélection, dans la même étape (PhotoCraft #32125)
+    if (doc_.hasSelection()) {
+        lastSelection_ = doc_.selection();
+        doc_.setSelection({});
+        emit selectionChanged();
+    }
     commit(tr("Nouvelle couche de ton direct"));
     keepView(from, before, false);
     return true;

@@ -740,6 +740,18 @@ void AdjustDialog::addRow(const QString& label, QWidget* field)
     form_->addWidget(field, rows_++, 1, 1, 2);
 }
 
+void AdjustDialog::nameKey(QWidget* field)
+{
+    const int at = form_->indexOf(field);
+    if (at < 0) return;
+    int row = 0, column = 0, rows = 0, columns = 0;
+    form_->getItemPosition(at, &row, &column, &rows, &columns);
+    auto* name = qobject_cast<QLabel*>(form_->itemAtPosition(row, 0)->widget());
+    if (!name) return;
+    name->setText(QLatin1Char('&') + name->text());
+    name->setBuddy(field);
+}
+
 void AdjustDialog::addBeside(QWidget* field, int rows)
 {
     form_->addWidget(field, rows_ - rows, 3, rows, 1, Qt::AlignVCenter);

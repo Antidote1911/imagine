@@ -736,7 +736,9 @@ void MainWindow::selectAndMask(bool needsSelection, std::optional<bool> targetMa
 {
     Session* s = idleSession();
     // Il faut un calque actif ; le menu demande aussi une sélection ou un masque de fusion
-    if (!s || !s->doc().activeLayer() || (needsSelection && !s->canSelectAndMask())) return;
+    if (!s || !s->doc().activeLayer()) return;
+    if (!s->selectAndMaskMode()) return void(statusBar()->showMessage(tr("Sélectionner et masquer n'est pas disponible en mode Bitmap ou Couleurs indexées."), 5000));
+    if (needsSelection && !s->canSelectAndMask()) return;
     Session::RefineEdgeOptions o;
     // La sélection est ce qui est amélioré ; un masque de fusion ciblé, sans elle seulement (PhotoCraft #31862)
     if (!runSelectMask(this, s, targetMask.value_or(s->editingMask() && !s->doc().hasSelection()), &o)

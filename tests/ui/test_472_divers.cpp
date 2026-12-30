@@ -1,0 +1,154 @@
+#include "common.h"
+
+#include "../../src/ui/channelspanel.h"
+
+// Règles de PhotoCraft du 30 décembre : couche de ton direct, Aperçu du motif, Sélectionner et masquer, champs, dépôt d'une forme
+class UiTest472Divers : public UiTests {
+    Q_OBJECT
+
+private slots:
+    // L'encre prend la place de la sélection, en une étape ; Annuler rend la sélection (PhotoCraft #32125)
+    void spotTakesSelection()
+    {
+        Session s;
+        s.reset(img::Document(40, 30));
+        s.combineSelection(img::Mask::rect(40, 30, {5, 5, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        const int before = s.history().index();
+        QSignalSpy changed(&s, &Session::selectionChanged);
+        QVERIFY(s.newSpotChannel({}));
+        QVERIFY(!s.doc().hasSelection() && s.doc().channels.size() == 1 && changed.size() >= 1);
+        QCOMPARE(int(s.doc().channels[0].plane.value(7, 7)), 255);
+        QCOMPARE(int(s.doc().channels[0].plane.value(30, 20)), 0);
+        QCOMPARE(s.history().index(), before + 1);
+        s.undo();
+        QVERIFY(s.doc().hasSelection() && s.doc().channels.empty());
+    }
+
+    // Ctrl + clic sur Créer une couche : la boîte d'une couche de ton direct
+    void spotFromNewButton()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, true)->session();
+        auto* panel = w.findChild<ChannelsPanel*>();
+        QVERIFY(panel);
+        auto* add = panel->findChild<QToolButton*>(QStringLiteral("newChannel"));
+        QVERIFY(add);
+        w.panel(QStringLiteral("channels"));
+        QSignalSpy asked(panel, &ChannelsPanel::newSpotRequested);
+        QString shown;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) shown = dlg->objectName(), dlg->reject();
+        });
+        QTest::mouseClick(add, Qt::LeftButton, Qt::ControlModifier);
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(shown, QStringLiteral("newSpotChannel"));
+        QVERIFY(s->doc().channels.empty());
+        QTest::mouseClick(add, Qt::LeftButton);
+        QCOMPARE(s->doc().channels.size(), size_t(1));
+        QVERIFY(!s->doc().channels[0].spot && asked.size() == 1);
+        s->setUnsaved(false);
+    }
+
+    // La note vient à la mise en marche, pas à l'arrêt ; Ne plus afficher la coupe
+    void patternPreviewNote()
+    {
+        QSettings().remove(QStringLiteral("dialogs/patternPreviewSkip"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(40, 30, true);
+        QAction* pattern = w.command(QStringLiteral("view.patternPreview"));
+        const auto note = [&] { return w.findChild<QMessageBox*>(QStringLiteral("patternPreviewNote")); };
+        pattern->trigger();
+        QVERIFY(pattern->isChecked() && note() && note()->text().contains(QStringLiteral("objets dynamiques")));
+        note()->accept();
+        QTRY_VERIFY(!note());
+        pattern->trigger();
+        QVERIFY(!pattern->isChecked() && !note());
+        pattern->trigger();
+        QVERIFY(note());
+        note()->checkBox()->setChecked(true);
+        note()->accept();
+        QTRY_VERIFY(!note());
+        pattern->trigger();
+        pattern->trigger();
+        QVERIFY(pattern->isChecked() && !note());
+    }
+
+    // Sélectionner et masquer : refusé en Couleurs indexées, même avec une sélection
+    void selectAndMaskModes()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, true)->session();
+        const auto select = [&] { s->combineSelection(img::Mask::rect(40, 30, {5, 5, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle")); };
+        select();
+        QAction* command = w.command(QStringLiteral("select.selectAndMask"));
+        QTRY_VERIFY(command->isEnabled() && s->canSelectAndMask());
+        const auto indexed = img::convertMode(s->doc(), img::ColorMode::Indexed, true, "Fond");
+        QVERIFY(indexed);
+        s->reset(*indexed);
+        select();
+        QVERIFY(s->doc().hasSelection() && !s->canSelectAndMask() && !s->selectAndMaskMode());
+        QTRY_VERIFY(!command->isEnabled());
+        s->setUnsaved(false);
+    }
+
+    // Les flèches de Taille du texte de paragraphe : 100, ou 1000 avec Maj, depuis la valeur telle quelle (PhotoCraft #29457)
+    void paragraphSizeArrows()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(200, 150, true);
+        QList<double> seen;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            auto* width = dlg->findChildren<QDoubleSpinBox*>().value(0);
+            seen << width->value();
+            for (const auto& [key, mods] : {std::pair(Qt::Key_Up, Qt::KeyboardModifiers()), std::pair(Qt::Key_Up, Qt::KeyboardModifiers(Qt::ShiftModifier)),
+                                            std::pair(Qt::Key_Down, Qt::KeyboardModifiers()), std::pair(Qt::Key_Down, Qt::KeyboardModifiers(Qt::ShiftModifier)),
+                                            std::pair(Qt::Key_Down, Qt::KeyboardModifiers())}) {
+                QTest::keyClick(width, key, mods);
+                seen << width->value();
+            }
+            dlg->reject();
+        });
+        emit c->paragraphSizeRequested(QRectF(20, 20, 99.5, 60));
+        QCOMPARE(seen, (QList<double>{99.5, 199.5, 1199.5, 1099.5, 99.5, 0}));
+    }
+
+    // Tourbillon et Ondulation : le nom souligne sa lettre, Alt + cette lettre va au champ
+    void filterFieldKeys()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(40, 30, true);
+        c->session()->addLayer();
+        c->session()->doc().activeLayer()->pixels.fillRect({0, 0, 20, 20}, {200, 20, 20, 255});
+        QMap<QString, QStringList> names;
+        for (const char* id : {"filter.distort.twirl", "filter.distort.ripple"}) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                for (const QLabel* l : dlg->findChildren<QLabel*>())
+                    if (l->buddy() && l->text().startsWith(QLatin1Char('&'))) names[QLatin1String(id)] << l->text();
+                dlg->reject();
+            });
+            w.command(QLatin1String(id))->trigger();
+        }
+        QCOMPARE(names.value(QStringLiteral("filter.distort.twirl")), QStringList{QStringLiteral("&Angle :")});
+        QStringList ripple = names.value(QStringLiteral("filter.distort.ripple"));
+        ripple.sort();
+        QCOMPARE(ripple, (QStringList{QStringLiteral("&Quantité :"), QStringLiteral("&Taille :")}));
+        c->session()->setUnsaved(false);
+    }
+};
+static const UiTestsIn<UiTest472Divers> registered;
+
+#include "test_472_divers.moc"

@@ -228,6 +228,7 @@ bool MainWindow::refusesEmptyLayer(const QString& command)
         QStringLiteral("filter.stylize.extrude"),     // PhotoCraft #29825
         QStringLiteral("filter.sharpen.sharpen"),     QStringLiteral("filter.sharpen.sharpenMore"),
         QStringLiteral("filter.sharpen.sharpenEdges"), // PhotoCraft #30252
+        QStringLiteral("filter.stylize.findEdges"),   QStringLiteral("filter.stylize.solarize"), // PhotoCraft #30265
         QStringLiteral("filter.video.deInterlace"),   // PhotoCraft #28016
         QStringLiteral("filter.video.ntscColors")};
     const bool painted = box || needPixels.contains(id);

@@ -1082,10 +1082,11 @@ void radialBlur(FloatImage& px, int w, int h, Rect frame, float amount, RadialMe
                     add(cx + dx * c - dy * s, cy + dx * s + dy * c);
                 }
             } else {
-                const float span = amount / 200;
+                // Des deux côtés du pixel, jusqu'à quantité/500 du rayon : les traînées mesurées dans Photoshop (PhotoCraft #30121)
+                const float span = amount / 250;
                 const int n = intervals(span * r);
                 for (int i = 0; i <= n; ++i) {
-                    const float k = 1 - span * static_cast<float>(i) / n;
+                    const float k = 1 + (static_cast<float>(i) / n - 0.5f) * span;
                     add(cx + dx * k, cy + dy * k);
                 }
             }
@@ -2332,14 +2333,20 @@ static void displaceWithMap(FloatImage& px, int w, int h, Rect frame, float scal
         return top + (bot - top) * ay;
     };
     const float fmw = static_cast<float>(mw), fmh = static_cast<float>(mh);
+    // Étirée, la carte aligne son premier pixel sur celui de l'image (PhotoCraft #27274). En double, le produit d'abord : un pixel
+    // qui tombe sur une case ne lit qu'elle, sinon une trace de la voisine fait passer Reboucler au bord opposé
+    const auto stretched = [scale](float at, float span, float size) {
+        if (scale == 1 && span == size) return at;
+        return static_cast<float>((static_cast<double>(at) - 0.5 * scale) * size / span + 0.5);
+    };
     const auto near = [levels](float s) { return levels ? 1e-3 : 1e-3 + std::abs(s) * 128 / 65535.0; };
     const double nearX = near(sx), nearY = near(sy);
     remap(px, w, h, frame, wrap, [&](float x, float y) -> std::pair<float, float> {
         const float lx = x - static_cast<float>(frame.x), ly = y - static_cast<float>(frame.y);
         float u, v;
         if (stretch) {
-            u = lx / fw * fmw;
-            v = ly / fh * fmh;
+            u = stretched(lx, fw, fmw);
+            v = stretched(ly, fh, fmh);
         } else {
             u = std::fmod(lx / scale, fmw); // la carte juxtaposée garde ses pixels, même sur une image réduite
             v = std::fmod(ly / scale, fmh);

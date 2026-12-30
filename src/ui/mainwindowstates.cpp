@@ -1563,6 +1563,25 @@ bool MainWindow::greyedWhileTyping(const QString& id)
     });
 }
 
+// PhotoCraft 26949244a8. Une action rejouée ne s'arrête pas pour elle.
+void MainWindow::notePatternPreview()
+{
+    const QString key = QStringLiteral("dialogs/patternPreviewSkip");
+    if (actionsPanel_->playing() || QSettings().value(key).toBool()) return;
+    auto* box = new QMessageBox(QMessageBox::Information, tr("Aperçu du motif"),
+                                tr("La transformation de calques de pixels dans l'Aperçu du motif peut donner des résultats inattendus. "
+                                   "Pour de meilleurs résultats, utilisez des objets dynamiques."),
+                                QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("patternPreviewNote"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* skip = new QCheckBox(tr("Ne plus afficher"));
+    box->setCheckBox(skip);
+    connect(box, &QDialog::finished, this, [skip, key] {
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    });
+    box->open();
+}
+
 // Aperçu du motif : impossible à mettre en marche devant des plans de travail (PhotoCraft #32399)
 bool MainWindow::patternPreviewRefused() const
 {

@@ -1656,7 +1656,8 @@ public:
         bool sampleAllLayers = false;
         bool targetMask = false;
     };
-    bool canSelectAndMask() const; // une sélection, ou un masque de fusion sur le calque actif
+    bool canSelectAndMask() const;
+    bool selectAndMaskMode() const; // ni Bitmap ni Couleurs indexées // une sélection, ou un masque de fusion sur le calque actif
     img::Mask selectAndMaskStart(bool targetMask) const;
     RefineOutput defaultRefineOutput() const;
     // Les sorties Nouveau document rendent le document dans newDocument, que la fenêtre ouvre

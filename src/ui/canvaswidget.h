@@ -755,6 +755,7 @@ signals:
     void removeWaitingChanged(int strokes);
     void contentMoveBoxChanged(bool up); // boîte de Transformer en cas de dépôt posée ou retirée
     void rulerMenuRequested(QPoint globalPos);
+    void shapeChosen(const img::ShapePreset& shape); // forme prédéfinie déposée hors du document : l'outil la prend
     void moveToolRequested(); // clic sur la partie vide d’un plan de travail
     void artboardToolRequested(); // outil Déplacement : appui sur l'étiquette du nom d'un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
@@ -778,6 +779,7 @@ protected:
     // Dégradé glissé depuis le panneau Dégradés et déposé sur l'image (canvasgradient.cpp) ; les autres dépôts vont à la fenêtre
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
+    bool shapeForTool(QPointF pos) const;
     void dropEvent(QDropEvent*) override;
     void leaveEvent(QEvent*) override;
 

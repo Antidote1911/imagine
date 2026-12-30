@@ -936,7 +936,7 @@ private slots:
         s->setEditingMask(false);
         refused(s);
         QVERIFY(selective->isEnabled());
-        // Calque vide : Correction sélective et vingt-quatre filtres (#27719, #27243, #31760, #30223, #32197) alertent sans ouvrir leur boîte
+        // Calque vide : Correction sélective et vingt-six filtres (#30265, #27719, #27243, #31760, #30223, #32197) alertent sans ouvrir leur boîte
         const char* why18 = "commande : la zone sélectionnée est vide";
         s->doc().layer(0).pixels.clear();
         const int states = s->history().count();
@@ -947,7 +947,7 @@ private slots:
                                       {"filter.distort.spherize", why18}, {"filter.distort.twirl", why18}, {"filter.distort.wave", why18}, {"filter.distort.zigZag", why18},
                                       {"filter.noise.median", why18}, {"filter.other.hsbHsl", why18}, {"filter.pixelate.mezzotint", why18}, {"filter.pixelate.pointillize", why18},
                                       {"filter.render.differenceClouds", why18}, {"filter.render.lensFlare", why18}, {"filter.sharpen.unsharpMask", why18}, {"filter.stylize.tiles", why18},
-                                      {"filter.stylize.wind", why18}, {"filter.video.ntscColors", why18}}) {
+                                      {"filter.stylize.wind", why18}, {"filter.stylize.findEdges", why18}, {"filter.stylize.solarize", why18}, {"filter.video.ntscColors", why18}}) {
             alert.clear();
             QTimer::singleShot(0, &w, [&] {
                 if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) alert = box->text();

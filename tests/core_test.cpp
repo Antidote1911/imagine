@@ -35808,6 +35808,54 @@ static void testFilterReach()
     }
 }
 
+// Nouveautés de PhotoCraft du 30 décembre
+static void testZoomSketchAndOwnInks()
+{
+    using namespace img;
+    // Zoom : la traînée d'un point va vers le centre et vers le dehors, jusqu'à un cinquième du rayon à 100 (#30121)
+    {
+        const int w = 101, h = 101, mid = 50;
+        const auto streak = [&](float amount) {
+            FloatImage px(static_cast<size_t>(w * h) * 4, 0.f);
+            for (size_t i = 3; i < px.size(); i += 4) px[i] = 1;
+            px[static_cast<size_t>(mid * w + mid + 30) * 4] = 1;
+            radialBlur(px, w, h, {0, 0, w, h}, amount, RadialMethod::Zoom, 2, 0.5f, 0.5f);
+            return px;
+        };
+        const auto lit = [&](const FloatImage& px, int dx) { return px[static_cast<size_t>(mid * w + mid + dx) * 4] > 1e-4f; };
+        const FloatImage all = streak(100), half = streak(50);
+        CHECK(lit(all, 26) && lit(all, 30) && lit(all, 36) && !lit(all, 23) && !lit(all, 40));
+        CHECK(lit(half, 28) && lit(half, 32) && !lit(half, 25) && !lit(half, 35));
+    }
+    // Esquisse : le ton est la moyenne des couches ; rouge, vert et bleu de même moyenne donnent le même dessin (#28778)
+    for (const char* id : {"graphicPen", "tornEdges"}) {
+        const int at = gallery::find(id);
+        CHECK(at >= 0);
+        const auto drawn = [&](std::array<float, 3> c) {
+            FloatImage px(48 * 48 * 4, 1.f);
+            for (size_t i = 0; i < px.size(); i += 4) std::copy(c.begin(), c.end(), px.begin() + static_cast<std::ptrdiff_t>(i));
+            gallery::apply({gallery::makeEffect(at)}, px, 48, 48, 0, 0, {0, 0, 48, 48}, SampleType::F32);
+            return px;
+        };
+        const FloatImage gray = drawn({0.5f, 0.5f, 0.5f});
+        CHECK(drawn({1, 0.5f, 0}) == gray && drawn({0, 0.5f, 1}) == gray && drawn({0.5f, 1, 0}) == gray);
+        CHECK(drawn({1, 1, 1}) != drawn({0, 0, 0}));
+    }
+    // Un document CMJN éprouvé dans son propre profil n'a rien de non imprimable ; dans un autre, l'écart se calcule (#30836)
+    {
+        DocumentColor c;
+        c.format.mode = ColorMode::Cmyk;
+        c.profile = workingProfile(ColorMode::Cmyk);
+        const auto own = gamutDelta(c, {});
+        CHECK(own && own({0, 0, 1}) == 0 && own({0, 1, 0}) == 0);
+        ProofSetup screen;
+        screen.kind = ProofKind::InternetSrgb;
+        CHECK(gamutDelta(c, screen));
+        const auto rgb = gamutDelta({}, {});
+        CHECK(rgb && rgb({0, 0, 1}) > kGamutThreshold);
+    }
+}
+
 static void testDisplace()
 {
     // Carte grise moyenne : rien ne bouge ; carte rouge pleine à 100 % : chaque pixel lit 127 px à droite, (255 − 128)
@@ -35835,6 +35883,18 @@ static void testDisplace()
         px = orig;
         img::displace(px, w, h, {0, 0, w, h}, 100, 100, true, false, red, 2, 2);
         CHECK(std::abs(px[(2 * w + 200) * 4] - orig[static_cast<size_t>(2 * w + from) * 4]) < 1e-4f);
+    }
+    // Carte étirée de 208 à 416 cases : le pixel 224 tombe sur la case 112 et ne lit qu'elle, même sur une image réduite (#27274)
+    for (const bool vertical : {false, true}) {
+        const int n = 416, mn = 208;
+        img::FloatImage ramp(static_cast<size_t>(n) * 4, 1.0f), cells(static_cast<size_t>(mn) * 4, 128 / 255.0f);
+        for (int i = 0; i < n; ++i) ramp[static_cast<size_t>(i) * 4] = static_cast<float>(i) / n;
+        for (size_t c = 0; c < 4; ++c) cells[112 * 4 + c] = 1;
+        const auto at = [&](const img::FloatImage& p, int i) { return p[static_cast<size_t>(i) * 4]; };
+        const img::FloatImage before = ramp;
+        img::displace(ramp, vertical ? 1 : n, vertical ? n : 1, {0, 0, vertical ? 1 : n, vertical ? n : 1}, vertical ? 0 : 100, vertical ? 100 : 0, true, false, cells,
+                      vertical ? 1 : mn, vertical ? mn : 1);
+        CHECK(std::abs(at(ramp, 224) - at(before, 351)) < 1e-4f && std::abs(at(ramp, 222) - at(before, 222)) < 1e-4f && std::abs(at(ramp, 226) - at(before, 226)) < 1e-4f);
     }
     // Reboucler : entre la dernière colonne et la première, la dernière seule (#27275)
     for (const bool vertical : {false, true}) {
@@ -60717,6 +60777,7 @@ static void testEllipseEdge()
     X(testExactSmartObjects) \
     X(testExactStacks) \
     X(testDisplace) \
+    X(testZoomSketchAndOwnInks) \
     X(testSelectionOnlySteps) \
     X(testHistoryAmend) \
     X(testPaths) \

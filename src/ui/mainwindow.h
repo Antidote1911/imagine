@@ -1175,6 +1175,7 @@ private:
     bool galleryEffects_ = false; // les effets de la galerie ouverts par leur nom sont possibles
     bool singleGalleryStep_ = false; // l'étape d'action à jouer est un effet seul de la galerie
     static bool galleryRefused(const Session* s);
+    void notePatternPreview(); // les calques de pixels y réagissent mal aux transformations : dit à la mise en marche
     bool patternPreviewRefused() const; // un document à plans de travail n'a pas de carreau
     static bool greyedWhileTyping(const QString& id); // commandes sur le calque entier, grisées pendant la saisie d'un texte (PhotoCraft #32918)
     // Après un filtre de module externe : en cas d'erreur, l'état d'historique ajouté est retiré et l'erreur montrée

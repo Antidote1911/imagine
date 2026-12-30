@@ -1117,6 +1117,7 @@ std::optional<LastFilter> runTwirl(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Tourbillon"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -999, 999, remembered(QStringLiteral("twirlAngle"), 50), 0, QStringLiteral("°"));
+    dlg.nameKey(angle); // Alt + première lettre du nom (PhotoCraft 085cad9fbe)
     angle->setProperty("rangeAlert", QObject::tr("Tourbillon")); // PhotoCraft #32306
     angle->setProperty("rangeValue", true);
     const img::Rect frame = frameOf(session);
@@ -1180,12 +1181,14 @@ std::optional<LastFilter> runRipple(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Ondulation"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), -999, 999, remembered(QStringLiteral("rippleAmount"), 100), 0, QStringLiteral("%"));
+    dlg.nameKey(amount);
     amount->setProperty("rangeAlert", QObject::tr("Ondulation")); // l'alerte porte le nom du filtre (PhotoCraft #31807)
     amount->setProperty("rangeValue", true);
     auto* size = new QComboBox;
     size->addItems({QObject::tr("Petite"), QObject::tr("Moyenne"), QObject::tr("Grande")});
     size->setCurrentIndex(static_cast<int>(remembered(QStringLiteral("rippleSize"), 1)));
     dlg.addRow(QObject::tr("Taille :"), size);
+    dlg.nameKey(size);
     QObject::connect(size, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     const img::Rect frame = frameOf(session);
     resetsToOpening(dlg);

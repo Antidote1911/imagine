@@ -120,6 +120,7 @@ public:
         setRange(0, 300000);
         setDecimals(1);
         setSuffix(MainWindow::tr(" px"));
+        setSingleStep(100); // les flèches, depuis la valeur telle quelle ; 1000 avec Maj (PhotoCraft #29457)
         setKeyboardTracking(false); // la valeur reste celle d'avant la saisie jusqu'à sa validation
         setValue(value);
     }
@@ -146,6 +147,13 @@ public:
         else if (!number || kept != read)
             alert(TypeFields::rangeWarning(low, high));
         text = textFromValue(kept) + suffix();
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        if (e->modifiers().testFlag(Qt::ShiftModifier) && (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down)) stepBy(e->key() == Qt::Key_Up ? 10 : -10);
+        else QDoubleSpinBox::keyPressEvent(e);
     }
 
 private:
@@ -575,6 +583,12 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
             return;
         }
         canvas->newParagraph(QRectF(box.topLeft(), QSizeF(width->value(), height->value())));
+    });
+    connect(canvas, &CanvasWidget::shapeChosen, this, [this, canvas](const img::ShapePreset& shape) {
+        if (canvas != currentCanvas()) return;
+        tools_.shape.custom = shape;
+        setTool(Tool::CustomShape);
+        optionsBar_->refresh();
     });
     connect(canvas, &CanvasWidget::moveToolRequested, this, [this, canvas] {
         if (canvas == currentCanvas()) setTool(Tool::Move);

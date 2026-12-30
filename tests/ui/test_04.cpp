@@ -9427,8 +9427,12 @@ private slots:
         };
         c->zoomActual();
         c->centerOn({160, 100});
-        QVERIFY(!drop(c->fromDoc({-10, 100}).toPoint()));
+        // Hors du document : pas de calque, l'outil Forme personnalisée prend la forme (PhotoCraft 99ccaed182)
+        QVERIFY(drop(c->fromDoc({-10, 100}).toPoint()));
         QCOMPARE(s->doc().layerCount(), before);
+        QCOMPARE(w.tools().tool, Tool::CustomShape);
+        QVERIFY(w.tools().shape.custom && w.tools().shape.custom->path == preset->path);
+        w.setTool(Tool::Move);
         c->setViewAngle(27);
         c->setViewFlipped(true);
         c->setPixelAspect(1.25, true);

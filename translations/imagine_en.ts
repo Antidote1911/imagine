@@ -12579,6 +12579,18 @@ Fill: %3%</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Sélectionner et masquer n&apos;est pas disponible en mode Bitmap ou Couleurs indexées.</source>
+        <translation>Select and Mask is unavailable in Bitmap and Indexed Color documents.</translation>
+    </message>
+    <message>
+        <source>La transformation de calques de pixels dans l&apos;Aperçu du motif peut donner des résultats inattendus. Pour de meilleurs résultats, utilisez des objets dynamiques.</source>
+        <translation>Transforming pixel layers in Pattern Preview can give unexpected results. For best results, use Smart Objects.</translation>
+    </message>
+    <message>
+        <source>Aperçu du motif</source>
+        <translation>Pattern Preview</translation>
+    </message>
+    <message>
         <source>Le fichier est enregistré, mais le système n&apos;a pas pu mettre son dossier sur disque (%1) : une coupure de courant maintenant pourrait rendre l&apos;ancien.</source>
         <translation>The file is saved, but the system could not flush its folder to disk (%1): a power cut now could bring the old file back.</translation>
     </message>

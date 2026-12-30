@@ -188,7 +188,7 @@ struct Win {
     int x0 = 0, y0 = 0, w = 0, h = 0;
     Pixels c;
     std::pair<int, int> xy(size_t i) const { return {x0 + static_cast<int>(i % static_cast<size_t>(w)), y0 + static_cast<int>(i / static_cast<size_t>(w))}; }
-    std::vector<float> lum() const;
+    std::vector<float> tone() const; // moyenne des trois couleurs
     Px sample(float x, float y) const;
     Px at(int x, int y) const
     {
@@ -217,10 +217,11 @@ inline float remEuclid(float a, float b)
 inline int toInt(float v) { return std::isnan(v) ? 0 : static_cast<int>(std::clamp(v, -2.0e9f, 2.0e9f)); }
 inline size_t toSize(float v) { return std::isnan(v) || v <= 0 ? 0 : static_cast<size_t>(std::min(v, 1.0e9f)); }
 
-std::vector<float> Win::lum() const
+// Les filtres Esquisse lisent le ton d'une couleur dans la moyenne de ses couches, pas dans sa luminance (PhotoCraft #28778)
+std::vector<float> Win::tone() const
 {
     std::vector<float> out(c.size());
-    for (size_t i = 0; i < c.size(); ++i) out[i] = gallery::lum(c[i]);
+    for (size_t i = 0; i < c.size(); ++i) out[i] = (c[i][0] + c[i][1] + c[i][2]) / 3;
     return out;
 }
 
@@ -3385,7 +3386,7 @@ void applyEffect(const Effect& e, Win& win, const std::vector<uint8_t>& hidden, 
     case GraphicPen: {
         const size_t r = toSize(g("strokeLength") / 2);
         const float bal = g("lightDarkBalance") / 100;
-        const std::vector<float> l = win.lum();
+        const std::vector<float> l = win.tone();
         std::vector<float> n(count);
         each(win, [&](size_t i, int x, int y) { n[i] = hash01(x, y, 0, 151); });
         lineBlur(n.data(), 1, w, h, direction(e.choice("strokeDirection")), r);
@@ -3408,7 +3409,7 @@ void applyEffect(const Effect& e, Win& win, const std::vector<uint8_t>& hidden, 
     case Stamp: stamp(win, e); break;
     case TornEdges: {
         const float bal = g("imageBalance") / 50, sm = g("smoothness"), con = g("contrast");
-        std::vector<float> l = win.lum();
+        std::vector<float> l = win.tone();
         blur1(l, w, h, 1.0f);
         const float rough = (16 - sm) / 15 * 0.35f, aa = 0.25f / con;
         each(win, [&](size_t i, int x, int y) {
