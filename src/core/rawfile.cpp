@@ -408,12 +408,15 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
             *failure = rc == LIBRAW_FILE_UNSUPPORTED || rc == LIBRAW_NOT_IMPLEMENTED                         ? RawFailure::Unsupported
                        : rc == LIBRAW_DATA_ERROR || rc == LIBRAW_IO_ERROR || rc == LIBRAW_UNSPECIFIED_ERROR ? RawFailure::Damaged
                                                                                                              : RawFailure::Other;
+        cancellationPoint(); // arrêté à la demande
         error = arg(translate("core", "Lecture RAW impossible (%1)."), libraw_strerror(rc));
         return false;
     };
     if (bytes.size() < 16 || bytes.size() > size_t{2} * 1024 * 1024 * 1024) return fail(LIBRAW_IO_ERROR);
     auto decoder = std::make_unique<Decoder>();
     auto& data = decoder->imgdata;
+    decoder->set_progress_handler([](void* stop, enum LibRaw_progress, int, int) { return int(stop && *static_cast<const std::atomic<bool>*>(stop)); },
+                                  const_cast<std::atomic<bool>*>(detail::cancelFlag));
     int rc = decoder->open_buffer(const_cast<uint8_t*>(bytes.data()), bytes.size());
     if (rc) return fail(rc);
     if (!data.idata.raw_count) return fail(LIBRAW_FILE_UNSUPPORTED);
@@ -435,6 +438,7 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     p.user_qual = method == RawDemosaic::Bilinear ? 0 : 3;
     decoder->interpolation(method);
     if ((rc = decoder->unpack()) != 0) return fail(rc);
+    cancellationPoint();
     decoder->corrections();
     decoder->rebuildHighlights(method);
     if ((rc = decoder->dcraw_process()) != 0) return fail(rc);

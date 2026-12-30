@@ -353,7 +353,16 @@ bool readDataSets(const Variables& vars, std::string_view text, const DataImport
         return false;
     }
     const std::string_view headerLine = records[at++];
-    const char delim = opts.delimiter ? opts.delimiter : headerLine.find('\t') != std::string_view::npos ? '\t' : ',';
+    // Une tabulation entre guillemets appartient à un nom : elle ne sépare rien
+    const auto tabbed = [](std::string_view line) {
+        bool quoted = false;
+        for (const char c : line) {
+            if (c == '"') quoted = !quoted;
+            else if (c == '\t' && !quoted) return true;
+        }
+        return false;
+    };
+    const char delim = opts.delimiter ? opts.delimiter : tabbed(headerLine) ? '\t' : ',';
     const std::vector<std::string> header = splitCsv(headerLine, delim);
     const bool firstIsVariable = !header.empty() && vars.def(header.front());
     const bool nameOnly = !firstIsVariable && !header.empty() && labelsNameColumn(header.front());

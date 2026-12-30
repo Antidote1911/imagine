@@ -3198,6 +3198,48 @@ namespace img {
 
 namespace {
 
+// Clarté d'une face de pyramide (PhotoCraft #29799, mesuré) : 1 ± slope × hauteur jusqu'à un coude, puis vers limit sans
+// l'atteindre ; les quatre faces d'une haute pyramide restent ainsi distinctes, et jamais noires
+float pyramidShade(float slope, float height, float limit)
+{
+    const float x = slope * height, sign = limit > 1 ? 1.0f : -1.0f, knee = limit > 1 ? 0.3f : 0.4f;
+    const float span = std::abs(limit - 1) - knee;
+    return 1 + sign * (x <= knee ? x : knee + span * (1 - std::exp(-(x - knee) / span)));
+}
+
+// Part de son écart mesuré que garde la pointe d'une pyramide dans une case de côté cell, longest étant le plus grand des deux
+// axes de l'écart : entier jusqu'à un coude, puis vers une limite à un pixel du bord (un quart de case dans les petites)
+float pyramidTipScale(float longest, float cell)
+{
+    const float limit = std::max(cell / 2 - 1, cell / 4), knee = 0.8f * limit;
+    if (longest <= knee) return 1;
+    const float over = longest - knee, span = limit - knee;
+    return (knee + span * over / (over + span)) / longest;
+}
+
+// La clarté au point p d'une case de coins a (haut, gauche) et b (bas, droite) dont la pointe est en tip
+float pyramidFace(const std::array<float, 2>& a, const std::array<float, 2>& b, const std::array<float, 2>& tip, const std::array<float, 2>& p, float height)
+{
+    using V = std::array<float, 2>;
+    const auto from = [&](float x, float y) { return V{x - tip[0], y - tip[1]}; };
+    const auto cross = [](const V& u, const V& v) { return u[0] * v[1] - u[1] * v[0]; };
+    const V tl = from(a[0], a[1]), tr = from(b[0], a[1]), br = from(b[0], b[1]), bl = from(a[0], b[1]), at = from(p[0], p[1]);
+    struct Face {
+        V u, v;
+        float slope, limit;
+    };
+    float best = -std::numeric_limits<float>::infinity(), shade = 1;
+    for (const Face& f : {Face{tl, tr, 0.0108f, 1.6f}, Face{bl, tl, 0.0086f, 0.3f}, Face{tr, br, 0.0134f, 0.2f}, Face{br, bl, 0.0169f, 0.1f}}) {
+        if (cross(f.u, f.v) <= 0) continue;
+        const float margin = std::min(cross(f.u, at), cross(at, f.v));
+        if (margin <= best) continue;
+        best = margin;
+        shade = pyramidShade(f.slope, height, f.limit);
+        if (margin >= 0) break;
+    }
+    return shade;
+}
+
 // ink : l'encre noire d'un document CMJN ; c : couleurs du document (nullptr : RVB)
 void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int w, int h, const ExtrudeSpec& spec)
 {
@@ -3289,15 +3331,13 @@ void extrudeOn(FloatImage& src, FloatImage* ink, const DocumentColor* color, int
             if (spec.pyramids) {
                 if (spec.maskIncomplete && incomplete(gx, gy)) continue;
                 const Cell& c = cell(gx, gy);
-                const float u = fx - middle(across, gx), v = fy - middle(down, gy);
-                // Normales des faces d'une pyramide ; lumière du haut à gauche
-                const float hgt = c.height * std::clamp(spec.depth, 1.0f, 255.0f) / 255 * size;
-                const float s = size / 2;
-                const float sign = [](float a) { return a > 0 ? 1.0f : (a < 0 ? -1.0f : 0.0f); }(std::abs(u) >= std::abs(v) ? u : v);
-                const float nx = std::abs(u) >= std::abs(v) ? sign * hgt : 0, ny = std::abs(u) >= std::abs(v) ? 0 : sign * hgt;
-                const float norm = std::sqrt(nx * nx + ny * ny + s * s);
-                const float lambert = std::max((nx * -0.5f + ny * -0.5f + s * 0.70710678f) / norm, 0.0f);
-                shade(px, c, 0.35f + 0.9f * lambert);
+                const float height = c.height * (std::isfinite(spec.depth) ? std::clamp(spec.depth, 0.0f, 255.0f) : 0.0f);
+                const float mx = middle(across, gx), my = middle(down, gy), half = size / 2;
+                // La pointe s'écarte du centre de l'image selon la hauteur, sans sortir de sa case ni changer de direction ; dans une
+                // image réduite, l'écart du centre l'est déjà
+                const float dx = (mx - bcx) * height / 160, dy = (my - bcy) * height / 160;
+                const float kept = pyramidTipScale(std::max(std::abs(dx), std::abs(dy)), size);
+                shade(px, c, pyramidFace({mx - half, my - half}, {mx + half, my + half}, {mx + dx * kept, my + dy * kept}, {fx, fy}, height));
                 continue;
             }
             // Blocs candidats : la case du pixel et les voisines dont la face avant peut l'atteindre

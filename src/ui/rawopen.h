@@ -73,5 +73,9 @@ void outputSharpening(const Defaults& defaults, img::CameraRaw& settings);
 void developInto(img::Document& doc, const Recipe& recipe, const img::RawCurve& curve, float scale = 1); // scale : une image réduite, dont les rayons suivent
 bool open(const QString& path, const QByteArray& bytes, img::Document& doc, QString& error, QStringList* notes, QWidget* parent,
           bool forceSmart = false, std::optional<Recipe>* series = nullptr);
+// Lus hors du fil de la fenêtre parent, qui répond et dont la boîte Annuler laisse error vide : les octets du fichier ; la photo
+// et ses informations
+bool readAside(const QString& path, QByteArray& bytes, QString& error, QWidget* parent);
+bool openFile(const QString& path, img::Document& doc, QString& error, QStringList* notes, QWidget* parent, std::optional<Recipe>* series = nullptr);
 bool edit(Session* session, QWidget* parent, QString& error);
 } // namespace rawio

@@ -193,7 +193,6 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
     readStopped_ = false;
     // Toute lecture se fait hors du fil de la fenêtre, qui répond ; sans fenêtre à l'écran, directement
     if (!stopped && isVisible() && QThread::currentThread() == thread()) stopped = &readStopped_;
-    if (rawio::isRawFile(path)) stopped = nullptr; // le développement a sa propre attente
     std::optional<bool> layered;
     if (stopped) {
         // L'arrêt demandé se lit dans ce fil-là ; false : la mémoire a manqué, ou annulé
@@ -534,11 +533,11 @@ bool MainWindow::openFile(const QString& path, const QString& format, bool uprig
         QStringList notes;
         std::optional<rawio::Recipe> given;
         if (recipe) given = *recipe;
-        if (!rawio::open(path, file.readAll(), doc, error, &notes, this, false, recipe ? &given : nullptr)) {
+        file.close();
+        if (!rawio::openFile(path, doc, error, &notes, this, recipe ? &given : nullptr)) {
             if (!error.isEmpty()) QMessageBox::warning(this, tr("Ouverture impossible"), error);
             return false;
         }
-        readFileMetadata(path, {}, doc);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     } else {
         file.close();

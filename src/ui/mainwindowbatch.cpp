@@ -1002,17 +1002,9 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     const bool askRaw = interactive && files && !st.suppressOpenDialogs && rawio::Defaults::load().interactive;
     const auto readInput = [&](const QString& path, img::Document& doc, QString& why) {
         if (!askRaw || !rawio::isRawFile(path)) return readDocument(path, doc, {}, &why);
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            why = file.errorString();
-            return false;
-        }
-        if (!rawio::open(path, file.readAll(), doc, why, nullptr, this, false, &recipe)) {
-            if (why.isEmpty()) why = tr("lecture annulée");
-            return false;
-        }
-        readFileMetadata(path, {}, doc);
-        return true;
+        if (rawio::openFile(path, doc, why, nullptr, this, &recipe)) return true;
+        if (why.isEmpty()) why = tr("lecture annulée");
+        return false;
     };
     std::optional<DocumentArea::Visit> visit(std::in_place, area_);
     QHash<QString, QString> made; // fichiers écrits par ce traitement → leur source

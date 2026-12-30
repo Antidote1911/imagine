@@ -478,7 +478,7 @@ void CameraRawDialog::opening(const QString& path, const img::CameraRaw& initial
     const QFileInfo file(path);
     setWindowTitle(tr("Camera Raw (%1)").arg(file.fileName()));
     if (!edit) findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->setText(tr("Ouvrir"));
-    suggestedXmp_ = file.completeBaseName() + ".xmp";
+    suggestedXmp_ = (file.completeBaseName().isEmpty() ? file.fileName() : file.completeBaseName()) + ".xmp";
     if (!edit) {
         suggestedXmp_ = file.absoluteDir().filePath(suggestedXmp_);
         if (!QFileInfo::exists(suggestedXmp_) && QFileInfo::exists(suggestedXmp_.chopped(3) + "XMP"))

@@ -38,6 +38,7 @@ public:
     img::CameraRaw settings() const; // avec la courbe du document, que le filtre garde
     void opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop, const img::RawCurve& curve, bool edit = false);
     const img::RawCrop& crop() const { return crop_; }
+    const QString& suggestedXmp() const { return suggestedXmp_; } // proposé par Enregistrer les paramètres
     void setSettings(const img::CameraRaw& s, bool record = true);
     void setRecipe(const img::CameraRaw& s, const img::RawCrop& crop); // les réglages et le cadrage, en un état d'historique
     // Plusieurs photos ouvertes ensemble : après un changement, et à la place de Rétablir l'ouverture (faux) ou les valeurs par défaut (vrai)

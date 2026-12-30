@@ -3,9 +3,11 @@
 #include "imageio.h"
 
 #include "orafile.h"
+#include "psdfiles.h"
 
 #include "core/imagefile.h"
 #include "core/nativepixels.h"
+#include "core/parallel.h"
 #include "core/zip.h"
 
 #include <QBuffer>
@@ -13,6 +15,7 @@
 #include <QFile>
 #include <QImage>
 #include <QImageReader>
+#include <QLocale>
 #include <QXmlStreamReader>
 
 #include <algorithm>
@@ -29,10 +32,8 @@ QString tr(const char* text) { return QCoreApplication::translate("Krita", text)
 
 constexpr const char* kMimetype = "application/x-krita";
 constexpr int kMaxSide = 300000;
-constexpr size_t kMaxPixelBytes = size_t(1) << 30;
 constexpr int kMaxNodes = 8192;
 constexpr size_t kMaxMaindoc = size_t(32) << 20;
-constexpr size_t kMaxLayerFile = size_t(1) << 30;
 constexpr size_t kMaxIcc = size_t(16) << 20;
 constexpr int kMaxDepth = 64;
 
@@ -199,7 +200,7 @@ struct Reader {
     img::Document* doc = nullptr;
     orafile::Warnings warnings;
     int nodes = 0;
-    size_t budget = kMaxPixelBytes;
+    uint64_t most = psdfiles::readBudget(), budget = most; // les pixels de tous les calques, d'après la mémoire libre
     QString error;
 
     std::optional<std::vector<uint8_t>> entry(const QString& name, size_t max)
@@ -210,12 +211,22 @@ struct Reader {
         return out;
     }
 
-    // Pose un fichier de tuiles dans write(rect, rgba droit) ; faux si une erreur est notée ; rien si le fichier manque
+    bool spend(uint64_t bytes)
+    {
+        if (bytes > budget) {
+            error = tr("les calques décodés dépassent les %1 qu'Imagine peut prendre en ce moment sur cet ordinateur").arg(QLocale().formattedDataSize(static_cast<qint64>(most)));
+            return false;
+        }
+        budget -= bytes;
+        return true;
+    }
+
+    // Pose un fichier de tuiles dans write(rect, rgba droit), qui en garde each octets par pixel ; faux si une erreur est notée ; rien si le fichier manque
     template<typename Write>
-    bool tiles(const QString& file, Space space, int dx, int dy, bool& found, Write write)
+    bool tiles(const QString& file, Space space, int dx, int dy, size_t each, bool& found, Write write)
     {
         found = false;
-        const auto bytes = entry(imageName + QStringLiteral("/layers/") + file, kMaxLayerFile);
+        const auto bytes = entry(imageName + QStringLiteral("/layers/") + file, static_cast<size_t>(most));
         if (!bytes) return error.isEmpty();
         found = true;
         TileFile f;
@@ -229,16 +240,11 @@ struct Reader {
         for (const TileFile::Tile& t : f.tiles)
             for (int ty = img::floorDiv(t.y + dy, img::kTile); ty <= img::floorDiv(t.y + dy + f.height - 1, img::kTile); ++ty)
                 for (int tx = img::floorDiv(t.x + dx, img::kTile); tx <= img::floorDiv(t.x + dx + f.width - 1, img::kTile); ++tx) backing.insert({tx, ty});
-        const size_t need = std::max(f.tiles.size() * static_cast<size_t>(f.width) * static_cast<size_t>(f.height) * 8,
-                                     backing.size() * static_cast<size_t>(img::kTile) * img::kTile * 8);
-        if (need > budget) {
-            error = tr("les calques décodés dépassent la limite de 1 Gio");
-            return false;
-        }
-        budget -= need;
+        if (!spend(std::max(f.tiles.size() * static_cast<uint64_t>(f.width) * static_cast<uint64_t>(f.height), backing.size() * static_cast<uint64_t>(img::kTile) * img::kTile) * each)) return false;
         std::vector<uint8_t> px, planar;
         std::vector<float> out(static_cast<size_t>(f.width) * static_cast<size_t>(f.height) * 4);
         for (const TileFile::Tile& t : f.tiles) {
+            img::cancellationPoint();
             if (!decodeTile(f, t, px, planar)) {
                 error = tr("%1 : tuile abîmée").arg(file);
                 return false;
@@ -302,7 +308,7 @@ struct Reader {
             const img::SampleType depth = doc->color.format.sample;
             bool found = false;
             std::vector<float> gray;
-            if (!tiles(m.filename + QStringLiteral(".pixelselection"), Space::Alpha8, dx + m.x, dy + m.y, found, [&](img::Rect r, const float* px) {
+            if (!tiles(m.filename + QStringLiteral(".pixelselection"), Space::Alpha8, dx + m.x, dy + m.y, img::sampleBytes(depth), found, [&](img::Rect r, const float* px) {
                     gray.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
                     for (size_t i = 0; i < gray.size(); ++i) gray[i] = px[i * 4];
                     img::writeCoverage(mask.pixels, depth, r, gray.data());
@@ -342,15 +348,20 @@ struct Reader {
                 if (n.filename.isEmpty()) {
                     warnings.layer(name, tr("le calque ne nomme pas de fichier de pixels ; il s'ouvre vide"));
                 } else {
+                    const size_t each = 4 * img::sampleBytes(doc->color.format.sample);
                     const img::DocumentColor* c = doc->color.format.plainRgb8() ? nullptr : &doc->color;
                     if (const auto d = defaultPixel(n.filename, space); d && std::any_of(d->begin(), d->end(), [](float v) { return v != 0; })) {
                         const img::Rect all = doc->bounds();
-                        std::vector<float> fill(static_cast<size_t>(all.w) * static_cast<size_t>(all.h) * 4);
+                        if (!spend(static_cast<uint64_t>(all.w) * static_cast<uint64_t>(all.h) * each)) return false;
+                        std::vector<float> fill(static_cast<size_t>(all.w) * static_cast<size_t>(std::min(all.h, img::kTile)) * 4);
                         for (size_t i = 0; i < fill.size(); i += 4) std::copy(d->begin(), d->end(), fill.begin() + static_cast<std::ptrdiff_t>(i));
-                        img::writeRgba(l.pixels, c, all, fill.data());
+                        for (int top = 0; top < all.h; top += img::kTile) {
+                            img::cancellationPoint();
+                            img::writeRgba(l.pixels, c, {0, top, all.w, std::min(img::kTile, all.h - top)}, fill.data());
+                        }
                     }
                     bool found = false;
-                    if (!tiles(n.filename, space, x, y, found, [&](img::Rect r, const float* px) { img::writeRgba(l.pixels, c, r, px); })) return false;
+                    if (!tiles(n.filename, space, x, y, each, found, [&](img::Rect r, const float* px) { img::writeRgba(l.pixels, c, r, px); })) return false;
                     if (!found) warnings.layer(name, tr("les pixels du calque manquent dans le fichier ; il s'ouvre vide"));
                 }
                 if (!masks(n, l, x, y)) return false;
@@ -472,7 +483,7 @@ bool readNode(QXmlStreamReader& x, Node& n, bool mask, int depth, int& count, QS
 bool preview(const img::ZipReader& zip, img::Document& doc, const QString& why, QString& error, QStringList* warnings)
 {
     std::string err;
-    const auto png = zip.read("mergedimage.png", kMaxLayerFile, &err);
+    const auto png = zip.read("mergedimage.png", static_cast<size_t>(psdfiles::readBudget()), &err);
     if (!png) {
         error = tr("document Krita invalide : %1, et l'image fusionnée manque").arg(why);
         return false;
@@ -582,7 +593,6 @@ bool decode(const QByteArray& bytes, img::Document& doc, QString& error, QString
     };
     int w = 0, h = 0;
     if (!side("width", w) || !side("height", h)) return fail(tr("la taille de l'image doit être un nombre entier de pixels de 1 à %1").arg(kMaxSide));
-    if (static_cast<size_t>(w) * static_cast<size_t>(h) * 8 > kMaxPixelBytes) return fail(tr("le canevas dépasse la limite de 1 Gio"));
     const QString imageName = a.value(QLatin1String("name")).trimmed().toString();
     const QString colorspace = a.value(QLatin1String("colorspacename")).trimmed().toString();
     const auto res = [&](const char* name) {

@@ -8,7 +8,10 @@
 #include "core/exif.h"
 #include "core/geometry.h"
 #include "core/gps.h"
+#include "core/parallel.h"
 #include "core/smartobject.h"
+#include "fileinfodialog.h"
+#include "mainwindow.h"
 #include "session.h"
 #include "windowplace.h"
 
@@ -27,6 +30,7 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QThread>
 #include <QTimer>
 #include <QCoreApplication>
 
@@ -538,6 +542,23 @@ void developInto(img::Document& doc, const Recipe& recipe, const img::RawCurve& 
     img::writeRgba(layer.pixels, &doc.color, area, pixels.data());
 }
 
+// Fait work hors du fil de la fenêtre quand elle est à l'écran, avec une boîte dont Annuler l'arrête ; faux : annulé, error vide, ou
+// la mémoire a manqué
+static bool aside(QWidget* parent, const QString& label, const QString& path, const std::function<void()>& work, QString& error)
+{
+    auto* window = qobject_cast<MainWindow*>(parent);
+    if (!window || !window->isVisible() || QThread::currentThread() != window->thread()) {
+        work();
+        return true;
+    }
+    bool cancelled = false;
+    const bool done = window->awaitAside(label.arg(QFileInfo(path).fileName()), work, cancelled, error);
+    if (cancelled) error.clear();
+    return done;
+}
+
+static QString readingLabel() { return MainWindow::tr("Lecture de « %1 »…"); }
+
 static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Document& doc, QString& error, QStringList* notes,
                     QWidget* parent, const Defaults& defaults, img::RawSource& source, const img::Document* previous = nullptr, const Recipe* recipe = nullptr,
                     bool* preview = nullptr)
@@ -549,17 +570,23 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
     img::Document result;
     const double dpi = previous ? previous->resolution : defaults.resolution * (defaults.cm ? 2.54 : 1.);
     img::RawCurve curve;
-    if (!decode(bytes, source.method, dpi, result, error, curve, source.cameraLook, notes)) {
-        if (!preview || !openPreview(bytes, dpi, doc, notes)) return false;
-        error.clear();
-        return *preview = true;
-    }
+    bool decoded = false;
+    Recipe start;
+    if (!aside(parent, readingLabel(), path, [&] {
+            decoded = decode(bytes, source.method, dpi, result, error, curve, source.cameraLook, notes);
+            if (decoded) {
+                if (!recipe && !previous) start = startingRecipe(path, bytes, [&] { return &result; }, defaults, true, notes);
+            } else if (preview && openPreview(bytes, dpi, doc, notes)) {
+                error.clear();
+                *preview = true;
+            }
+        }, error)) return false;
+    if (!decoded) return preview && *preview;
     auto& settings = source.settings;
     if (recipe) {
         settings = recipe->settings;
         source.crop = recipe->crop;
     } else if (!previous) {
-        const Recipe start = startingRecipe(path, bytes, [&] { return &result; }, defaults, true, notes);
         settings = start.settings;
         source.crop = start.crop;
     }
@@ -576,27 +603,32 @@ static bool develop(const QString& path, std::span<const uint8_t> bytes, img::Do
         source.crop = dlg.crop();
     }
     if (parent && !previous) rememberSettings(settings);
-    developInto(result, {settings, source.crop}, curve);
-    img::IccProfilePtr profile;
-    if (previous) profile = previous->color.profile;
-    else if (builtinSpace(defaults.profile)) profile = img::IccProfile::builtin(defaults.profile.toStdString());
-    else {
-        const auto& installed = colorui::installedProfiles();
-        if (std::ranges::any_of(installed, [&](const auto& p) { return p.path == defaults.profile && outputSpace(p); })) profile = img::resolveProfile(defaults.profile.toStdString());
-        if (!profile) {
-            profile = img::IccProfile::builtin("display-p3");
-            warn(QCoreApplication::translate("RawOpen", "Le profil choisi pour les photos RAW est introuvable : l'image s'ouvre en Display P3."));
-        }
-    }
-    // Le mode de rendu choisi vers le CMJN, la colorimétrie relative ailleurs
-    img::ConvertOptions how;
-    if (profile && profile->space() == img::IccSpace::Cmyk && (previous ? Defaults::load() : defaults).perceptual) how.intent = img::RenderingIntent::Perceptual;
-    if (profile && profile->bytes() != result.color.profile->bytes() && !img::convertToProfile(result, profile, how)) {
-        error = QCoreApplication::translate("RawOpen", "Conversion du profil RAW impossible.");
-        return false;
-    }
-    if (previous ? previous->color.format.sample == img::SampleType::U8 : defaults.depth == 8)
-        img::convertDepth(result, img::SampleType::U8, false, "", "");
+    bool converted = false;
+    const QString label = QCoreApplication::translate("RawOpen", "Développement de « %1 »…");
+    if (!aside(parent, label, path, [&] {
+            developInto(result, {settings, source.crop}, curve);
+            img::IccProfilePtr profile;
+            if (previous) profile = previous->color.profile;
+            else if (builtinSpace(defaults.profile)) profile = img::IccProfile::builtin(defaults.profile.toStdString());
+            else {
+                const auto& installed = colorui::installedProfiles();
+                if (std::ranges::any_of(installed, [&](const auto& p) { return p.path == defaults.profile && outputSpace(p); })) profile = img::resolveProfile(defaults.profile.toStdString());
+                if (!profile) {
+                    profile = img::IccProfile::builtin("display-p3");
+                    warn(QCoreApplication::translate("RawOpen", "Le profil choisi pour les photos RAW est introuvable : l'image s'ouvre en Display P3."));
+                }
+            }
+            // Le mode de rendu choisi vers le CMJN, la colorimétrie relative ailleurs
+            img::ConvertOptions how;
+            if (profile && profile->space() == img::IccSpace::Cmyk && (previous ? Defaults::load() : defaults).perceptual) how.intent = img::RenderingIntent::Perceptual;
+            if (profile && profile->bytes() != result.color.profile->bytes() && !img::convertToProfile(result, profile, how)) {
+                error = QCoreApplication::translate("RawOpen", "Conversion du profil RAW impossible.");
+                return;
+            }
+            if (previous ? previous->color.format.sample == img::SampleType::U8 : defaults.depth == 8)
+                img::convertDepth(result, img::SampleType::U8, false, "", "");
+            converted = true;
+        }, error) || !converted) return false;
     doc = std::move(result);
     return true;
 }
@@ -632,6 +664,24 @@ bool open(const QString& path, const QByteArray& data, img::Document& doc, QStri
         doc.restore({std::move(layer)}, 0);
     }
     return true;
+}
+
+bool readAside(const QString& path, QByteArray& bytes, QString& error, QWidget* parent)
+{
+    bool read = false;
+    return aside(parent, readingLabel(), path, [&] {
+        QFile file(path);
+        read = file.open(QIODevice::ReadOnly);
+        if (read) bytes = file.readAll();
+        if (file.error() != QFileDevice::NoError) error = file.errorString(), read = false;
+    }, error) && read;
+}
+
+bool openFile(const QString& path, img::Document& doc, QString& error, QStringList* notes, QWidget* parent, std::optional<Recipe>* series)
+{
+    QByteArray bytes;
+    return readAside(path, bytes, error, parent) && open(path, bytes, doc, error, notes, parent, false, series) &&
+           aside(parent, readingLabel(), path, [&] { readFileMetadata(path, {}, doc); }, error);
 }
 
 bool edit(Session* session, QWidget* parent, QString& error)

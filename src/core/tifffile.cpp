@@ -3,6 +3,7 @@
 #include "exif.h"
 #include "imagefile.h"
 #include "jpegpixels.h"
+#include "memory.h"
 #include "parallel.h"
 #include "psd/psd.h"
 #include "tifflayers.h"
@@ -1190,8 +1191,12 @@ bool encodeTiff(const FlatBands& given, const FileSink& sink, TiffCompression co
         if (error) *error = translate("core", "Impossible de convertir les calques TIFF dans cet ordre d’octets. Choisissez l’ordre Macintosh.");
         return false;
     }
-    FlatImage whole; // en mode séparé, chaque couche relit toute l'image : la garder une fois évite de la refondre
-    if (layout.planar) {
+    // En mode séparé, chaque couche relit toute l'image : la garder une fois évite de la refondre. Sauf si elle prend plus de
+    // la moitié de la mémoire libre
+    FlatImage whole;
+    const uint64_t pixels = static_cast<uint64_t>(given.head.width) * static_cast<uint64_t>(given.head.height);
+    const uint64_t free = layout.free || !layout.planar ? layout.free : measureMemory().available;
+    if (layout.planar && (!free || pixels * (image.head.format.pixelBytes() + 4 * image.head.extras.size()) <= free / 2)) {
         whole = image.whole();
         if (whole.px.empty()) return false;
         image = bandsOf(whole);

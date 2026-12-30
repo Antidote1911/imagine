@@ -12,6 +12,7 @@ struct DngScene {
     std::array<double, 3> neutral{1, 1, 1};
     int exposure = 0;
     bool xtrans = false; // mosaïque de 6 × 6 (xtransColor) au lieu de RGGB
+    unsigned width = 128, height = 96; // en RGGB
 };
 
 // Rouge, vert, bleu : 0, 1, 2
@@ -25,7 +26,7 @@ inline unsigned xtransColor(unsigned x, unsigned y)
 // list2 et list3 : les listes d'opérations du fichier (OpcodeList2 et 3), si elles ne sont pas vides
 inline std::vector<uint8_t> bayerDng(const std::vector<uint8_t>& list2 = {}, const std::vector<uint8_t>& list3 = {}, const DngScene& scene = {})
 {
-    const unsigned w = scene.xtrans ? 576 : 128, h = scene.xtrans ? 528 : 96, data = 1024; // LibRaw refuse une petite image X-Trans
+    const unsigned w = scene.xtrans ? 576 : scene.width, h = scene.xtrans ? 528 : scene.height, data = 1024; // LibRaw refuse une petite image X-Trans
     std::vector<uint8_t> bytes(data + w * h * 2 + list2.size() + list3.size());
     auto put = [&](size_t at, unsigned v, int n = 4) {
         for (int i = 0; i < n; ++i)

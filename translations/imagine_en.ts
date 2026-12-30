@@ -18543,6 +18543,10 @@ Do you want to continue?</translation>
         <source>%1 : 268 millions de pixels au plus.</source>
         <translation>%1: at most 268 million pixels.</translation>
     </message>
+    <message>
+        <source>Lecture de l&apos;historique de « %1 »…</source>
+        <translation>Reading the history of “%1”…</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -33220,6 +33224,14 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <source>Impossible d&apos;utiliser l&apos;outil Déplacement basé sur le contenu : la zone sélectionnée est vide.</source>
         <translation>Could not use the Content-Aware Move Tool because the selected area is empty.</translation>
     </message>
+    <message>
+        <source>Lecture annulée.</source>
+        <translation>Reading cancelled.</translation>
+    </message>
+    <message>
+        <source>Mémoire insuffisante.</source>
+        <translation>Not enough memory.</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>
@@ -41248,7 +41260,7 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
 </context>
 <context>
-    <name>krafile</name>
+    <name>Krita</name>
     <message>
         <source>en-tête de fichier de tuiles abîmé</source>
         <translation>damaged tile file header</translation>
@@ -41354,10 +41366,6 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>the image size must be a whole number of pixels from 1 to %1</translation>
     </message>
     <message>
-        <source>le canevas dépasse la limite de 1 Gio</source>
-        <translation>the canvas exceeds the 1 GiB limit</translation>
-    </message>
-    <message>
         <source>l&apos;espace de couleurs %1 de Krita n&apos;est pas encore pris en charge</source>
         <translation>the Krita color space %1 is not supported yet</translation>
     </message>
@@ -41377,16 +41385,9 @@ Data points must be set before measurements can be recorded.</translation>
         <source>les assistants de dessin et les images de référence ont été laissés de côté</source>
         <translation>drawing assistants and reference images were left out</translation>
     </message>
-</context>
-<context>
-    <name>krafile::Reader</name>
     <message>
         <source>%1 : taille de pixel %2 qui ne correspond pas à son espace de couleurs</source>
         <translation>%1: pixel size %2 does not match its color space</translation>
-    </message>
-    <message>
-        <source>les calques décodés dépassent la limite de 1 Gio</source>
-        <translation>the decoded layers exceed the 1 GiB limit</translation>
     </message>
     <message>
         <source>%1 : tuile abîmée</source>
@@ -41449,10 +41450,6 @@ Data points must be set before measurements can be recorded.</translation>
         <translation type="unfinished">groups nested too deeply</translation>
     </message>
     <message>
-        <source>plus de %1 calques</source>
-        <translation>more than %1 layers</translation>
-    </message>
-    <message>
         <source>les calques dans l&apos;espace de couleurs %1 de Krita ne sont pas pris en charge et ont été laissés de côté</source>
         <translation>layers in the Krita %1 color space are not supported and were left out</translation>
     </message>
@@ -41495,6 +41492,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>%1 de Krita ne sont pas encore pris en charge et ont été laissés de côté</source>
         <translation>Krita %1 are not supported yet and were left out</translation>
+    </message>
+    <message>
+        <source>les calques décodés dépassent les %1 qu&apos;Imagine peut prendre en ce moment sur cet ordinateur</source>
+        <translation>the decoded layers exceed the %1 Imagine can take on this computer right now</translation>
     </message>
 </context>
 <context>
@@ -42546,6 +42547,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Les données du capteur de ce fichier RAW ne sont pas prises en charge : l&apos;aperçu %3 de l&apos;appareil (%1 × %2 pixels, %4 bits) est ouvert à leur place.</source>
         <translation>The sensor data of this raw file is not supported: the camera&apos;s embedded %3 preview (%1 × %2 pixels, %4-bit) was opened instead.</translation>
+    </message>
+    <message>
+        <source>Développement de « %1 »…</source>
+        <translation>Developing “%1”…</translation>
     </message>
 </context>
 <context>

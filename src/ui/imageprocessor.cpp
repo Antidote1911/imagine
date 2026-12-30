@@ -353,13 +353,10 @@ ProcessorReport processImages(const ImageProcessorSettings& st, const std::vecto
     // Ouvrir le premier RAW lisible avant toute écriture, même si d’autres formats le précèdent.
     std::optional<rawio::Recipe> recipe;
     const auto raw = [&](const ProcessorSource& src, img::Document& doc, QString& error) {
-        QFile file(src.path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            error = file.errorString();
-            return false;
-        }
+        QByteArray bytes;
+        if (!rawio::readAside(src.path, bytes, error, parent)) return false;
         QStringList notes;
-        const bool ok = rawio::open(src.path, file.readAll(), doc, error, &notes, parent, false, &recipe);
+        const bool ok = rawio::open(src.path, bytes, doc, error, &notes, parent, false, &recipe);
         note(src.path, notes);
         return ok;
     };

@@ -408,7 +408,7 @@ std::vector<uint8_t> encodeJp2(const FlatImage& f, int quality, std::string& err
     return encodeJp2Bands(whole ? bandsOf(f) : FlatBands{f.described(), {}}, quality, error);
 }
 
-std::vector<uint8_t> encodeJp2Bands(const FlatBands& bands, int quality, std::string& error)
+std::vector<uint8_t> encodeJp2Bands(const FlatBands& bands, int quality, std::string& error, uint64_t free)
 {
     const FlatImage& f = bands.head;
     const auto bad = [&]() -> std::vector<uint8_t> {
@@ -426,11 +426,16 @@ std::vector<uint8_t> encodeJp2Bands(const FlatBands& bands, int quality, std::st
         c.h = f.height;
         c.prec = deep ? 16 : 8;
     }
-    Image image(opj_image_create(count, components.data(), colors == 1 ? OPJ_CLRSPC_GRAY : OPJ_CLRSPC_SRGB), opj_image_destroy);
+    // D'un seul tenant, OpenJPEG garde l'image et sa transformée, à quatre octets par valeur chacune
+    constexpr int kSide = 2048;
+    if (!free) free = measureMemory().available;
+    const uint64_t whole = uint64_t(f.width) * uint64_t(f.height) * uint64_t(count) * 8;
+    const bool tiled = free && whole > free / 2 && (f.width > kSide || f.height > kSide);
+    Image image((tiled ? opj_image_tile_create : opj_image_create)(count, components.data(), colors == 1 ? OPJ_CLRSPC_GRAY : OPJ_CLRSPC_SRGB), opj_image_destroy);
     if (!image) return bad();
     image->x1 = f.width;
     image->y1 = f.height;
-    {
+    if (!tiled) {
         FlatImage band;
         for (int y = 0; y < f.height; y += kFlatBand) {
             if (!bands.rows(y, std::min(kFlatBand, f.height - y), band)) return bad();
@@ -455,10 +460,44 @@ std::vector<uint8_t> encodeJp2Bands(const FlatBands& bands, int quality, std::st
     parameters.cp_disto_alloc = 1;
     parameters.tcp_mct = colors == 3;
     parameters.irreversible = quality < 100;
+    if (tiled) {
+        parameters.tile_size_on = OPJ_TRUE;
+        parameters.cp_tdx = parameters.cp_tdy = kSide;
+    }
     parameters.tcp_rates[0] = quality >= 100 ? 0.f : std::exp2((100.f - std::max(quality, 1)) / 15.f);
     if (!codec || !stream || !opj_setup_encoder(codec.get(), &parameters, image.get())) return bad();
     opj_codec_set_threads(codec.get(), std::clamp(opj_get_num_cpus(), 1, 8));
-    if (!opj_start_compress(codec.get(), image.get(), stream.get()) || !opj_encode(codec.get(), stream.get()) ||
+    if (!opj_start_compress(codec.get(), image.get(), stream.get())) return bad();
+    if (tiled) {
+        const size_t bytes = deep ? 2 : 1, across = (size_t(f.width) + kSide - 1) / kSide, unit = size_t(count) * bytes;
+        std::vector<uint8_t> strip(size_t(f.width) * size_t(std::min(kSide, f.height)) * unit), tile; // couche après couche dans chaque rangée
+        FlatImage band;
+        for (int y0 = 0; y0 < f.height; y0 += kSide) {
+            const int h = std::min(kSide, f.height - y0);
+            for (int y = 0; y < h; y += kFlatBand) {
+                const int n = std::min(kFlatBand, h - y);
+                if (!bands.rows(y0 + y, n, band)) return bad();
+                parallelRows(n, band.pixels() * unit, [&](int i) {
+                    const uint8_t* p = band.at(size_t(i) * size_t(f.width));
+                    uint8_t* o = strip.data() + size_t(y + i) * size_t(f.width) * unit;
+                    const size_t step = band.format.pixelBytes();
+                    for (int c = 0; c < count; ++c)
+                        for (int x = 0; x < f.width; ++x, o += bytes) std::memcpy(o, p + size_t(x) * step + size_t(c) * bytes, bytes);
+                });
+            }
+            for (size_t t = 0; t < across; ++t) {
+                cancellationPoint();
+                const size_t x0 = t * kSide, w = std::min(size_t(kSide), size_t(f.width) - x0);
+                tile.resize(w * size_t(h) * unit);
+                uint8_t* o = tile.data();
+                for (size_t c = 0; c < size_t(count); ++c)
+                    for (int y = 0; y < h; ++y, o += w * bytes) std::memcpy(o, strip.data() + (size_t(y) * size_t(count) + c) * size_t(f.width) * bytes + x0 * bytes, w * bytes);
+                const auto k = OPJ_UINT32(size_t(y0 / kSide) * across + t);
+                if (!opj_write_tile(codec.get(), k, tile.data(), OPJ_UINT32(tile.size()), stream.get())) return bad();
+            }
+        }
+    }
+    if ((!tiled && !opj_encode(codec.get(), stream.get())) ||
         !opj_end_compress(codec.get(), stream.get()) || mem.output.empty()) return bad();
     return container(f, mem.output);
 }

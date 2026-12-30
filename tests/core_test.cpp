@@ -33435,6 +33435,46 @@ static void testExtrude()
     const auto at = [&](const img::FloatImage& im, int x, int y) { return im[static_cast<size_t>(y * w + x) * 4]; };
     CHECK(at(pyr, 15, 3) > at(pyr, 15, 27)); // face haute plus claire que face basse dans la case 0..30
     CHECK(at(pyr, 3, 15) > at(pyr, 27, 15));
+    // Clarté des quatre faces mesurée sur un gris 128 à 30 de profondeur, à toute taille de case (PhotoCraft #29799)
+    for (const float size : {16.f, 32.f}) {
+        img::FloatImage grey(64 * 64 * 4, 128 / 255.f);
+        for (size_t i = 3; i < grey.size(); i += 4) grey[i] = 1;
+        img::extrude(grey, 64, 64, {.pyramids = true, .size = size, .depth = 30, .levelBased = true});
+        const auto level = [&](float x, float y) { return grey[static_cast<size_t>(static_cast<int>(y) * 64 + static_cast<int>(x)) * 4] * 255; };
+        const float mid = size / 2;
+        CHECK(std::abs(level(mid, 1) - 149) <= 2 && std::abs(level(1, mid) - 111) <= 2 && std::abs(level(size - 2, mid) - 102) <= 2 &&
+              std::abs(level(mid, size - 2) - 95) <= 2);
+    }
+    // La pointe s'écarte du centre de l'image, de 5 pixels pour une profondeur de 10 à 80 pixels du centre, de 10 pour 20 ; à 255,
+    // les faces restent distinctes, jamais noires, et la case voisine ne change pas
+    {
+        const int n = 256;
+        const auto corner = [&](float depth, float value) {
+            img::FloatImage p(static_cast<size_t>(n * n) * 4, 0);
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x) {
+                    float* o = &p[static_cast<size_t>(y * n + x) * 4];
+                    if (x >= 192 && x < 224 && y >= 192 && y < 224) o[0] = o[1] = o[2] = value;
+                    o[3] = 1;
+                }
+            img::extrude(p, n, n, {.pyramids = true, .size = 32, .depth = depth, .levelBased = true});
+            return p;
+        };
+        const auto value = [&](const img::FloatImage& p, int x, int y) { return p[static_cast<size_t>(y * n + x) * 4]; };
+        const auto tip = [&](float depth) { // le long de la diagonale, la face du haut ou de la gauche s'arrête à la pointe
+            const img::FloatImage p = corner(depth, 1);
+            const float far = value(p, 222, 207); // la face droite
+            int x = 193;
+            while (x < 223 && std::abs(value(p, x, x) - far) > 0.02f && value(p, x, x) != value(p, 208, 222)) ++x;
+            return x - 208;
+        };
+        CHECK(std::abs(tip(10) - 5) <= 2 && std::abs(tip(20) - 10) <= 2);
+        const img::FloatImage high = corner(255, 0.5f);
+        std::set<int> levels;
+        for (int y = 192; y < 224; ++y)
+            for (int x = 192; x < 224; ++x) levels.insert(static_cast<int>(std::lround(value(high, x, y) * 255)));
+        CHECK(levels.size() == 4 && *levels.begin() > 0 && value(high, 191, 200) == 0 && value(high, 224, 223) == 0);
+    }
     img::FloatImage blk = px;
     img::ExtrudeSpec b;
     b.solidFront = true;
@@ -34860,6 +34900,14 @@ static void testVariables()
     CHECK(readDataSets(vars, "DataSet,Title,Badge,Photo\nUn,A,true,p\nTrois,B,true,q\n", {false, true, 0}, sets, pb));
     CHECK(sets.size() == 2 && sets[0].name == "Ensemble de données 3" && sets[1].name == "Trois");
     vars.dataSets.clear();
+    // Deux lignes d'un même fichier n'ont pas le même nom : le suivant libre, sans refus
+    CHECK(readDataSets(vars, "DataSet,Title,Badge,Photo\nEnsemble de données 2,A,true,p\nUn,B,true,q\nUn,C,true,r\n\" \",D,true,s\n", {true, true, 0}, sets, pb));
+    CHECK(sets.size() == 4 && sets[0].name == "Ensemble de données 2" && sets[1].name == "Un" && sets[2].name == "Ensemble de données 3" && sets[3].name == "Ensemble de données 4");
+    CHECK(readDataSets(vars, "DataSet,Title,Badge,Photo\nEnsemble de données 2,A,true,p\n\" \",B,true,q\n", {true, true, 0}, sets, pb) && sets[1].name == "Ensemble de données 3");
+    // Une tabulation entre guillemets n'est pas un séparateur
+    Variables tabbed;
+    tabbed.defs = {{"A\tB", 1, VarKind::Text}, {"C", 2, VarKind::Text}};
+    CHECK(readDataSets(tabbed, "\"A\tB\",C\nx,y\n", {}, sets, pb) && sets.size() == 1 && sets[0].get("C")->text == "y");
     // Refus
     CHECK(!readDataSets(vars, " \n\n", {}, sets, pb) && pb.kind == K::EmptyFile);
     CHECK(!readDataSets(vars, "Title,Badge\nA,true\n", {}, sets, pb) && pb.kind == K::TooFewNames);
@@ -43002,6 +43050,20 @@ static void testJp2Files()
                            }};
     const auto file = encodeJp2Bands(source, 100, error);
     CHECK(asked == kFlatBand && file == encodeJp2(f, 100, error));
+    // Écrite en tuiles de 2 048 quand la mémoire manque : les mêmes pixels, au bord aussi
+    const auto tiled = encodeJp2Bands(source, 100, error, 1);
+    CHECK(tiled != file && decodeJp2(tiled, back, error) && back.px == f.px && back.icc == f.icc);
+    for (const auto& [w, h] : {std::pair{2051, 40}, std::pair{33, 2049}}) {
+        FlatImage edge;
+        CHECK(edge.allocate(w, h, {ColorMode::Rgb, SampleType::U16}));
+        edge.alpha = true;
+        uint32_t seed = 3;
+        for (uint8_t& v : edge.px) v = uint8_t((seed = seed * 1664525u + 1013904223u) >> 24);
+        const auto small = encodeJp2Bands(bandsOf(edge), 100, error, 1);
+        CHECK(decodeJp2(small, back, error) && back.px == edge.px && back.alpha);
+        const auto light = encodeJp2Bands(bandsOf(edge), 70, error, 1);
+        CHECK(light.size() < small.size() && decodeJp2(light, back, error) && back.width == w && back.height == h);
+    }
     int next = 0;
     bool same = true;
     const FlatSink to{[&](const FlatImage& h) { return h.width == 4111 && h.height == 4500 && h.icc == f.icc && !h.alpha; },
@@ -48516,6 +48578,17 @@ static void testFilesByBands()
                         std::vector<uint8_t> classic, large;
                         TiffLayout layout{planar, order};
                         CHECK(encodeTiff(bands, memorySink(classic), c, pyramid, nullptr, layout) && !wide(classic));
+                        // Couches séparées sans la mémoire de garder l'image entière : relue à chaque couche, les mêmes octets
+                        if (planar) {
+                            size_t rows = 0;
+                            FlatBands counted = bands;
+                            counted.rows = [&](int y, int n, FlatImage& out) { return rows += static_cast<size_t>(n), bands.rows(y, n, out); };
+                            TiffLayout tight = layout;
+                            tight.free = 1;
+                            std::vector<uint8_t> same;
+                            CHECK(encodeTiff(counted, memorySink(same), c, pyramid, nullptr, tight) && same == classic);
+                            CHECK(rows >= static_cast<size_t>(bands.head.height) * static_cast<size_t>(bands.head.format.colors()));
+                        }
                         layout.most = 100000;
                         CHECK(encodeTiff(bands, memorySink(large), c, pyramid, nullptr, layout) && wide(large));
                         FlatImage a, b;
