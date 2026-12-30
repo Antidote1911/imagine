@@ -48309,6 +48309,17 @@ static void testFilesByBands()
                         std::vector<uint8_t> classic, large;
                         TiffLayout layout{planar, order};
                         CHECK(encodeTiff(bands, memorySink(classic), c, pyramid, nullptr, layout) && !wide(classic));
+                        // Couches séparées sans la mémoire de garder l'image entière : relue à chaque couche, les mêmes octets
+                        if (planar) {
+                            size_t rows = 0;
+                            FlatBands counted = bands;
+                            counted.rows = [&](int y, int n, FlatImage& out) { return rows += static_cast<size_t>(n), bands.rows(y, n, out); };
+                            TiffLayout tight = layout;
+                            tight.free = 1;
+                            std::vector<uint8_t> same;
+                            CHECK(encodeTiff(counted, memorySink(same), c, pyramid, nullptr, tight) && same == classic);
+                            CHECK(rows >= static_cast<size_t>(bands.head.height) * static_cast<size_t>(bands.head.format.colors()));
+                        }
                         layout.most = 100000;
                         CHECK(encodeTiff(bands, memorySink(large), c, pyramid, nullptr, layout) && wide(large));
                         FlatImage a, b;
