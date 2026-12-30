@@ -1754,6 +1754,7 @@ public:
     void moveGuide(int i, double position, const QString& label);
     void setGuides(std::vector<img::Guide> guides, const QString& label);
     void removeGuides(std::vector<int> indices, const QString& label);
+    void restoreSlices(std::vector<img::Slice> slices); // après un geste abandonné : aucune étape
     void setSlicesLocked(bool on) { slicesLocked_ = on; }
     bool quickSelection(const std::vector<QPointF>& points, float size, bool allLayers, img::Mask::Op op, bool enhanceEdge = false);
     // Gomme magique (règle de PhotoCraft) : efface la zone de la baguette autour de at ; l'arrière-plan devient

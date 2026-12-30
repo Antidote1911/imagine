@@ -2073,8 +2073,8 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
     // (PhotoCraft #27962)
     if (!printed && !crop && canvas->proofColors() && !mask && !s->editingFilterMask() && s->alphaTarget() < 0 && s->allColorsTargeted()) target += QLatin1Char('/') + proofName(canvas->viewColor());
     if (!printed && s->converting()) target += QLatin1Char('/') + tr("Aperçu");
-    // L'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
-    const bool unnamed = layer && layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted());
+    // Sans calque actif, aucun nom ; l'arrière-plan n'est nommé que parmi d'autres calques, l'image entière pour cible (PhotoCraft #27816)
+    const bool unnamed = !layer || (layer->background && !mask && !s->editingFilterMask() && (s->doc().layerCount() == 1 || !s->allColorsTargeted()));
     // Seule la vue étirée porte la mention, jamais le nom du document imprimé (PhotoCraft #27921).
     QString modified;
     if (!printed && canvas->viewStretch() != 1.) modified = QLatin1Char(' ') + tr("[mis à l'échelle]");
@@ -2089,7 +2089,7 @@ QString MainWindow::tabTitle(CanvasWidget* canvas, bool printed) const
         if (channel.quickMask && color.format.mode == img::ColorMode::Indexed) return tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, named + name, modified);
         return tr("%1 @ %2 % (%3/%4)%5").arg(viewTitle(canvas), zoom, named + name, QString::number(bits) + (s->allInks() ? QStringLiteral("…") : QString()), modified);
     }
-    return !crop && (several || unnamed || !layer) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
+    return !crop && (several || unnamed) ? tr("%1 @ %2 % (%3)%4").arg(viewTitle(canvas), zoom, target, modified)
                                         : tr("%1 @ %2 % (%3, %4)%5").arg(viewTitle(canvas), zoom, crop ? tr("Aperçu du recadrage") : layer ? QString::fromStdString(layer->name) : QString(), target, modified);
 }
 
