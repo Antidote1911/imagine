@@ -1457,6 +1457,8 @@ public:
     // Filtre appliqué tout de suite à la cible (calque ou masque), un état d'historique
     bool applyFilterNow(const Filter& filter, const QString& label, bool layerCopy = false,
                         const std::optional<img::Displacement>& displacement = {});
+    // Le filtre d'une commande, sur le calque, le masque ou la couche d'un grand document, finira dans un autre fil (changeWhole)
+    bool changesTargetLate() const;
     void previewFilter(const Filter& filter);
     // L'aperçu calculé dans un autre fil (LivePreview) : la cible sans l'aperçu, ou rien s'il doit passer par previewFilter ;
     // puis chaque résultat, avec la zone qu'il change
@@ -2284,6 +2286,7 @@ private:
     img::Rect fillTarget(img::Plane& target, const std::function<img::Rect(const img::Rect&)>& paint, const img::Mask& area);
     img::Rect fillTarget(img::Plane& target, const img::ToolColor& color, const img::Mask& area, const img::FillOptions& options);
     bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
+    bool changeTarget(const Filter& filter, const QString& label);
     struct FadeSource {
         int step;
         const img::Plane *before, *after; // dans l'historique, pour la durée de l'aperçu
