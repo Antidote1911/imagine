@@ -327,7 +327,6 @@ private:
     std::shared_ptr<T> part_;
 };
 
-// Un passage du trait : son chemin, et ce qu'il a couvert. La symétrie en ajoute un par copie
 // Case Pas décochée : un tampon toutes les 8 ms du trait, quelle que soit la distance, sans jamais en poser deux à moins d'un
 // demi-pixel en moyenne (PhotoCraft, SPEED_SPACING_MS). Un segment sans horodatage garde l'espacement en distance.
 class SpeedSpacing {
@@ -360,6 +359,7 @@ private:
 // recouvrement à l'écart, comme dans Photoshop (PhotoCraft #9916)
 std::vector<double> previewTimes(const std::vector<std::array<float, 2>>& points, double size);
 
+// Un passage du trait : son chemin, et ce qu'il a couvert. La symétrie en ajoute un par copie
 struct BrushPass {
 protected:
     using Coverage = std::array<uint16_t, kTile * kTile>;
