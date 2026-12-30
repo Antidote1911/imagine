@@ -1,0 +1,95 @@
+#include "common.h"
+
+#include "textrender.h"
+#include "typefields.h"
+#include "typetaskbar.h"
+
+#include <QFontDatabase>
+#include <QStatusBar>
+
+class UiTest488ObjetsA : public UiTests {
+    Q_OBJECT
+
+    static CanvasWidget* open(MainWindow& w, int width = 600, int height = 400)
+    {
+        w.resize(1800, 900);
+        w.show();
+        if (!QTest::qWaitForWindowExposed(&w)) return nullptr;
+        CanvasWidget* c = w.newDocument(width, height, true);
+        if (!QTest::qWaitFor([&] { return c->width() > 100; })) return nullptr;
+        w.command(QStringLiteral("view.actualPixels"))->trigger();
+        c->setFocus();
+        return c;
+    }
+    static void drag(CanvasWidget* c, QPointF a, QPointF b)
+    {
+        const auto mouse = [c](QEvent::Type type, QPointF doc) {
+            const QPointF p = c->fromDoc(doc);
+            QMouseEvent e(type, p, c->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(c, &e);
+        };
+        mouse(QEvent::MouseButtonPress, a);
+        mouse(QEvent::MouseMove, (a + b) / 2);
+        mouse(QEvent::MouseMove, b);
+        mouse(QEvent::MouseButtonRelease, b);
+    }
+    static img::TextContent content(const std::string& text, float size, std::array<double, 6> m = {1, 0, 0, 1, 60, 180})
+    {
+        img::TextContent t;
+        t.text = text;
+        t.size = size;
+        t.m = m;
+        return t;
+    }
+    static int addText(Session* s, const img::TextContent& t)
+    {
+        const int i = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        return i;
+    }
+
+private slots:
+    // Vu à l'écran : le menu des familles donnait la moitié de sa hauteur à la case « polices similaires », et coupait les exemples
+    void familyListRoom488()
+    {
+        TypeFields::FamilyBox box;
+        box.view()->setMinimumWidth(340);
+        box.resize(190, 28);
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        QVERIFY(box.view()->window()->width() >= 340);
+        box.showPopup();
+        QApplication::processEvents();
+        auto* similar = box.view()->window()->findChild<QCheckBox*>(QStringLiteral("similarFonts"));
+        QVERIFY(similar && similar->isVisible());
+        QCOMPARE(similar->parentWidget()->height(), similar->parentWidget()->sizeHint().height());
+        QVERIFY(similar->parentWidget()->autoFillBackground());
+        const int row = box.view()->sizeHintForRow(0);
+        QVERIFY2(box.view()->viewport()->height() >= std::min(box.count(), box.maxVisibleItems()) * row - 2, qPrintable(QString::number(box.view()->viewport()->height())));
+        box.hidePopup();
+    }
+
+    // Vu à l'écran : avec des polices récentes en tête, la première ouverture ne montrait pas la famille du texte
+    void familyListShowsCurrent488()
+    {
+        QSettings settings;
+        const QVariant before = settings.value(QStringLiteral("fonts/recent"));
+        const auto put = qScopeGuard([&] { settings.setValue(QStringLiteral("fonts/recent"), before); });
+        TypeFields::FamilyBox box;
+        if (box.count() < 3 * box.maxVisibleItems()) QSKIP("trop peu de polices");
+        settings.setValue(QStringLiteral("fonts/recent"), QStringList{box.itemText(box.count() - 1)});
+        box.setCurrentFont(QFont(box.itemText(box.count() / 2)));
+        const QString family = box.currentText();
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        box.showPopup();
+        QApplication::processEvents();
+        const QModelIndex now = box.view()->currentIndex();
+        QCOMPARE(now.data().toString(), family);
+        QVERIFY(box.view()->viewport()->rect().contains(box.view()->visualRect(now).center()));
+        box.hidePopup();
+    }
+};
+
+static const UiTestsIn<UiTest488ObjetsA> registered;
+#include "test_488_objetsa.moc"

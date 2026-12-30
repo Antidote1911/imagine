@@ -330,7 +330,9 @@ FamilyBox::FamilyBox(QWidget* parent) : QFontComboBox(parent), line_(new QWidget
         if (const QString family = itemText(i); !stepping_ && !family.isEmpty()) noteRecent(family);
     });
     // Sous la liste, dans son menu
-    auto* foot = new QWidget;
+    auto* foot = foot_ = new QWidget;
+    foot->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed); // la liste garde toute la hauteur
+    foot->setAutoFillBackground(true); // sur le fond d'un menu, la case se confondrait avec lui
     auto* row = new QHBoxLayout(foot);
     row->setContentsMargins(6, 2, 6, 2);
     similar_ = new QCheckBox(QCoreApplication::translate("TypeFields", "Afficher les polices similaires"));
@@ -498,7 +500,28 @@ void FamilyBox::showPopup()
     }
     showRecents();
     QFontComboBox::showPopup();
+    // Qt compte la hauteur des seules lignes : la case s'y ajoute, s'il reste de la place en bas de l'écran
+    if (QWidget* list = view()->window(); list != window() && list->isVisible()) {
+        const int more = foot_->sizeHint().height(), top = mapToGlobal(QPoint()).y();
+        const QRect room = screen()->availableGeometry();
+        if (list->y() < top && list->y() - more >= room.top()) list->move(list->x(), list->y() - more), list->resize(list->width(), list->height() + more);
+        else if (list->y() >= top && list->geometry().bottom() + more <= room.bottom()) list->resize(list->width(), list->height() + more);
+    }
+    // La liste s'ouvre sur la famille du texte : les lignes ajoutées en tête la lui font oublier la première fois
+    if (const QModelIndex now = model()->index(currentIndex(), modelColumn(), rootModelIndex()); now.isValid()) {
+        view()->setCurrentIndex(now);
+        view()->scrollTo(now, QAbstractItemView::PositionAtCenter);
+    }
     placeLine();
+}
+
+bool FamilyBox::event(QEvent* e)
+{
+    const bool done = QFontComboBox::event(e);
+    // Qt fige la liste aux cinq tiers du champ : un champ étroit couperait les exemples
+    if (e->type() == QEvent::Resize && view()->window() != window())
+        view()->window()->setFixedWidth(std::max(width() * 5 / 3, view()->minimumWidth() + 2));
+    return done;
 }
 
 void FamilyBox::showRecents()
