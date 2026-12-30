@@ -20,6 +20,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -884,12 +885,33 @@ class TipGrid : public QListWidget {
 public:
     std::function<void()> sync;
     bool pencil = false;
+    bool reveal = false; // la forme choisie reste à montrer
+
+    // La grille montre une fois la forme choisie, même prise pendant qu'elle était cachée ; passer à un outil sans forme
+    // prédéfinie puis revenir garde le défilement fait à la main (PhotoCraft #28355)
+    void note(Tool tool, const std::optional<std::pair<std::string, int>>& preset)
+    {
+        if (!preset) {
+            if (seen_ && seen_->first != tool) bare_ = tool;
+            else {
+                seen_.reset();
+                reveal = false;
+            }
+            return;
+        }
+        if (std::exchange(bare_, std::nullopt) == tool || !seen_ || seen_->second != *preset) reveal = true;
+        seen_ = {tool, *preset};
+    }
 
     void showEvent(QShowEvent* e) override
     {
         sync();
         QListWidget::showEvent(e);
     }
+
+private:
+    std::optional<std::pair<Tool, std::pair<std::string, int>>> seen_;
+    std::optional<Tool> bare_; // outil sans forme prédéfinie montré depuis
 };
 
 bool sameEntry(const img::BrushSettings& a, const img::BrushSettings& b, bool compareSize = true)
@@ -947,8 +969,12 @@ QListWidget* BrushSettingsPanel::tipGrid(bool secondary)
     tips->sync = [this, tips, secondary, fill] {
         const bool pencil = !secondary && tools_->tool == Tool::Pencil;
         if (!tips->count() || tips->pencil != pencil) {
+            if (!tips->count()) tips->reveal = true;
+            const int scrolled = tips->verticalScrollBar()->value();
             tips->pencil = pencil;
             fill();
+            tips->doItemsLayout();
+            tips->verticalScrollBar()->setValue(scrolled);
         }
         if (secondary) return;
         // La pointe choisie, même après avoir changé la taille d'une pointe échantillonnée (PhotoCraft #28354).
@@ -963,9 +989,18 @@ QListWidget* BrushSettingsPanel::tipGrid(bool secondary)
             }
             if (b.tip && picked && sameEntry(tip, picked->brush) && sameEntry(tip, b, false)) row = i;
         }
-        if (tips->currentRow() != row) tips->setCurrentRow(row);
+        if (tips->currentRow() != row) {
+            tips->setAutoScroll(false);
+            tips->setCurrentRow(row);
+            tips->setAutoScroll(true);
+        }
+        if (std::exchange(tips->reveal, false) && row >= 0) tips->scrollToItem(tips->item(row));
     };
-    readers_.push_back([tips] { if (tips->isVisible()) tips->sync(); });
+    readers_.push_back([this, tips] {
+        const int preset = currentPreset();
+        tips->note(tools_->tool, preset < 0 ? std::nullopt : std::optional(std::pair(tools_->brushPreset(), tools_->brushPresetRank(tools_->tool))));
+        if (tips->isVisible()) tips->sync();
+    });
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, tips, [tips] {
         tips->clear();
         if (tips->isVisible()) tips->sync();
