@@ -70,7 +70,7 @@ const std::array kTools{
     ToolInfo{Tool::Eraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme"), "eraser", 'E', true},
     ToolInfo{Tool::BackgroundEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme d'arrière-plan"), "eraser-background", 'E', true},
     ToolInfo{Tool::MagicEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme magique"), "eraser-magic", 'E', true},
-    ToolInfo{Tool::Gradient, QT_TRANSLATE_NOOP("Tools", "Outil Dégradé"), "blend", 'G', true},
+    ToolInfo{Tool::Gradient, QT_TRANSLATE_NOOP("Tools", "Outil Dégradé"), "gradient", 'G', true},
     ToolInfo{Tool::PaintBucket, QT_TRANSLATE_NOOP("Tools", "Outil Pot de peinture"), "paint-bucket", 'G', true},
     ToolInfo{Tool::OutlineFill, QT_TRANSLATE_NOOP("Tools", "Outil Remplissage de contour"), "outline-fill", 'G', true},
     ToolInfo{Tool::Blur, QT_TRANSLATE_NOOP("Tools", "Outil Flou"), "droplet", 0, true},
