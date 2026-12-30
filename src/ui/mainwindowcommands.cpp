@@ -2011,7 +2011,11 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  name->setObjectName(QStringLiteral("pixelAspectName"));
                  name->setMaxLength(1024);
                  name->selectAll();
-                 auto* factor = new QDoubleSpinBox;
+                 // Rien ne retient OK : une décimale de trop s'arrondit, hors de la plage la limite la plus proche, un champ
+                 // vide la plus petite (PhotoCraft #27906)
+                 QDoubleSpinBox* factor = AdjustDialog::numberField();
+                 factor->setProperty("roundsTyped", true);
+                 factor->setCorrectionMode(QAbstractSpinBox::CorrectToNearestValue);
                  factor->setObjectName(QStringLiteral("pixelAspectFactor"));
                  factor->setRange(0.1, 10);
                  factor->setDecimals(3);

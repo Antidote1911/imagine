@@ -165,8 +165,105 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Flou optimisé donne ses limites en dixièmes (PhotoCraft #31997)
+    void smartBlurAlert()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 20, 20}, {200, 60, 160, 255});
+        s->notifyPixels(s->docRect());
+        QStringList told;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            for (auto* field : dlg->findChildren<QDoubleSpinBox*>()) {
+                if (field->property("rangeAlert").toString() != QStringLiteral("Flou optimisé")) continue;
+                auto* edit = field->findChild<QLineEdit*>();
+                edit->selectAll();
+                QTest::keyClicks(edit, QStringLiteral("200"));
+                field->interpretText();
+                QMessageBox* box = nullptr;
+                QTRY_VERIFY((box = dlg->findChild<QMessageBox*>(QStringLiteral("rangeAlert"))));
+                told << box->windowTitle() + u'|' + box->text();
+                QCOMPARE(field->value(), 100.);
+                delete box;
+            }
+        });
+        w.command(QStringLiteral("filter.blur.smartBlur"))->trigger();
+        const QLocale plain;
+        const QString text = QStringLiteral("Flou optimisé|Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.").arg(plain.toString(0.1, 'f', 1), plain.toString(100., 'f', 1));
+        QCOMPARE(told, (QStringList{text, text}));
+        s->setUnsaved(false);
+    }
 
+    // Le curseur Effilé du Flou de tracé a 20 % en son milieu (PhotoCraft #31527)
+    void pathBlurTaper()
+    {
+        QSettings().remove(QStringLiteral("filter/blurGallery"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/blurGallery")); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(80, 60, true)->session();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 40, 30}, {200, 60, 160, 255});
+        s->notifyPixels(s->docRect());
+        bool done = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            auto* field = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("galleryTaper"));
+            QVERIFY(field);
+            ScaledSlider* slider = nullptr;
+            for (auto* one : dlg->findChildren<ScaledSlider*>())
+                if (one->scale() == TrackScale::PathTaper) slider = one;
+            QVERIFY(slider && slider->isVisible());
+            field->setValue(75);
+            QCOMPARE(slider->value(), 75);
+            QTest::mouseClick(slider, Qt::LeftButton, {}, slider->rect().center());
+            QVERIFY2(std::abs(field->value() - 20) <= 1, qPrintable(QString::number(field->value())));
+            QCOMPARE(trackPosition(TrackScale::PathTaper, 60, 0, 100), .75);
+            done = true;
+        });
+        w.command(QStringLiteral("filter.blurGallery.pathBlur"))->trigger();
+        QVERIFY(done);
+        s->setUnsaved(false);
+    }
 
+    // Proportions des pixels : un nombre mal tapé ne retient pas OK ; il s'arrondit au millième ou prend la limite (PhotoCraft #27906)
+    void pixelAspectTyping()
+    {
+        const auto key = QStringLiteral("view/pixelAspects");
+        const QVariant saved = QSettings().value(key);
+        const auto restore = qScopeGuard([&] { saved.isValid() ? QSettings().setValue(key, saved) : QSettings().remove(key); });
+        const char dot = QLocale().decimalPoint().front().toLatin1();
+        for (const auto& [typed, expected] : {std::pair{QStringLiteral("1.23456"), 1.235}, {QStringLiteral("0"), .1}, {QStringLiteral("100"), 10.}, {QString(), .1}, {QStringLiteral("2x"), 2.}}) {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            Session* s = w.newDocument(60, 40, true)->session();
+            QTimer::singleShot(0, &w, [&, typed] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* edit = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("pixelAspectFactor"))->findChild<QLineEdit*>();
+                edit->setFocus();
+                edit->selectAll();
+                QTest::keyClick(edit, Qt::Key_Delete);
+                QTest::keyClicks(edit, QString(typed).replace(u'.', QLatin1Char(dot)));
+                QTest::keyClick(edit, Qt::Key_Return);
+                if (dlg->isVisible()) {
+                    dlg->reject();
+                    QFAIL(qPrintable(typed));
+                }
+            });
+            w.command(QStringLiteral("view.pixelAspectRatio.custom"))->trigger();
+            QVERIFY2(std::abs(s->doc().pixelAspect.ratio - expected) < 1e-9, qPrintable(QStringLiteral("%1 : %2").arg(typed).arg(s->doc().pixelAspect.ratio)));
+            s->setUnsaved(false);
+        }
+    }
 
 
 
