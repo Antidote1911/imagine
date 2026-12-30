@@ -2442,6 +2442,11 @@ static QIcon textOrientationIcon(bool vertical)
     return turned;
 }
 
+void OptionsBar::enableTextButtons(bool warp, bool orientation)
+{
+    for (const TypePage& p : typePages_) p.warp->setEnabled(warp), p.orient->setEnabled(orientation);
+}
+
 QWidget* OptionsBar::typePage(Tool tool)
 {
     // Ordre de Photoshop : orientation, police, style, taille, lissage, alignement, couleur, texte déformé,
@@ -2520,6 +2525,7 @@ QWidget* OptionsBar::typePage(Tool tool)
     l->addWidget(page.color);
     QToolButton* warp = iconButton("spline", tr("Créer un texte déformé"), true);
     warp->setObjectName(QStringLiteral("textWarp"));
+    page.warp = warp;
     connect(warp, &QToolButton::clicked, this, &OptionsBar::warpTextRequested);
     l->addWidget(warp);
     QToolButton* dynamic = iconButton("type-dynamic", QString(), true);

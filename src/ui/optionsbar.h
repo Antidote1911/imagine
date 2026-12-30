@@ -53,6 +53,7 @@ public:
     void setRuler(const QStringList& values, bool clearable, bool straightens);
     bool rulerUsesScale() const;
     void refresh();
+    void enableTextButtons(bool warp, bool orientation); // Texte déformé et orientation, dans les pages des outils Texte
     void setNarrow(bool on); // « Activer la barre d'options étroite »
     void setRulerUnit(int unit); // X et Y de la transformation s'y montrent
     void lend(std::optional<Tool> shown); // montre la page d'un autre outil le temps d'une boîte ; vide : celle de l'outil en main
@@ -451,7 +452,7 @@ private:
     // Pages des outils Texte
     struct TypePage {
         QWidget* page = nullptr;
-        QToolButton* orient = nullptr;
+        QToolButton *orient = nullptr, *warp = nullptr;
         QFontComboBox* family = nullptr;
         QComboBox *style = nullptr, *size = nullptr, *antialias = nullptr;
         QToolButton* align[3] = {};
