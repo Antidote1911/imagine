@@ -99,7 +99,8 @@ unsigned pieceOf(const std::string& name)
 QString sidecar(const QString& path)
 {
     const QFileInfo file(path);
-    const QString base = file.absoluteDir().filePath(file.completeBaseName());
+    // Un nom qui commence par un point et n'a pas d'extension reste entier (PhotoCraft #28701)
+    const QString stem = file.completeBaseName(), base = file.absoluteDir().filePath(stem.isEmpty() ? file.fileName() : stem);
     return !QFile::exists(base + ".xmp") && QFile::exists(base + ".XMP") ? base + ".XMP" : base + ".xmp";
 }
 
