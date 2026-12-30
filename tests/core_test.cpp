@@ -8661,6 +8661,54 @@ static void testSmoothingPerSampleAndCorners()
     CHECK(!s.waiting() && out.back().y == 50);
 }
 
+// Gomme magique : l'effacement réparti sur les tuiles et la région, contre la formule appliquée pixel par pixel
+static void testMagicErasePixelByPixel476()
+{
+    const int W = 700, H = 560;
+    for (const bool empty : {false, true}) {
+        Plane base;
+        base.x = -37, base.y = 21;
+        for (int y = 0; y < H; y += 6)
+            for (int x = 0; x < W; x += 5) {
+                const int a = (x / 90 + y / 70) % 4 == 3 ? (x + y) % 200 : 255;
+                if (empty && x < 300) continue;
+                base.pixels.fillRect({x, y, 5, 6}, {uint8_t((x * 3 + y) % 60 * a / 255), uint8_t(y / 9 * a / 255), uint8_t(x * y % 41 * a / 255), uint8_t(a)});
+            }
+        std::vector<uint8_t> px(static_cast<size_t>(W) * H * 4);
+        base.pixels.readRect({-base.x, -base.y, W, H}, px.data(), W * 4);
+        for (const bool contiguous : {false, true}) {
+            Mask region = wandRegion(px.data(), W, H, W * 4, 400, 300, 38, contiguous, false, nullptr, nullptr, WandDistance::HalvedPairs);
+            {
+                const SerialScope alone;
+                CHECK(region == wandRegion(px.data(), W, H, W * 4, 400, 300, 38, contiguous, false, nullptr, nullptr, WandDistance::HalvedPairs));
+            }
+            CHECK(!region.empty());
+            magicEraserFringe(px.data(), W, H, W * 4, 400, 300, 38, region);
+            const Mask oval = Mask::ellipse(W, H, 60.5f, 40.f, 640.f, 500.5f, true);
+            const Rgba8 red{200, 30, 10, 255};
+            for (const Mask& selection : {Mask{}, oval})
+                for (const Rgba8* lock : {static_cast<const Rgba8*>(nullptr), &red})
+                    for (const float amount : {1.f, 128 / 255.f}) {
+                        Plane quick = base;
+                        const Rect dirty = magicErase(quick, {0, 0, W, H}, region, amount, selection, lock);
+                        Rect seen;
+                        int wrong = 0;
+                        for (int y = 0; y < H; ++y)
+                            for (int x = 0; x < W; ++x) {
+                                const Rgba8 p = base.pixels.pixel(x - base.x, y - base.y), q = quick.pixels.pixel(x - base.x, y - base.y);
+                                const float k = region.at(x, y) / 255.0f * amount * (selection.empty() ? 1.0f : selection.at(x, y) / 255.0f);
+                                const auto to = [&](uint8_t v, uint8_t c) { return static_cast<uint8_t>(k <= 0 ? v : std::lround(lock ? v + (c * (p.a / 255.0f) - v) * k : v * (1 - k))); };
+                                const Rgba8 wanted{to(p.r, red.r), to(p.g, red.g), to(p.b, red.b), lock ? p.a : to(p.a, 0)};
+                                wrong += !(q == wanted);
+                                if (!(q == p)) seen = seen.united({x, y, 1, 1});
+                            }
+                        CHECK(wrong == 0);
+                        CHECK(dirty == seen && !dirty.empty());
+                    }
+        }
+    }
+}
+
 // Aérographe et angles arrondis : un pinceau que le lissage retient ne refait pas l'arc qui l'y mène (PhotoCraft a13686a54f)
 static void testHeldBrushKeepsItsArc476()
 {
@@ -61584,6 +61632,7 @@ static void testEllipseEdge()
     X(testSmoothing) \
     X(testSmoothingPerSampleAndCorners) \
     X(testHeldBrushKeepsItsArc476) \
+    X(testMagicErasePixelByPixel476) \
     X(testFiltersApart476) \
     X(testAbr) \
     X(testStrokeTail) \

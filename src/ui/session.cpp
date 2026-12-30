@@ -7291,7 +7291,12 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
             }
         }
     } else if (allLayers) doc_.composite(bounds, sample.bits(), sample.bytesPerLine());
-    else layer->pixels.readRect(bounds.translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
+    else {
+        uint8_t* const to = sample.bits();
+        const auto stride = sample.bytesPerLine();
+        img::parallelRows(bounds.h, static_cast<size_t>(bounds.w) * static_cast<size_t>(bounds.h),
+                          [&](int y) { layer->pixels.readRect({-layer->x, y - layer->y, bounds.w, 1}, to + y * stride, stride); });
+    }
     // Avec une sélection nette (pixels tout ou rien), la zone contiguë se cherche dans son rectangle englobant,
     // pixels sélectionnés ou non ; un clic hors de ce rectangle ne trouve rien (mesuré par PhotoCraft)
     img::Rect area = bounds;
@@ -7322,9 +7327,12 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
                                                antialias && !rgb8, nullptr, nullptr, distance);
     if (antialias && rgb8) img::magicEraserFringe(origin, area.w, area.h, sample.bytesPerLine(), at.x() - area.x, at.y() - area.y, tolerance, local);
     if (local.empty()) return false;
-    std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
-    for (int y = 0; y < area.h; ++y) local.readRow(y, 0, area.w, &full[static_cast<size_t>(area.y + y) * doc_.width() + area.x]);
-    const img::Mask region = img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width());
+    const img::Mask region = [&] {
+        if (area == bounds) return std::move(local);
+        std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height(), 0);
+        for (int y = 0; y < area.h; ++y) local.readRow(y, 0, area.w, &full[static_cast<size_t>(area.y + y) * doc_.width() + area.x]);
+        return img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width());
+    }();
     // Une région tout entière hors de la sélection n'efface rien et ne fait pas d'état d'historique (PhotoCraft #11997)
     if (doc_.hasSelection()) {
         const img::Rect rb = region.bounds();

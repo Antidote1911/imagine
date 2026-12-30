@@ -11,6 +11,8 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <utility>
@@ -541,11 +543,18 @@ Mask regionBy(int w, int h, int seedX, int seedY, int tolerance, bool contiguous
     std::vector<uint8_t> cov(static_cast<size_t>(w) * h, 0);
     const auto c = [&](int x, int y) -> uint8_t& { return cov[static_cast<size_t>(y) * w + x]; };
     if (!contiguous) {
-        for (int y = 0; y < h; ++y)
+        parallelRows(h, cov.size(), [&](int y) {
             for (int x = 0; x < w; ++x)
                 if (matches(x, y)) c(x, y) = 255;
+        });
     } else {
-        const auto ok = [&](int x, int y) { return !c(x, y) && matches(x, y) && inside(x, y); };
+        // Un pixel est regardé d'à côté, d'au-dessus et d'au-dessous : ce qu'on en sait se garde le temps du remplissage
+        constexpr uint8_t kIn = 1, kOut = 2;
+        const auto ok = [&](int x, int y) {
+            uint8_t& known = c(x, y);
+            if (!known) known = matches(x, y) && inside(x, y) ? kIn : kOut;
+            return known == kIn;
+        };
         // Remplissage par segments horizontaux
         std::vector<std::pair<int, int>> stack{{seedX, seedY}};
         while (!stack.empty()) {
@@ -566,6 +575,10 @@ Mask regionBy(int w, int h, int seedX, int seedY, int tolerance, bool contiguous
                 }
             }
         }
+        parallelRows(h, cov.size(), [&](int y) {
+            uint8_t* const row = &c(0, y);
+            for (int x = 0; x < w; ++x) row[x] = row[x] == 255 ? 255 : 0;
+        });
     }
     if (antialias) {
         // La région reste entière ; ses voisins, diagonales comprises, sont pris en partie, d'autant plus que leur couleur est proche
@@ -1017,23 +1030,26 @@ void magicEraserFringe(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride,
     const Rect area = Rect{box.x - 1, box.y - 1, box.w + 2, box.h + 2}.intersected({0, 0, w, h});
     std::vector<uint8_t> cov(static_cast<size_t>(area.w) * area.h);
     for (int y = 0; y < area.h; ++y) region.readRow(area.y + y, area.x, area.w, &cov[static_cast<size_t>(y) * area.w]);
-    const auto hard = [&](int x, int y) {
-        return x >= area.x && y >= area.y && x < area.right() && y < area.bottom() && cov[static_cast<size_t>(y - area.y) * area.w + (x - area.x)] != 0;
-    };
-    std::vector<uint8_t> out = cov;
-    for (int y = area.y; y < area.bottom(); ++y)
-        for (int x = area.x; x < area.right(); ++x) {
-            if (hard(x, y)) continue;
-            bool touches = false;
-            for (int dy = -1; dy <= 1 && !touches; ++dy)
-                for (int dx = -1; dx <= 1 && !touches; ++dx) touches = (dx || dy) && hard(x + dx, y + dy);
-            if (!touches) continue;
-            int p[4];
-            straight(rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4, p);
-            out[static_cast<size_t>(y - area.y) * area.w + (x - area.x)] = fringe(p);
-        }
     std::vector<uint8_t> full(static_cast<size_t>(w) * h, 0);
-    for (int y = 0; y < area.h; ++y) std::copy_n(&out[static_cast<size_t>(y) * area.w], area.w, &full[static_cast<size_t>(area.y + y) * w + area.x]);
+    parallelRows(area.h, cov.size(), [&](int y) {
+        const auto width = static_cast<size_t>(area.w);
+        const uint8_t* const row = &cov[static_cast<size_t>(y) * width];
+        uint8_t* const out = &full[static_cast<size_t>(area.y + y) * static_cast<size_t>(w) + static_cast<size_t>(area.x)];
+        std::copy_n(row, width, out);
+        // Les colonnes qu'une des trois lignes touche, une de plus de chaque côté
+        thread_local std::vector<uint8_t> around;
+        around.assign(width + 2, 0);
+        for (int near = std::max(y - 1, 0); near <= std::min(y + 1, area.h - 1); ++near) {
+            const uint8_t* const from = &cov[static_cast<size_t>(near) * width];
+            for (size_t x = 0; x < width; ++x) around[x + 1] |= from[x];
+        }
+        for (size_t x = 0; x < width; ++x) {
+            if (row[x] || !(around[x] | around[x + 1] | around[x + 2])) continue;
+            int p[4];
+            straight(rgba + (area.y + y) * stride + (static_cast<std::ptrdiff_t>(area.x) + static_cast<std::ptrdiff_t>(x)) * 4, p);
+            out[x] = fringe(p);
+        }
+    });
     region = Mask::fromBytes(w, h, full.data(), w);
 }
 
@@ -1059,35 +1075,60 @@ Rect magicErase(Plane& layer, Rect docBounds, const Mask& region, float amount, 
         });
         return before.sameTiles(layer.pixels) ? Rect{} : box;
     }
-    Rect dirty;
-    for (int y = box.y; y < box.bottom(); ++y)
-        for (int x = box.x; x < box.right(); ++x) {
-            const unsigned c = region.at(x, y);
-            if (!c) continue;
-            const float k = c / 255.0f * amount * (masked ? selection.at(x, y) / 255.0f : 1.0f);
-            if (k <= 0) continue;
-            const int lx = x - layer.x, ly = y - layer.y;
-            const Rgba8 p = layer.pixels.pixel(lx, ly);
-            uint8_t q[4];
-            if (lockColor) {
-                // Vers la couleur, alpha gardé (en prémultiplié : couleur × alpha du pixel)
-                const float a = p.a / 255.0f;
-                const uint8_t src[3] = {lockColor->r, lockColor->g, lockColor->b};
-                const uint8_t cur[3] = {p.r, p.g, p.b};
-                for (int i = 0; i < 3; ++i) q[i] = static_cast<uint8_t>(std::lround(cur[i] + (src[i] * a - cur[i]) * k));
-                q[3] = p.a;
-            } else {
-                const float keep = 1 - k;
-                q[0] = static_cast<uint8_t>(std::lround(p.r * keep));
-                q[1] = static_cast<uint8_t>(std::lround(p.g * keep));
-                q[2] = static_cast<uint8_t>(std::lround(p.b * keep));
-                q[3] = static_cast<uint8_t>(std::lround(p.a * keep));
+    // Tuile par tuile, réparties : chacune ne s'écrit que si un de ses pixels change
+    const Rect inside = box.translated(-layer.x, -layer.y);
+    const int tx0 = floorDiv(inside.x, kTile), ty0 = floorDiv(inside.y, kTile);
+    const int across = floorDiv(inside.right() - 1, kTile) - tx0 + 1, down = floorDiv(inside.bottom() - 1, kTile) - ty0 + 1;
+    std::vector<Rect> changes(static_cast<size_t>(across) * static_cast<size_t>(down));
+    std::mutex lock;
+    // Seule une tuile absente, que l'effacement ne change pas d'ordinaire, prendrait une place pendant que d'autres fils cherchent la leur
+    std::optional<SerialScope> alone;
+    if (layer.pixels.fillValue() != Rgba8{}) alone.emplace();
+    parallelFor(changes.size(), [&](size_t i) {
+        const int tx = tx0 + static_cast<int>(i % static_cast<size_t>(across)), ty = ty0 + static_cast<int>(i / static_cast<size_t>(across));
+        const Rect part = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(inside);
+        const auto width = static_cast<size_t>(part.w);
+        thread_local std::vector<uint8_t> px, cov, sel;
+        px.resize(width * static_cast<size_t>(part.h) * 4);
+        cov.resize(width);
+        sel.resize(width);
+        Rect& dirty = changes[i];
+        bool read = false;
+        for (int y = 0; y < part.h; ++y) {
+            region.readRow(part.y + y + layer.y, part.x + layer.x, part.w, cov.data());
+            if (std::ranges::none_of(cov, [](uint8_t v) { return v != 0; })) continue;
+            if (masked) selection.readRow(part.y + y + layer.y, part.x + layer.x, part.w, sel.data());
+            if (!std::exchange(read, true)) std::as_const(layer.pixels).readRect(part, px.data(), static_cast<std::ptrdiff_t>(width) * 4);
+            uint8_t* q = &px[static_cast<size_t>(y) * width * 4];
+            for (size_t x = 0; x < width; ++x, q += 4) {
+                if (!cov[x]) continue;
+                const float k = cov[x] / 255.0f * amount * (masked ? sel[x] / 255.0f : 1.0f);
+                if (k <= 0) continue;
+                uint8_t p[4];
+                std::memcpy(p, q, 4);
+                if (lockColor) {
+                    // Vers la couleur, alpha gardé (en prémultiplié : couleur × alpha du pixel)
+                    const float a = p[3] / 255.0f;
+                    const uint8_t src[3] = {lockColor->r, lockColor->g, lockColor->b};
+                    for (int c = 0; c < 3; ++c) q[c] = static_cast<uint8_t>(std::lround(p[c] + (src[c] * a - p[c]) * k));
+                } else {
+                    const float keep = 1 - k;
+                    for (int c = 0; c < 4; ++c) q[c] = static_cast<uint8_t>(std::lround(p[c] * keep));
+                }
+                if (std::memcmp(p, q, 4) != 0) dirty = dirty.united({part.x + static_cast<int>(x) + layer.x, part.y + y + layer.y, 1, 1});
             }
-            if (q[0] == p.r && q[1] == p.g && q[2] == p.b && q[3] == p.a) continue;
-            const int tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
-            std::memcpy(layer.pixels.writable(tx, ty).at(lx - tx * kTile, ly - ty * kTile), q, 4);
-            dirty = dirty.united({x, y, 1, 1});
         }
+        if (dirty.empty()) return;
+        std::shared_ptr<Tile>* place = nullptr;
+        {
+            const std::scoped_lock one(lock);
+            place = &layer.pixels.slot(tx, ty);
+        }
+        Tile& tile = layer.pixels.open(*place);
+        for (int y = 0; y < part.h; ++y) std::memcpy(tile.at(part.x - tx * kTile, part.y + y - ty * kTile), &px[static_cast<size_t>(y) * width * 4], width * 4);
+    });
+    Rect dirty;
+    for (const Rect& r : changes) dirty = dirty.united(r);
     return dirty;
 }
 
