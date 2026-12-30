@@ -117,8 +117,10 @@ void strokePolyline(std::vector<Poly>& out, const Line& line, double h, const Sh
         const PathPoint c = q[v];
         const PathPoint p0 = add(c, mul(nrm[in], side * h)), p1 = add(c, mul(nrm[outSeg], side * h));
         // Le long d'une courbe, le bord suit la courbe : jamais coupé en biseau, quelle que soit la limite de l'onglet (PhotoCraft)
+        // Au point de rebroussement d'une courbe, l'onglet serait une longue pointe : il s'y arrondit
         const bool bend = bends[v];
-        switch (bend && s.join != LineJoin::Round ? LineJoin::Miter : s.join) {
+        const bool turnsBack = len(add(nrm[in], nrm[outSeg])) < 1;
+        switch (!bend ? s.join : turnsBack ? LineJoin::Round : s.join == LineJoin::Round ? s.join : LineJoin::Miter) {
         case LineJoin::Round: {
             double a0 = std::atan2(p0.y - c.y, p0.x - c.x), a1 = std::atan2(p1.y - c.y, p1.x - c.x);
             // Le petit arc, par l'extérieur

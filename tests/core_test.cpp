@@ -17706,6 +17706,22 @@ static void testShapeStroke()
     st.join = LineJoin::Miter;
     st.miterLimit = 1;
     CHECK(c == strokeCoverage(oval, st, r));
+    // Au point de rebroussement d'une courbe, le trait s'arrondit au lieu de partir en pointe
+    Path cusp;
+    Knot down = Knot::corner(10, 10), up = Knot::corner(40, 10);
+    down.out = {40, 40};
+    up.in = {10, 40};
+    cusp.subpaths.push_back({false, {down, up}});
+    st = ShapeStroke{};
+    st.width = 4;
+    st.align = StrokeAlign::Center;
+    for (const LineJoin join : {LineJoin::Miter, LineJoin::Bevel}) {
+        st.join = join;
+        const Rect tall{0, 0, 50, 90};
+        const auto tip = strokeCoverage(cusp, st, tall);
+        CHECK(tip[size_t(32 * tall.w + 25)] > 0.9f);
+        CHECK(std::all_of(tip.begin() + 36 * tall.w, tip.end(), [](float v) { return v < 0.01f; }));
+    }
     // Une ellipse percée, sans que les bords se coupent : chacun garde le trait et les tirets de sa forme seule
     st = ShapeStroke{};
     st.width = 2;
