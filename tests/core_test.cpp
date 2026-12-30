@@ -41757,6 +41757,43 @@ static void testJp2Files()
     f.alpha = true;
     f.px = {71, 0};
     CHECK(decodeJp2(encodeJp2(f, 100, error), back, error) && back.px == f.px);
+
+    // Une grande image se lit et s'écrit par morceaux, sans couture
+    CHECK(f.allocate(4111, 4500, {ColorMode::Grayscale, SampleType::U8}));
+    f.alpha = false;
+    f.icc = IccProfile::builtin("sgray")->bytes();
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        const size_t x = i % 4111, y = i / 4111;
+        f.at(i)[0] = uint8_t(x / 20 + (x * y >> 9) % 40 + y / 90);
+        f.at(i)[1] = 255;
+    }
+    int asked = 0;
+    const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                               asked = std::max(asked, n);
+                               return bandsOf(f).rows(y, n, out);
+                           }};
+    const auto file = encodeJp2Bands(source, 100, error);
+    CHECK(asked == kFlatBand && file == encodeJp2(f, 100, error));
+    int next = 0;
+    bool same = true;
+    const FlatSink to{[&](const FlatImage& h) { return h.width == 4111 && h.height == 4500 && h.icc == f.icc && !h.alpha; },
+                      [&](const FlatImage& band) {
+                          same = same && std::equal(band.px.begin(), band.px.end(), f.at(size_t(next) * 4111));
+                          next += band.height;
+                          return true;
+                      }};
+    CHECK(decodeJp2(file, to, error) && same && next == 4500);
+    CHECK(!decodeJp2(std::span(file).first(file.size() / 2), to, error));
+    // Un calcul abandonné s'arrête entre deux morceaux
+    const std::atomic<bool> stop{true};
+    bool stopped = false;
+    try {
+        const CancelScope scope(&stop);
+        decodeJp2(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) { return true; }}, error);
+    } catch (const Cancelled&) {
+        stopped = true;
+    }
+    CHECK(stopped);
 }
 
 static void testJxlFiles()
@@ -41863,6 +41900,45 @@ static void testJxlBands()
         };
         CHECK(thrown([&] { encodeJxlBands(FlatBands{f.described(), [](int, int, FlatImage&) -> bool { throw Cancelled{}; }}, 80, error); }));
         CHECK(thrown([&] { decodeJxl(file, FlatSink{[](const FlatImage&) { return true; }, [](const FlatImage&) -> bool { throw Cancelled{}; }}, error); }));
+    }
+}
+
+// Avec perte, dans l'espace de libjxl : lu par morceaux, fidèle, et le profil revient ; un profil que libjxl ne sait pas décrire est
+// gardé tel quel
+static void testJxlLossy()
+{
+    FlatImage f;
+    CHECK(f.allocate(2100, 4200, {ColorMode::Rgb, SampleType::U8}));
+    for (size_t i = 0; i < f.pixels(); ++i) {
+        const double x = double(i % 2100), y = double(i / 2100);
+        uint8_t* p = f.at(i);
+        p[0] = uint8_t(128 + 100 * std::sin(x / 37) * std::cos(y / 53));
+        p[1] = uint8_t(128 + 90 * std::sin((x + y) / 71));
+        p[2] = uint8_t(128 + 110 * std::cos(x / 91 - y / 43));
+        p[3] = 255;
+    }
+    f.icc = IccProfile::builtin("display-p3")->bytes();
+    int asked = 0;
+    const FlatBands source{f.described(), [&](int y, int n, FlatImage& out) {
+                               asked = std::max(asked, n);
+                               return bandsOf(f).rows(y, n, out);
+                           }};
+    std::string error;
+    FlatImage back;
+    const auto file = encodeJxlBands(source, 95, error);
+    CHECK(decodeJxl(file, back, error) && back.px.size() == f.px.size() && back.icc == f.icc && asked < 4200);
+    if (back.px.size() == f.px.size()) {
+        double off = 0;
+        for (size_t i = 0; i < f.px.size(); ++i) off += std::abs(int(f.px[i]) - int(back.px[i]));
+        CHECK(off / double(f.pixels() * 3) < 1.5);
+    }
+    // Un gris à table de courbe (gain de point), et un gris simple
+    for (const char* id : {"dot-gain-10-approx", "gray-gamma-2.2"}) {
+        FlatImage gray;
+        CHECK(gray.allocate(40, 30, {ColorMode::Grayscale, SampleType::U8}));
+        for (size_t i = 0; i < gray.pixels(); ++i) gray.at(i)[0] = uint8_t(60 + i % 40), gray.at(i)[1] = 255;
+        gray.icc = IccProfile::builtin(id)->bytes();
+        CHECK(decodeJxl(encodeJxl(gray, 95, error), back, error) && back.icc == gray.icc && std::abs(int(back.at(620)[0]) - int(gray.at(620)[0])) <= 3);
     }
 }
 
@@ -60397,7 +60473,7 @@ static void testEllipseEdge()
     X(testFlatImageFiles) \
     X(testHeifFiles) X(testHeifGrids) \
     X(testJp2Files) \
-    X(testJxlFiles) X(testJxlBands) \
+    X(testJxlFiles) X(testJxlBands) X(testJxlLossy) \
     X(testLayeredTiff) \
     X(testIntelBlocks) \
     X(testIntelUnknownBlocks) \
