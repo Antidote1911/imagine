@@ -1116,7 +1116,10 @@ public:
         return alphaTarget() < 0 && !editingFilterMask() && activeIsAdjustment() && maskView() != 1 && !(maskChosen() && channelMask_ == doc_.activeLayer()->uid);
     }
     void maskChosenInChannels() { channelMask_ = maskChosen() ? doc_.activeLayer()->uid : 0; } // jusqu'au prochain choix de cible
-    bool canPasteLayers() const; // vers une couche, un masque ou un mode sans calques, ce sont les pixels qui se collent
+    // Le masque de fusion est ciblé, sans être montré : copier et coller des calques entiers passent à côté (PhotoCraft #22344)
+    bool layersPassMask() const { return alphaTarget() < 0 && editingMask() && !editingFilterMask() && maskView() == 0; }
+    // whole : les calques copiés entiers dans Imagine
+    bool canPasteLayers(bool whole = false) const; // vers une couche, un masque ou un mode sans calques, ce sont les pixels qui se collent
     // Un seul calque de pixels ou de texte copié entier : Coller dedans et dehors le refusent (PhotoCraft #29692)
     static bool copiedAsLayer(const img::Document& copied);
     bool pasteLayers(const img::Document& copied, const PastePlacement& placement, QSize size, QString* error);

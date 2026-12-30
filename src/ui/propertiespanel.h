@@ -172,6 +172,8 @@ private:
     QWidget* body_ = nullptr;
     QLabel* name_ = nullptr;
     QLabel* kind_ = nullptr;
+    class QHBoxLayout* head_ = nullptr;
+    class QTabBar* headTabs_ = nullptr; // Négatif : Réglage et Masque, à côté du titre
     QLabel* icon_ = nullptr;
     bool canvasLinked_ = false;
     bool linked_ = true; // L et H liés
