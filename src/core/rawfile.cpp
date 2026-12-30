@@ -118,13 +118,12 @@ class Decoder : public LibRaw
 
     // Les corrections écrites dans un DNG : les niveaux avant la balance des blancs, la distorsion une fois les couleurs
     // retrouvées, dans l'espace de l'appareil
-    void corrections()
+    void corrections(std::span<const uint8_t> file)
     {
         if (!imgdata.idata.dng_version) return;
-        for (int i = 0; i < 3; ++i) {
-            const auto& list = imgdata.color.dng_levels.rawopcodes[i];
-            if (list.data && list.len) readDngOpcodes({static_cast<const uint8_t*>(list.data), list.len}, i == 2, fixes_);
-        }
+        const auto lists = dngOpcodeLists(file); // LibRaw ne les donne que depuis la 0.22
+        for (size_t i = 0; i < lists.size(); ++i)
+            if (!lists[i].empty()) readDngOpcodes(lists[i], i == 2, fixes_);
         if (fixes_.levels()) callbacks.pre_scalecolors_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->beforeBalance(); };
         if (!fixes_.warps.empty()) callbacks.post_interpolate_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->straighten(); };
     }
@@ -189,10 +188,10 @@ class Decoder : public LibRaw
         const float least = *std::min_element(imgdata.color.pre_mul, imgdata.color.pre_mul + 3);
         if (!(least > 0)) return;
         headroom_ *= 1 / least;
-        // Les trois moyennes de 3 × 3, par leur racine cubique ; full : tout y est saturé, near : une partie
+        // Les trois moyennes de 3 × 3, par leur racine cubique ; full : tout y est saturé, some : une partie
         struct Around {
             std::array<float, 3> mean{};
-            bool full = true, near = false;
+            bool full = true, some = false; // « near » est une macro des en-têtes de Windows
         };
         const auto around = [&](int y, int x) {
             Around a;
@@ -202,7 +201,7 @@ class Decoder : public LibRaw
                     const auto c = static_cast<size_t>(channel(j, i));
                     a.mean[c] += imgdata.image[at(j, i)][c];
                     ++n[c];
-                    (clipped_[at(j, i)] ? a.near : a.full) = clipped_[at(j, i)] != 0;
+                    (clipped_[at(j, i)] ? a.some : a.full) = clipped_[at(j, i)] != 0;
                 }
             for (size_t c = 0; c < 3; ++c) a.mean[c] = std::cbrt(a.mean[c] / static_cast<float>(std::max(n[c], 1)));
             return a;
@@ -228,7 +227,7 @@ class Decoder : public LibRaw
                     close = std::memchr(&clipped_[at(j, std::max(0, x - 3))], 1, static_cast<size_t>(std::min(w - 1, x + 3) - std::max(0, x - 3) + 1)) != nullptr;
                 if (!close) continue;
                 const Around a = around(y, x);
-                if (a.near) continue;
+                if (a.some) continue;
                 rows[row].gap[static_cast<size_t>(c)] += v - others(a, c);
                 ++rows[row].n[static_cast<size_t>(c)];
             }
@@ -439,7 +438,7 @@ bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic metho
     decoder->interpolation(method);
     if ((rc = decoder->unpack()) != 0) return fail(rc);
     cancellationPoint();
-    decoder->corrections();
+    decoder->corrections(bytes);
     decoder->rebuildHighlights(method);
     if ((rc = decoder->dcraw_process()) != 0) return fail(rc);
     std::unique_ptr<libraw_processed_image_t, decltype(&LibRaw::dcraw_clear_mem)> image(decoder->dcraw_make_mem_image(&rc), LibRaw::dcraw_clear_mem);
