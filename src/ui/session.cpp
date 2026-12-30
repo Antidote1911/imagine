@@ -8888,7 +8888,8 @@ QRect Session::floatingBox() const
 // La boîte laisse à sa place un arrière-plan que seul un lien emporte, mais ce lien refuse la Déformation (PhotoCraft #28320)
 bool Session::linkedToBackground() const
 {
-    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || inQuickMask() || transformingPath()) return false;
+    // Transformer la sélection ne déplace que son contour : il se déforme encore
+    if (maskTransformTarget() || editingVectorMask() || alphaTarget() >= 0 || inQuickMask() || transformingPath() || transformingOutline()) return false;
     return std::ranges::any_of(movedBlocks(), [this](int b) { return doc_.layer(b).background && !doc_.isSelected(b); });
 }
 

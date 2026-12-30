@@ -519,6 +519,30 @@ private slots:
         s->setUnsaved(false);
     }
 
+    // Transformer la sélection ne déplace que son contour : un calque lié à l'arrière-plan ne l'empêche pas de se déformer (PhotoCraft #28320)
+    void warpSelectionLinked483()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        Session* s = c->session();
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({10, 10, 50, 50}, {255, 0, 0, 255});
+        s->doc().layer(0).link = s->doc().activeLayer()->link = 7;
+        emit s->layersChanged();
+        s->combineSelection(img::Mask::rect(600, 400, {100, 100, 80, 60}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QTRY_VERIFY(s->linkedToBackground() && !w.command(QStringLiteral("edit.transform.warp"))->isEnabled());
+        w.command(QStringLiteral("select.transformSelection"))->trigger();
+        QVERIFY(c->isTransforming() && s->transformingOutline());
+        QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("toWarp"))->isEnabled());
+        QVERIFY(w.command(QStringLiteral("edit.transform.splitWarpCrosswise"))->isEnabled());
+        c->toggleWarp();
+        QVERIFY(w.tools().transform.warp);
+        c->cancelTransform();
+        QVERIFY(s->linkedToBackground());
+        s->setUnsaved(false);
+    }
+
     // Un texte verrouillé le dit avant ce qui manque à son cylindre (PhotoCraft #28577)
     void typeCylinderLocked483()
     {
