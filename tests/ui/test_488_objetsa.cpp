@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include "glyphspanel.h"
 #include "imageio.h"
 
 #include "textrender.h"
@@ -136,6 +137,37 @@ private slots:
         const QImage shown = imageio::filePreview(doc);
         for (int y = 0; y < 4; ++y)
             for (int x = 0; x < 8; ++x) QCOMPARE(shown.pixelColor(x, y), x ? QColor(200, 20 * x, 40 * y) : QColor(0, 0, 0, 0));
+    }
+
+    // Vus à l'écran : le panneau Glyphes gardait la police d'avant pour un texte à la police par défaut, et la fin de ses rangées
+    // était coupée dans un volet étroit
+    void glyphsPanelFont488()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        GlyphsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (auto* p = qobject_cast<GlyphsPanel*>(x)) panel = p;
+        QVERIFY(panel);
+        auto* family = panel->findChild<QFontComboBox*>(QStringLiteral("glyphsFamily"));
+        QString other;
+        for (int i = 0; i < family->count() && other.isEmpty(); ++i)
+            if (family->itemText(i) != defaultFontFamily()) other = family->itemText(i);
+        if (other.isEmpty()) QSKIP("une seule police");
+        img::TextContent t = content("Essai", 40);
+        const int usual = addText(c->session(), t);
+        t.family = other.toStdString();
+        const int special = addText(c->session(), t);
+        c->session()->setActiveLayer(special);
+        QTRY_COMPARE(family->currentFont().family(), other);
+        c->session()->setActiveLayer(usual);
+        QTRY_COMPARE(family->currentFont().family(), defaultFontFamily());
+
+        auto* area = panel->findChild<QScrollArea*>(QStringLiteral("glyphsScroll"));
+        QVERIFY(area && area->widget());
+        QVERIFY2(area->widget()->minimumSizeHint().width() <= 260, qPrintable(QString::number(area->widget()->minimumSizeHint().width())));
+        c->session()->setUnsaved(false);
     }
 
     // Vu à l'écran : pendant un message, la flèche des informations se peignait sur lui
