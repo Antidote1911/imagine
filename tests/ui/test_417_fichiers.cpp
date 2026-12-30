@@ -386,6 +386,26 @@ private slots:
         QCOMPARE(saved.size(), QSize(srgb.width(), srgb.height()));
         for (int y = 2; y < saved.height(); y += 20)
             for (int x = 2; x < saved.width(); x += 20) QVERIFY(std::abs(saved.pixelColor(x, y).green() - srgb.layer(0).pixels.pixel(x, y).g) <= 1);
+        // La vignette du film fixe : la courbe de son propre décodage
+        const Forget forget;
+        RawSeriesDialog film(nullptr, {path});
+        const auto& shot = film.shots()[0];
+        QTRY_VERIFY_WITH_TIMEOUT(!shot.picture.isNull(), 20000 * kPatience);
+        QVERIFY(shot.curve && *shot.curve == *curve);
+        img::CameraRaw settings = film.editor()->settings();
+        settings.highlights = -50, settings.shadows = 100, settings.dehaze = 30;
+        film.editor()->setSettings(settings);
+        QTRY_VERIFY_WITH_TIMEOUT(shot.now.settings.dehaze == 30 && !shot.dirty, 20000 * kPatience);
+        const img::Document plain = toned({}, "srgb"), right = toned(curve, "srgb");
+        QCOMPARE(shot.picture.size(), QSize(right.width(), right.height())); // assez petite pour n'être pas réduite
+        int far = 0;
+        for (int y = 2; y < right.height(); y += 20)
+            for (int x = 2; x < right.width(); x += 20) {
+                const int shown = shot.picture.pixelColor(x, y).green();
+                QVERIFY(std::abs(shown - right.layer(0).pixels.pixel(x, y).g) <= 1);
+                far = std::max(far, std::abs(shown - plain.layer(0).pixels.pixel(x, y).g));
+            }
+        QVERIFY(far > 3);
     }
 
     // Raccourcis montrés dans l'ordre Alt, Maj, Ctrl (PhotoCraft #14549)

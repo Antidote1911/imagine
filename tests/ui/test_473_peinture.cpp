@@ -131,6 +131,86 @@ private slots:
         for (size_t i = 0; i < wanted.size(); ++i) QVERIFY2(pictures[i] == wanted[i], QByteArray::number(int(i)).constData());
         QVERIFY(wanted[0] != wanted[1]);
     }
+
+    // Les pipettes de chaque réglage du panneau Propriétés prélèvent sous le calque, et font ce qu'elles disent
+    void panelPickers473()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(40, 30, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            d.layer(0).pixels.fillRect({0, 0, 20, 30}, {60, 80, 100, 255});
+            d.layer(0).pixels.fillRect({20, 0, 20, 30}, {200, 150, 120, 255});
+            return true;
+        }, QStringLiteral("Test"));
+        const auto click = [&](int x, int y) {
+            const QPointF c = canvas->fromDoc({x + 0.5, y + 0.5});
+            imagepick::clickAt(canvas->mapToGlobal(QPoint(static_cast<int>(std::floor(c.x())), static_cast<int>(std::floor(c.y())))));
+        };
+        const auto shown = [&](int x) {
+            std::array<uint8_t, 4> px{};
+            s->doc().composite({x, 5, 1, 1}, px.data(), 4);
+            return px;
+        };
+        const int first = s->history().index();
+        const auto add = [&](const char* kind) {
+            QTimer::singleShot(0, [] {
+                if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+            });
+            w.command(QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(kind))->trigger();
+            QTest::qWait(50); // le panneau s'ouvre : la vue se redimensionne
+            return w.propertiesPanel()->adjustmentEditor();
+        };
+        for (const char* kind : {"levels", "curves"}) {
+            for (const auto& [name, x] : {std::pair{"pickBlack", 5}, {"pickGray", 30}, {"pickWhite", 30}}) {
+                AdjustDialog* editor = add(kind);
+                QVERIFY2(editor, kind);
+                auto* button = editor->findChild<QToolButton*>(QLatin1String(name));
+                QVERIFY2(button && button->isEnabled(), name);
+                button->click();
+                QVERIFY(imagepick::active());
+                click(x, 5);
+                const auto wanted = [&, name = QLatin1String(name)] {
+                    const auto p = shown(x);
+                    if (name == QLatin1String("pickBlack")) return p[0] <= 1 && p[1] <= 1 && p[2] <= 1;
+                    if (name == QLatin1String("pickWhite")) return p[0] >= 254 && p[1] >= 254 && p[2] >= 254;
+                    return std::abs(p[0] - p[1]) <= 3 && std::abs(p[1] - p[2]) <= 3;
+                };
+                QTRY_VERIFY2(wanted(), qPrintable(QString("%1 %2 : %3 %4 %5").arg(kind, name).arg(shown(x)[0]).arg(shown(x)[1]).arg(shown(x)[2])));
+                const auto once = shown(x);
+                click(x, 5); // prélevé sous le calque : rien ne bouge
+                QTest::qWait(10);
+                QCOMPARE(shown(x), once);
+                button->click();
+                QVERIFY(!imagepick::active());
+                editor->flush();
+                s->jumpTo(first);
+            }
+        }
+        // Teinte/Saturation : la couleur cliquée choisit la plage, puis l'étend et la réduit
+        AdjustDialog* editor = add("hueSaturation");
+        QVERIFY(editor);
+        img::HueRange wanted = img::HueRange::neutral(0);
+        const auto pick = [&](const char* tool, int x, int hue, img::HueRange::Pick mode) {
+            wanted.sample(static_cast<float>(hue), mode);
+            auto* button = editor->findChild<QToolButton*>(QLatin1String(tool));
+            button->click();
+            QVERIFY(imagepick::active() && button->isChecked());
+            click(x, 5);
+            QTRY_COMPARE(s->doc().activeLayer()->adjustment->ranges[0].bounds, wanted.bounds);
+            editor->flush();
+        };
+        const int red = QColor(200, 150, 120).hslHue(), blue = QColor(60, 80, 100).hslHue();
+        pick("huePick0", 30, red, img::HueRange::Pick::Center);
+        pick("huePick1", 5, blue, img::HueRange::Pick::Add);
+        pick("huePick2", 5, blue, img::HueRange::Pick::Subtract);
+        editor->findChild<QToolButton*>("huePick2")->click();
+        QVERIFY(!imagepick::active());
+    }
 };
 
 static const UiTestsIn<UiTest473Peinture> registered;
