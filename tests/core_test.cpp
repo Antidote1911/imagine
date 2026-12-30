@@ -42781,6 +42781,20 @@ static void testJp2Files()
                            }};
     const auto file = encodeJp2Bands(source, 100, error);
     CHECK(asked == kFlatBand && file == encodeJp2(f, 100, error));
+    // Écrite en tuiles de 2 048 quand la mémoire manque : les mêmes pixels, au bord aussi
+    const auto tiled = encodeJp2Bands(source, 100, error, 1);
+    CHECK(tiled != file && decodeJp2(tiled, back, error) && back.px == f.px && back.icc == f.icc);
+    for (const auto& [w, h] : {std::pair{2051, 40}, std::pair{33, 2049}}) {
+        FlatImage edge;
+        CHECK(edge.allocate(w, h, {ColorMode::Rgb, SampleType::U16}));
+        edge.alpha = true;
+        uint32_t seed = 3;
+        for (uint8_t& v : edge.px) v = uint8_t((seed = seed * 1664525u + 1013904223u) >> 24);
+        const auto small = encodeJp2Bands(bandsOf(edge), 100, error, 1);
+        CHECK(decodeJp2(small, back, error) && back.px == edge.px && back.alpha);
+        const auto light = encodeJp2Bands(bandsOf(edge), 70, error, 1);
+        CHECK(light.size() < small.size() && decodeJp2(light, back, error) && back.width == w && back.height == h);
+    }
     int next = 0;
     bool same = true;
     const FlatSink to{[&](const FlatImage& h) { return h.width == 4111 && h.height == 4500 && h.icc == f.icc && !h.alpha; },
