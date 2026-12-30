@@ -42181,6 +42181,23 @@ static void testLayeredTiff()
         ascii("MIB8ksmv");
         le(maskSize); le(3); le(0);
         le(0, 2); le(4, 2); le(1, 2);
+    // À qualité 80 et avec du grain : un écart type de l'erreur sous 3,2 niveaux (6,0 avec la distance d'origine)
+    {
+        FlatImage grain;
+        CHECK(grain.allocate(512, 512, {ColorMode::Rgb, SampleType::U8}));
+        std::mt19937 dice(7);
+        for (size_t i = 0; i < grain.pixels(); ++i) {
+            const int base = 90 + int(i % 512) / 6, n = int(dice() % 25) - 12;
+            for (int c = 0; c < 3; ++c) grain.at(i)[c] = uint8_t(base + n);
+            grain.at(i)[3] = 255;
+        }
+        grain.icc = IccProfile::builtin("srgb")->bytes();
+        CHECK(decodeJxl(encodeJxl(grain, 80, error), back, error) && back.px.size() == grain.px.size());
+        double sum = 0;
+        if (back.px.size() == grain.px.size())
+            for (size_t i = 0; i < grain.pixels(); ++i) sum += std::pow(int(grain.at(i)[1]) - int(back.at(i)[1]), 2);
+        CHECK(std::sqrt(sum / double(grain.pixels())) < 3.2);
+    }
         for (int i = 0; i < 5; ++i) le(0);
         for (int i = 0; i < 4; ++i) {
             le(2, 2);
