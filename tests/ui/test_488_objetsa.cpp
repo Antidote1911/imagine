@@ -157,6 +157,18 @@ private slots:
         c->session()->setUnsaved(false);
     }
 
+    // Vu à l'écran : le lissage ne portait pas les mêmes noms dans la barre d'options et dans le menu
+    void antialiasNames488()
+    {
+        MainWindow w;
+        const auto* list = w.findChild<OptionsBar*>()->findChild<QComboBox*>(QStringLiteral("textAntialias"));
+        QVERIFY(list);
+        int i = 0;
+        for (const char* id : {"none", "sharp", "crisp", "strong", "smooth", "windowsLcd", "windows"})
+            QCOMPARE(list->itemText(i++), w.command(QStringLiteral("type.antiAlias.") + QLatin1String(id))->text().remove(QLatin1Char('&')));
+        QCOMPARE(list->count(), i);
+    }
+
     // Vus à l'écran : le panneau Glyphes gardait la police d'avant pour un texte à la police par défaut, et la fin de ses rangées
     // était coupée dans un volet étroit
     void glyphsPanelFont488()

@@ -20318,11 +20318,15 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>None</translation>
     </message>
     <message>
+        <source>Sans</source>
+        <translation>None</translation>
+    </message>
+    <message>
         <source>Net</source>
         <translation>Sharp</translation>
     </message>
     <message>
-        <source>Vif</source>
+        <source>Précis</source>
         <translation>Crisp</translation>
     </message>
     <message>
@@ -20330,11 +20334,11 @@ Use higher values to reduce the shakiness of brush strokes</translation>
         <translation>Strong</translation>
     </message>
     <message>
-        <source>Doux</source>
+        <source>Léger</source>
         <translation>Smooth</translation>
     </message>
     <message>
-        <source>LCD Windows</source>
+        <source>Windows LCD</source>
         <translation>Windows LCD</translation>
     </message>
     <message>
