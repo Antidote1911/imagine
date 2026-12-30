@@ -40,6 +40,14 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.49.0
 
+- [ ] Première empreinte orientée selon la direction (#35266) : reste à faire pour les retouches sans lissage, le Remplacement de
+      couleur et la Gomme d'arrière-plan.
+- [x] Première empreinte d'un trait orientée selon sa direction (#35266) : Pinceau, Crayon, Gomme, Tampon et Pinceau mélangeur,
+      série 457.
+- [x] Canevas vu sur un écran X11 virtuel avec OpenGL, série 457 (`test_487_peinture.cpp`) : image posée sur un pixel entier de
+      l'écran, agrandissements fractionnaires sans colonne perdue, pixels nets en vue tournée, voile du masque de texte en pixels
+      de l'écran, ligne de Maj cachée avec Alt, largeur des champs en %, aperçus lissés sous 200 %, cercle du pinceau de Fluidité
+      et de Sélectionner et masquer.
 - [ ] Calque Développement RAW : fluidité de l'ébauche pendant un déplacement, à voir avec une vraie carte graphique (aspect vu
       avec OpenGL logiciel, série 456).
 - [ ] Fenêtre réduite à 500 px de haut : les rangées du haut du panneau Calques se chevauchent.

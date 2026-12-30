@@ -2583,6 +2583,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Confirming a **move** of large layers is more than ten times faster.
 - **Alt** or **Shift + Alt** draws a first selection when there is none; a single row or column shows as soon as you
   press.
+- On a display scaled to **125, 150 or 175%**, the image shows with no repeated or missing lines.
+- A **rotated view** keeps crisp pixels from 200% up.
+- When the **brush angle** follows the direction, the first dab of the stroke follows it too.
+- The **Camera Raw**, **Lens Correction**, **Adaptive Wide Angle** and **Vanishing Point** previews are smooth between
+  100 and 200%.
 - In the **Character** panel, an out-of-range value is replaced by the closest one.
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
 - While editing text, Alt+Backspace and Alt+Delete delete a word. Ctrl+Shift+L, C, R, J or F aligns the whole text left,
