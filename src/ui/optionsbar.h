@@ -450,6 +450,7 @@ private:
     bool shapeLine_ = false;
     // Pages des outils Texte
     struct TypePage {
+        QWidget* page = nullptr;
         QToolButton* orient = nullptr;
         QFontComboBox* family = nullptr;
         QComboBox *style = nullptr, *size = nullptr, *antialias = nullptr;

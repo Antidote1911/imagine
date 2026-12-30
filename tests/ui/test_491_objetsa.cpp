@@ -135,6 +135,41 @@ private slots:
         QVERIFY(kept && kept->chars.fields == P::Size && !kept->chars.styles && kept->chars.value.hasFeature(img::CharStyle::RotateRoman));
         s->setUnsaved(false);
     }
+
+    // Vu à l'écran, à 1,5 : trop large pour la fenêtre, la barre d'options disparaissait en entier. Celle de chaque outil défile
+    void narrowOptionsBars491()
+    {
+        MainWindow w;
+        CanvasWidget* c = open(w);
+        QVERIFY(c);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* stack = bar->findChild<QStackedWidget*>();
+        const auto check = [&](const QString& what) {
+            QApplication::processEvents();
+            QWidget* page = stack->currentWidget();
+            const auto* view = page->findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly);
+            if (!view) return page->findChildren<QWidget*>().isEmpty() ? QString() : what + QStringLiteral(" sans flèches");
+            if (!page->isVisible() || page->width() < 200) return what + QStringLiteral(" masquée");
+            auto* next = page->findChild<QToolButton*>(QStringLiteral("optionsNext"));
+            const bool wide = view->widget()->width() > page->width();
+            if (next->isVisible() != wide) return what + QStringLiteral(" flèches");
+            for (int i = 0; i < 40 && wide && next->isEnabled(); ++i) next->click();
+            if (view->widget()->mapTo(page, QPoint(view->widget()->width(), 0)).x() > page->width()) return what + QStringLiteral(" coupée");
+            return QString();
+        };
+        QStringList wrong;
+        for (const int width : {1000, 800, 650}) {
+            w.resize(width, 700);
+            QApplication::processEvents();
+            for (int t = 0; t <= static_cast<int>(Tool::OutlineFill); ++t) {
+                w.setTool(static_cast<Tool>(t));
+                QString s;
+                if (!QTest::qWaitFor([&] { return (s = check(QStringLiteral("%1 px (%2), outil %3").arg(width).arg(w.width()).arg(t))).isEmpty(); }, 1000)) wrong << s;
+            }
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QLatin1Char('\n'))));
+        c->session()->setUnsaved(false);
+    }
 };
 
 static const UiTestsIn<UiTest491ObjetsA> registered;
