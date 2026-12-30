@@ -58,6 +58,75 @@ private slots:
             }
         }
     }
+
+    // Traitement par lots de photos RAW : la première demande ses réglages dans Camera Raw et les suivantes les prennent ; la case
+    // « Supprimer les boîtes… » et un traitement que personne ne regarde ouvrent sans question. Annuler : le fichier est en échec
+    void batchAsksRawSettingsOnce()
+    {
+        QTemporaryDir in;
+        const auto bytes = bayerDng();
+        for (const char* name : {"a.dng", "b.dng"}) {
+            QFile f(in.filePath(QLatin1String(name)));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) == qint64(bytes.size()));
+        }
+        MainWindow w;
+        w.show();
+        w.actionsPanel()->setSets({{.name = "S", .actions = {{.name = "A", .steps = {{.command = "select.all", .label = "x"}}}}}});
+        BatchSettings st;
+        st.set = st.action = 0;
+        st.inputDir = in.path();
+        st.destination = BatchSettings::Destination::Folder;
+        st.naming = {{img::BatchName::DocName, {}}, {img::BatchName::Extension, {}}};
+        st.logErrors = st.suppressProfileWarnings = true;
+        int asked = 0;
+        bool accept = true;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &w, [&] {
+            auto* box = currentCameraRawDialog();
+            if (!box || !box->isVisible()) return;
+            ++asked;
+            if (!accept) return box->reject();
+            auto settings = box->settings();
+            settings.exposure = 2;
+            box->setSettings(settings);
+            box->accept();
+        });
+        answer.start(20);
+        // La clarté de chaque sortie
+        const auto run = [&](bool interactive, bool quiet, QStringList& errors) {
+            QTemporaryDir out;
+            st.outputDir = out.path();
+            st.suppressOpenDialogs = quiet;
+            asked = 0;
+            errors.clear();
+            w.runBatch(st, &errors, interactive);
+            QList<int> light;
+            for (const QFileInfo& f : QDir(out.path()).entryInfoList(QDir::Files, QDir::Name)) {
+                img::Document doc;
+                QString why;
+                QStringList notes;
+                light << (documentio::readLayered(f.filePath(), {}, doc, why, notes).value_or(false) ? int(doc.activeLayer()->pixelAt(doc.width() / 2, doc.height() / 2).g) : -1);
+            }
+            return light;
+        };
+        QStringList errors;
+        const QList<int> plain = run(true, true, errors);
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+        QCOMPARE(plain.size(), 2);
+        QVERIFY(plain[0] >= 0);
+        QCOMPARE(asked, 0);
+        QCOMPARE(run(false, false, errors), plain);
+        QCOMPARE(asked, 0);
+        const QList<int> bright = run(true, false, errors);
+        QCOMPARE(asked, 1);
+        QCOMPARE(bright.size(), 2);
+        QCOMPARE(bright[0], bright[1]);
+        QVERIFY2(bright[0] > plain[0] + 20, qPrintable(QStringLiteral("%1 %2").arg(bright[0]).arg(plain[0])));
+        accept = false;
+        QVERIFY(run(true, false, errors).isEmpty());
+        QCOMPARE(asked, 2); // sans réglages encore donnés, le suivant demande à son tour
+        QCOMPARE(errors.size(), 2);
+    }
 };
 
 static const UiTestsIn<UiTest461Fichiers> registered;

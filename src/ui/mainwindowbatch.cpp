@@ -20,6 +20,7 @@
 #include "core/stack.h"
 #include "documentarea.h"
 #include "documentio.h"
+#include "fileinfodialog.h"
 #include "imageio.h"
 #include "imageprocessor.h"
 #include "krafile.h"
@@ -985,6 +986,25 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
         QPointer<CanvasWidget> own(c);
         saved.reset();
         savedCanvas = nullptr;
+    // Sans « Supprimer les boîtes de dialogue d'options d'ouverture de fichiers », la première photo RAW demande ses réglages dans
+    // Camera Raw, et les suivantes les prennent. Avec elle, ou sans personne devant l'écran : les Paramètres RAW par défaut et le
+    // fichier .xmp associé (PhotoCraft)
+    std::optional<rawio::Recipe> recipe;
+    const bool askRaw = interactive && files && !st.suppressOpenDialogs && rawio::Defaults::load().interactive;
+    const auto readInput = [&](const QString& path, img::Document& doc, QString& why) {
+        if (!askRaw || !rawio::isRawFile(path)) return readDocument(path, doc, {}, &why);
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            why = file.errorString();
+            return false;
+        }
+        if (!rawio::open(path, file.readAll(), doc, why, nullptr, this, false, &recipe)) {
+            if (why.isEmpty()) why = tr("lecture annulée");
+            return false;
+        }
+        readFileMetadata(path, {}, doc);
+        return true;
+    };
         const auto outer = outOfPlay_;
         if (files) outOfPlay_ = before;
         const auto inPlay = qScopeGuard([this, &outer] { outOfPlay_ = outer; });
@@ -992,7 +1012,7 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             if (readFailed) return;
             img::Document doc;
             QString why;
-            if (!readDocument(item.path, doc, {}, &why)) {
+            if (!readInput(item.path, doc, why)) {
                 readFailed = true;
                 if (QFile f(item.path); sources.empty() && f.open(QIODevice::ReadOnly) && f.size() > 0) --serial;
                 return fail(why);
